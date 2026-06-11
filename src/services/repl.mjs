@@ -553,12 +553,21 @@ export class REPL {
   }
 
   async cmdMemory() {
-    const p = join(this.engine.cwd, '.claude', 'memory.md')
-    try { console.log(c.yellow('\nMemory:')); console.log(await readFile(p, 'utf-8')) }
-    catch {
-      await mkdir(join(this.engine.cwd, '.claude'), { recursive: true })
-      await writeFile(p, '# Memory\n\n<!-- persistent notes -->\n', 'utf-8')
-      console.log(c.green(`\n✓ Created: ${p}\n`))
+    const { MemoryManager } = await import('../memory/MemoryManager.mjs')
+
+    const baseDir = join(this.engine.cwd, '.claude', 'memory')
+    const manager = new MemoryManager(baseDir)
+
+    try {
+      const context = await manager.loadContext(this.engine.cwd)
+      if (context.trim()) {
+        console.log(c.yellow('\nMemories:'))
+        console.log(context)
+      } else {
+        console.log(c.gray('\nNo memories stored yet. Use MemoryWrite to save some.\n'))
+      }
+    } finally {
+      manager.close()
     }
   }
 }
