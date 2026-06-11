@@ -46,6 +46,7 @@ export class MemoryManager {
 
     // Global memories
     const globals = this.store.getGlobal()
+    globals.sort((a, b) => (b.accessCount || 0) - (a.accessCount || 0))
     if (globals.length > 0) {
       parts.push('### User Preferences')
       for (const m of globals) {
@@ -54,10 +55,23 @@ export class MemoryManager {
       }
     }
 
+    // Read global markdown file
+    try {
+      const globalMdPath = join(this.baseDir, 'global', 'MEMORY.md')
+      const globalMd = await readFile(globalMdPath, 'utf-8')
+      if (globalMd.trim()) {
+        if (parts.length === 0) {
+          parts.push('### User Preferences')
+        }
+        parts.push(globalMd)
+      }
+    } catch {}
+
     // Project memories
     if (projectPath) {
       const hash = projectHash(projectPath)
       const projectMems = this.store.getByProject(hash)
+      projectMems.sort((a, b) => (b.accessCount || 0) - (a.accessCount || 0))
       if (projectMems.length > 0) {
         parts.push('### Project Context')
         for (const m of projectMems) {
@@ -66,7 +80,7 @@ export class MemoryManager {
         }
       }
 
-      // Read markdown file
+      // Read project markdown file
       try {
         const mdPath = join(memoryDir(projectPath), 'MEMORY.md')
         const md = await readFile(mdPath, 'utf-8')

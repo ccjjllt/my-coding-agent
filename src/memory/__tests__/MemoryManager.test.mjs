@@ -63,4 +63,30 @@ describe('MemoryManager', () => {
     const { existsSync } = await import('fs')
     assert.ok(existsSync(mdPath))
   })
+
+  it('reads global MEMORY.md in loadContext', async () => {
+    const { mkdirSync, writeFileSync } = await import('fs')
+    const globalDir = join(tempDir, 'global')
+    mkdirSync(globalDir, { recursive: true })
+    writeFileSync(join(globalDir, 'MEMORY.md'), 'Global note from file')
+
+    const context = await manager.loadContext(null)
+    assert.ok(context.includes('Global note from file'))
+  })
+
+  it('sorts memories by access count in loadContext', async () => {
+    await manager.write({ category: 'fact', content: 'Low access', scope: 'project', projectPath: '/sort/proj' })
+    await manager.write({ category: 'fact', content: 'High access', scope: 'project', projectPath: '/sort/proj' })
+
+    const results = await manager.search('High access')
+    const highId = results.find(r => r.content === 'High access').id
+    manager.store.recordAccess(highId)
+    manager.store.recordAccess(highId)
+    manager.store.recordAccess(highId)
+
+    const context = await manager.loadContext('/sort/proj')
+    const highIdx = context.indexOf('High access')
+    const lowIdx = context.indexOf('Low access')
+    assert.ok(highIdx < lowIdx, 'Higher access count memory should appear first')
+  })
 })
