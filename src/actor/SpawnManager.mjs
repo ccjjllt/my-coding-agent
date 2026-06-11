@@ -49,6 +49,10 @@ export class SpawnManager {
     await this.registry.updateStatus(sessionId, actorId, 'idle', 'Task completed')
   }
 
+  async listActive() {
+    return this.registry.listActive()
+  }
+
   async getStatus(sessionId, actorId) {
     return this.registry.get(sessionId, actorId)
   }
