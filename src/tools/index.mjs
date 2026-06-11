@@ -25,6 +25,7 @@ export { CheckpointSaveTool } from './CheckpointSaveTool.mjs'
 export { CheckpointLoadTool } from './CheckpointLoadTool.mjs'
 export { NoteWriteTool } from './NoteWriteTool.mjs'
 export { NoteReadTool } from './NoteReadTool.mjs'
+export { TaskTool } from './TaskTool.mjs'
 
 import { BashTool } from './BashTool.mjs'
 import { FileReadTool } from './FileReadTool.mjs'
@@ -48,6 +49,7 @@ import { CheckpointSaveTool } from './CheckpointSaveTool.mjs'
 import { CheckpointLoadTool } from './CheckpointLoadTool.mjs'
 import { NoteWriteTool } from './NoteWriteTool.mjs'
 import { NoteReadTool } from './NoteReadTool.mjs'
+import { TaskTool } from './TaskTool.mjs'
 
 // ================================================================
 // Feature Flag 系统
@@ -123,10 +125,11 @@ export function getAllTools() {
     TodoWriteTool,
     MemorySearchTool,
     MemoryWriteTool,
-    // Task (3)
+    // Task (4)
     TaskDecomposeTool,
     TaskUpdateTool,
     TaskProgressTool,
+    TaskTool,
     // Checkpoint (2)
     CheckpointSaveTool,
     CheckpointLoadTool,
