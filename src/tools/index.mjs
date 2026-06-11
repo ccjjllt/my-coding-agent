@@ -20,6 +20,8 @@ export { MemorySearchTool } from './MemorySearchTool.mjs'
 export { MemoryWriteTool } from './MemoryWriteTool.mjs'
 export { TaskDecomposeTool } from './TaskDecomposeTool.mjs'
 export { TaskUpdateTool } from './TaskUpdateTool.mjs'
+export { CheckpointSaveTool } from './CheckpointSaveTool.mjs'
+export { CheckpointLoadTool } from './CheckpointLoadTool.mjs'
 
 import { BashTool } from './BashTool.mjs'
 import { FileReadTool } from './FileReadTool.mjs'
@@ -38,6 +40,8 @@ import { MemorySearchTool } from './MemorySearchTool.mjs'
 import { MemoryWriteTool } from './MemoryWriteTool.mjs'
 import { TaskDecomposeTool } from './TaskDecomposeTool.mjs'
 import { TaskUpdateTool } from './TaskUpdateTool.mjs'
+import { CheckpointSaveTool } from './CheckpointSaveTool.mjs'
+import { CheckpointLoadTool } from './CheckpointLoadTool.mjs'
 
 // ================================================================
 // Feature Flag 系统
@@ -116,6 +120,9 @@ export function getAllTools() {
     // Task (2)
     TaskDecomposeTool,
     TaskUpdateTool,
+    // Checkpoint (2)
+    CheckpointSaveTool,
+    CheckpointLoadTool,
   ]
 
   return tools.filter(Boolean)
