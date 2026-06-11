@@ -1,7 +1,7 @@
 import { readFile, writeFile, mkdir } from 'fs/promises'
 import { join } from 'path'
 import { MemoryStore } from './MemoryStore.mjs'
-import { projectHash, memoryDir } from './projectHash.mjs'
+import { projectHash } from './projectHash.mjs'
 
 const TOKEN_BUDGET = 2000
 
@@ -30,7 +30,7 @@ export class MemoryManager {
         `[${category}] ${content}`
       )
     } else if (projectPath) {
-      const mdPath = join(memoryDir(projectPath), 'MEMORY.md')
+      const mdPath = join(this.baseDir, 'projects', projectHash(projectPath), 'MEMORY.md')
       await this._appendToMarkdown(mdPath, `[${category}] ${content}`)
     }
 
@@ -82,7 +82,7 @@ export class MemoryManager {
 
       // Read project markdown file
       try {
-        const mdPath = join(memoryDir(projectPath), 'MEMORY.md')
+        const mdPath = join(this.baseDir, 'projects', projectHash(projectPath), 'MEMORY.md')
         const md = await readFile(mdPath, 'utf-8')
         if (md.trim()) {
           parts.push('### Detailed Notes')
