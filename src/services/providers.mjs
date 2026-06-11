@@ -1,0 +1,412 @@
+// ============================================================
+// 多模型提供商支持
+// DeepSeek, GLM, Kimi, MiniMax, MiMo, Anthropic
+// ============================================================
+
+import Anthropic from '@anthropic-ai/sdk'
+import OpenAI from 'openai'
+
+/**
+ * @typedef {Object} ProviderConfig
+ * @property {string} name - 提供商名称
+ * @property {string} baseUrl - API 基础 URL
+ * @property {string} apiKeyEnv - 环境变量名
+ * @property {'anthropic'|'openai'} protocol - API 协议类型
+ * @property {string[]} models - 支持的模型列表
+ * @property {string} defaultModel - 默认模型
+ * @property {Object} [extra] - 额外配置
+ */
+
+/** 内置提供商注册表 */
+export const PROVIDERS = {
+  // ── Anthropic 原生 ──────────────────────────────────────────
+  anthropic: {
+    name: 'Anthropic',
+    baseUrl: 'https://api.anthropic.com',
+    apiKeyEnv: 'ANTHROPIC_API_KEY',
+    protocol: 'anthropic',
+    models: [
+      'claude-sonnet-4-20250514',
+      'claude-opus-4-20250514',
+      'claude-haiku-4-5-20251001',
+      'claude-3-5-sonnet-20241022',
+    ],
+    defaultModel: 'claude-sonnet-4-20250514',
+    contextWindow: 200_000,
+  },
+
+  // ── MiMo (Anthropic 兼容) ───────────────────────────────────
+  mimo_anthropic: {
+    name: 'MiMo (Anthropic)',
+    baseUrl: 'https://token-plan-cn.xiaomimimo.com/anthropic',
+    apiKeyEnv: 'MIMO_API_KEY',
+    protocol: 'anthropic',
+    models: ['mimo-v2.5-pro', 'mimo-v2.5-flash'],
+    defaultModel: 'mimo-v2.5-pro',
+    contextWindow: 1_000_000,
+  },
+
+  // ── DeepSeek (OpenAI 兼容) ──────────────────────────────────
+  deepseek: {
+    name: 'DeepSeek',
+    baseUrl: 'https://api.deepseek.com',
+    apiKeyEnv: 'DEEPSEEK_API_KEY',
+    protocol: 'openai',
+    models: ['deepseek-chat', 'deepseek-coder', 'deepseek-reasoner'],
+    defaultModel: 'deepseek-chat',
+    contextWindow: 128_000,
+  },
+
+  // ── GLM / 智谱 (OpenAI 兼容) ───────────────────────────────
+  glm: {
+    name: 'GLM (智谱)',
+    baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+    apiKeyEnv: 'GLM_API_KEY',
+    protocol: 'openai',
+    models: ['glm-4-plus', 'glm-4-flash', 'glm-4-long', 'glm-4-air'],
+    defaultModel: 'glm-4-plus',
+    contextWindow: 128_000,
+  },
+
+  // ── Kimi / 月之暗面 (OpenAI 兼容) ──────────────────────────
+  kimi: {
+    name: 'Kimi (月之暗面)',
+    baseUrl: 'https://api.moonshot.cn/v1',
+    apiKeyEnv: 'KIMI_API_KEY',
+    protocol: 'openai',
+    models: ['moonshot-v1-128k', 'moonshot-v1-32k', 'moonshot-v1-8k'],
+    defaultModel: 'moonshot-v1-128k',
+    contextWindow: 128_000,
+  },
+
+  // ── MiniMax (OpenAI 兼容) ──────────────────────────────────
+  minimax: {
+    name: 'MiniMax',
+    baseUrl: 'https://api.minimax.chat/v1',
+    apiKeyEnv: 'MINIMAX_API_KEY',
+    protocol: 'openai',
+    models: ['MiniMax-Text-01', 'abab6.5s-chat'],
+    defaultModel: 'MiniMax-Text-01',
+    contextWindow: 256_000,
+  },
+
+  // ── MiMo (OpenAI 兼容) ─────────────────────────────────────
+  mimo: {
+    name: 'MiMo (OpenAI)',
+    baseUrl: 'https://token-plan-cn.xiaomimimo.com/v1',
+    apiKeyEnv: 'MIMO_API_KEY',
+    protocol: 'openai',
+    models: ['mimo-v2.5-pro', 'mimo-v2.5-flash'],
+    defaultModel: 'mimo-v2.5-pro',
+    contextWindow: 1_000_000,
+  },
+}
+
+/**
+ * 找到第一个已配置 API Key 的提供商
+ */
+export function findConfiguredProvider() {
+  for (const [key, p] of Object.entries(PROVIDERS)) {
+    if (process.env[p.apiKeyEnv]) {
+      return { provider: p, model: p.defaultModel, providerKey: key }
+    }
+  }
+  return null
+}
+
+/**
+ * 根据 provider 名称或 model 名称自动解析提供商
+ * @param {string} providerOrModel - 如 "deepseek", "deepseek-chat", "mimo", "mimo-v2.5-pro"
+ * @returns {{ provider: ProviderConfig, model: string }}
+ */
+export function resolveProvider(providerOrModel) {
+  const input = providerOrModel.toLowerCase()
+
+  // 1. 直接匹配提供商名
+  if (PROVIDERS[input]) {
+    const p = PROVIDERS[input]
+    return { provider: p, model: p.defaultModel, providerKey: input }
+  }
+
+  // 2. 模糊匹配（如 "deepseek-chat" → deepseek）
+  for (const [key, p] of Object.entries(PROVIDERS)) {
+    if (input.startsWith(key) || p.models.some(m => m.toLowerCase() === input)) {
+      const matchedModel = p.models.find(m => m.toLowerCase() === input) || p.defaultModel
+      return { provider: p, model: matchedModel, providerKey: key }
+    }
+  }
+
+  // 3. 匹配 model 名称中的关键字
+  const keywordMap = {
+    'deepseek': 'deepseek',
+    'glm': 'glm',
+    'chatglm': 'glm',
+    'moonshot': 'kimi',
+    'kimi': 'kimi',
+    'minimax': 'minimax',
+    'abab': 'minimax',
+    'mimo': 'mimo',
+    'claude': 'anthropic',
+  }
+  for (const [keyword, providerKey] of Object.entries(keywordMap)) {
+    if (input.includes(keyword)) {
+      const p = PROVIDERS[providerKey]
+      const matchedModel = p.models.find(m => m.toLowerCase() === input) || p.defaultModel
+      return { provider: p, model: matchedModel, providerKey }
+    }
+  }
+
+  // 4. 默认：自动检测已配置 Key 的提供商，都没有则 fallback Anthropic
+  const configured = findConfiguredProvider()
+  return configured || { provider: PROVIDERS.anthropic, model: providerOrModel, providerKey: 'anthropic' }
+}
+
+/**
+ * 获取 API Key
+ */
+function getApiKey(provider) {
+  const key = process.env[provider.apiKeyEnv]
+  if (!key) {
+    throw new Error(
+      `缺少 ${provider.apiKeyEnv} 环境变量。\n` +
+      `请在 .env 中设置: ${provider.apiKeyEnv}=your-key`
+    )
+  }
+  return key
+}
+
+/**
+ * 创建 Anthropic 协议客户端
+ */
+function createAnthropicStream(provider, model, messages, systemPrompt, tools, maxTokens, signal) {
+  const client = new Anthropic({
+    apiKey: getApiKey(provider),
+    baseURL: provider.baseUrl,
+  })
+
+  const apiTools = tools.map(tool => ({
+    name: tool.name,
+    description: tool.description,
+    input_schema: tool.inputSchema,
+  }))
+
+  return client.messages.stream({
+    model,
+    max_tokens: maxTokens,
+    system: systemPrompt,
+    messages,
+    tools: apiTools,
+  })
+}
+
+/**
+ * 创建 OpenAI 协议客户端
+ */
+async function createOpenAIStream(provider, model, messages, systemPrompt, tools, maxTokens, signal) {
+  const client = new OpenAI({
+    apiKey: getApiKey(provider),
+    baseURL: provider.baseUrl,
+  })
+
+  // 转换 messages 格式：将 tool_result 块转为 OpenAI 格式
+  const openaiMessages = [{ role: 'system', content: systemPrompt }]
+  for (const msg of messages) {
+    if (msg.role === 'assistant') {
+      // 助手消息：保留 text 和 tool_use
+      const content = []
+      for (const block of msg.content) {
+        if (block.type === 'text') {
+          content.push({ type: 'text', text: block.text })
+        } else if (block.type === 'tool_use') {
+          content.push({
+            type: 'function',
+            function: {
+              name: block.name,
+              arguments: JSON.stringify(block.input),
+            },
+          })
+        }
+      }
+      openaiMessages.push({ role: 'assistant', content: content.length === 1 && content[0].type === 'text' ? content[0].text : content })
+    } else if (msg.role === 'user') {
+      // 用户消息：处理 tool_result 和 text
+      const content = []
+      for (const block of msg.content) {
+        if (block.type === 'text') {
+          content.push(block.text)
+        } else if (block.type === 'tool_result') {
+          openaiMessages.push({
+            role: 'tool',
+            tool_call_id: block.tool_use_id,
+            content: typeof block.content === 'string' ? block.content : JSON.stringify(block.content),
+          })
+        }
+      }
+      if (content.length > 0) {
+        openaiMessages.push({ role: 'user', content: content.join('\n') })
+      }
+    }
+  }
+
+  // 转换工具定义
+  const openaiTools = tools.map(tool => ({
+    type: 'function',
+    function: {
+      name: tool.name,
+      description: tool.description,
+      parameters: tool.inputSchema,
+    },
+  }))
+
+  const stream = await client.chat.completions.create({
+    model,
+    max_tokens: maxTokens,
+    messages: openaiMessages,
+    tools: openaiTools,
+    stream: true,
+  })
+
+  return stream
+}
+
+/**
+ * 统一流式调用接口（适配 Anthropic 和 OpenAI 协议）
+ * @returns {AsyncGenerator<{type: string, data: any}>}
+ */
+export async function* streamWithProvider({
+  providerKey,
+  model: modelOverride,
+  messages,
+  systemPrompt,
+  tools,
+  maxTokens = 8192,
+  signal,
+}) {
+  const provider = PROVIDERS[providerKey] || PROVIDERS.anthropic
+  const model = modelOverride || provider.defaultModel
+
+  if (provider.protocol === 'anthropic') {
+    yield* streamAnthropicProtocol(provider, model, messages, systemPrompt, tools, maxTokens, signal)
+  } else {
+    yield* streamOpenAIProtocol(provider, model, messages, systemPrompt, tools, maxTokens, signal)
+  }
+}
+
+/**
+ * Anthropic 协议流式输出
+ */
+async function* streamAnthropicProtocol(provider, model, messages, systemPrompt, tools, maxTokens, signal) {
+  const stream = await createAnthropicStream(provider, model, messages, systemPrompt, tools, maxTokens, signal)
+
+  for await (const event of stream) {
+    if (signal?.aborted) {
+      yield { type: 'aborted', data: null }
+      return
+    }
+
+    switch (event.type) {
+      case 'content_block_start':
+        if (event.content_block.type === 'text') {
+          yield { type: 'text_start', data: { text: '' } }
+        } else if (event.content_block.type === 'tool_use') {
+          yield { type: 'tool_use_start', data: { id: event.content_block.id, name: event.content_block.name, input: {} } }
+        }
+        break
+      case 'content_block_delta':
+        if (event.delta.type === 'text_delta') {
+          yield { type: 'text_delta', data: { text: event.delta.text } }
+        } else if (event.delta.type === 'input_json_delta') {
+          yield { type: 'input_json_delta', data: { partial: event.delta.partial_json } }
+        }
+        break
+      case 'content_block_stop':
+        yield { type: 'content_block_stop', data: null }
+        break
+      case 'message_stop':
+        yield { type: 'message_stop', data: null }
+        break
+      case 'message_delta':
+        if (event.delta.stop_reason) {
+          yield { type: 'stop', data: { reason: event.delta.stop_reason } }
+        }
+        break
+    }
+  }
+
+  const finalMessage = await stream.finalMessage()
+  yield { type: 'message_complete', data: finalMessage }
+
+  // 提取 usage
+  if (finalMessage.usage) {
+    yield { type: 'usage', data: finalMessage.usage }
+  }
+}
+
+/**
+ * OpenAI 协议流式输出（统一转换为内部事件格式）
+ */
+async function* streamOpenAIProtocol(provider, model, messages, systemPrompt, tools, maxTokens, signal) {
+  const stream = await createOpenAIStream(provider, model, messages, systemPrompt, tools, maxTokens, signal)
+
+  let currentToolCall = null
+  let fullContent = []
+
+  for await (const chunk of stream) {
+    if (signal?.aborted) {
+      yield { type: 'aborted', data: null }
+      return
+    }
+
+    const delta = chunk.choices[0]?.delta
+    if (!delta) continue
+
+    // 文本内容
+    if (delta.content) {
+      yield { type: 'text_start', data: { text: '' } }
+      yield { type: 'text_delta', data: { text: delta.content } }
+      yield { type: 'content_block_stop', data: null }
+      fullContent.push({ type: 'text', text: delta.content })
+    }
+
+    // 工具调用
+    if (delta.tool_calls) {
+      for (const tc of delta.tool_calls) {
+        if (tc.index !== undefined && !currentToolCall) {
+          currentToolCall = { id: tc.id || `call_${Date.now()}`, name: '', arguments: '' }
+        }
+        if (tc.function?.name) {
+          if (currentToolCall) currentToolCall.name = tc.function.name
+          yield { type: 'tool_use_start', data: { id: currentToolCall?.id, name: tc.function.name, input: {} } }
+        }
+        if (tc.function?.arguments) {
+          if (currentToolCall) currentToolCall.arguments += tc.function.arguments
+          yield { type: 'input_json_delta', data: { partial: tc.function.arguments } }
+        }
+      }
+    }
+
+    // 完成原因
+    if (chunk.choices[0]?.finish_reason === 'tool_calls') {
+      if (currentToolCall) {
+        let parsedArgs = {}
+        try { parsedArgs = JSON.parse(currentToolCall.arguments) } catch {}
+        fullContent.push({ type: 'tool_use', id: currentToolCall.id, name: currentToolCall.name, input: parsedArgs })
+        yield { type: 'content_block_stop', data: null }
+        currentToolCall = null
+      }
+      yield { type: 'stop', data: { reason: 'tool_use' } }
+    } else if (chunk.choices[0]?.finish_reason === 'stop') {
+      yield { type: 'stop', data: { reason: 'end_turn' } }
+    }
+  }
+
+  // 构造等价的 Anthropic finalMessage 格式
+  yield {
+    type: 'message_complete',
+    data: {
+      role: 'assistant',
+      content: fullContent,
+      stop_reason: fullContent.some(b => b.type === 'tool_use') ? 'tool_use' : 'end_turn',
+    },
+  }
+}

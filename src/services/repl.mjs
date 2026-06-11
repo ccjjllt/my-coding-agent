@@ -1,0 +1,585 @@
+// ============================================================
+// Claude Code 风格 REPL — 使用 QueryEngine
+// ============================================================
+
+import { createInterface } from 'readline'
+import { writeFile, readFile, access, mkdir } from 'fs/promises'
+import { join } from 'path'
+import { execSync } from 'child_process'
+import { c, box, cursor, color, getTerminalWidth } from '../utils/ansi.mjs'
+import { renderToolUse, renderToolResult, renderHeader } from '../utils/render.mjs'
+import { selectList, confirm } from '../utils/selector.mjs'
+import { QueryEngine } from '../query/QueryEngine.mjs'
+import { ConversationStore } from './conversation-store.mjs'
+import { PROVIDERS, resolveProvider } from './providers.mjs'
+
+export class REPL {
+  constructor(options) {
+    this.engine = new QueryEngine({
+      tools: options.tools,
+      cwd: options.cwd || process.cwd(),
+      model: options.model,
+      providerKey: options.providerKey,
+      provider: options.provider,
+      maxTokens: options.maxTokens || 8192,
+      permissionCtx: options.permissionCtx,
+      // 5 层 prompt
+      overrideSystemPrompt: options.overrideSystemPrompt,
+      coordinatorPrompt: options.coordinatorPrompt,
+      agentPrompt: options.agentPrompt,
+      customSystemPrompt: options.customSystemPrompt,
+      appendSystemPrompt: options.appendSystemPrompt,
+      scratchpadDir: options.scratchpadDir,
+    })
+
+    this.store = options.store || new ConversationStore()
+    this.currentConv = null
+    this.rl = null
+    this.spinnerInterval = null
+    this.spinnerFrame = 0
+    this.isRunning = false
+    this.inputHistory = []
+    this.sessionId = `session_${Date.now().toString(36)}`
+    this.lastAgentResponse = ''
+    this.planMode = false
+    this.theme = 'dark'
+    this.vimMode = false
+  }
+
+  async start() {
+    await this.store.load()
+    this.currentConv = this.store.create(`${this.engine.provider.name} Session`)
+    process.stdout.write(renderHeader(this.engine.provider.name, this.engine.model))
+
+    this.rl = createInterface({
+      input: process.stdin,
+      output: process.stdout,
+      prompt: '',
+      historySize: 200,
+    })
+
+    this.rl.on('line', (line) => this.handleLine(line))
+    this.rl.on('close', () => this.handleClose())
+    this.rl.on('SIGINT', () => this.handleSigint())
+
+    this.commands = this.buildCommands()
+    this.showPrompt()
+  }
+
+  showPrompt() {
+    const mode = this.planMode ? c.yellow('plan') : c.cyan('you')
+    process.stdout.write(`${mode}${c.gray('> ')}`)
+  }
+
+  async handleLine(line) {
+    const input = line.trim()
+    if (!input) { this.showPrompt(); return }
+    this.inputHistory.push(input)
+
+    if (input.startsWith('/')) {
+      const spaceIdx = input.indexOf(' ')
+      const cmd = spaceIdx > 0 ? input.slice(0, spaceIdx).toLowerCase() : input.toLowerCase()
+      const args = spaceIdx > 0 ? input.slice(spaceIdx + 1).trim() : ''
+      const handler = this.commands[cmd]
+      if (handler) {
+        await handler(args)
+      } else {
+        const matches = Object.keys(this.commands).filter(c => c.startsWith(cmd))
+        if (matches.length === 1) await this.commands[matches[0]](args)
+        else if (matches.length > 1) console.log(c.red(`\nMultiple: ${matches.join(', ')}`))
+        else console.log(c.red(`\nUnknown: ${cmd}`))
+      }
+      this.showPrompt()
+      return
+    }
+
+    const prompt = this.planMode ? `[PLAN MODE] Analyze only, do not implement:\n${input}` : input
+    await this.runAgent(prompt)
+    this.showPrompt()
+  }
+
+  async runAgent(input) {
+    this.isRunning = true
+    const turnStart = Date.now()
+    this.lastAgentResponse = ''
+
+    process.stdout.write(c.green('\n'))
+    this.startSpinner()
+
+    try {
+      for await (const event of this.engine.submitMessage(input)) {
+        this.stopSpinner()
+
+        switch (event.type) {
+          case 'text_delta':
+            process.stdout.write(event.data.text)
+            this.lastAgentResponse += event.data.text
+            break
+          case 'tool_use_start':
+            process.stdout.write(`\n${renderToolUse(event.data.name, event.data.input, 'running')}\n`)
+            break
+          case 'tool_result': {
+            const isError = event.data.result.content?.[0]?.is_error || false
+            const output = event.data.result.content?.[0]?.content || ''
+            process.stdout.write(renderToolResult(output, isError) + '\n')
+            break
+          }
+          case 'tools_start':
+            this.startSpinner()
+            break
+          case 'turn_complete':
+            break
+          case 'compact_start':
+            process.stdout.write(`\n${c.gray('📦 Compacting...')}\n`)
+            this.startSpinner()
+            break
+          case 'compact_end':
+            this.stopSpinner()
+            break
+          case 'token_estimate':
+            break
+          case 'usage':
+            break
+        }
+      }
+    } catch (err) {
+      this.stopSpinner()
+      console.log(c.red(`\nError: ${err.message}`))
+    }
+
+    this.stopSpinner()
+    this.isRunning = false
+
+    // Token 摘要
+    const dur = ((Date.now() - turnStart) / 1000).toFixed(1)
+    const stats = this.engine.getStats()
+    const ctx = this.engine.getTokenUsage()
+    process.stdout.write('\n')
+    process.stdout.write(renderTokenSummary({
+      inputTokens: stats.totalInputTokens,
+      outputTokens: stats.totalOutputTokens,
+      cacheRead: stats.totalCacheReadTokens,
+      toolCalls: this.engine.messages.filter(m => m.type === 'assistant').flatMap(m => m.content.filter(b => b.type === 'tool_use')).length,
+      duration: dur,
+      contextUsed: ctx.percent,
+    }))
+    process.stdout.write('\n\n')
+  }
+
+  startSpinner() {
+    if (this.spinnerInterval) return
+    this.spinnerFrame = 0
+    process.stdout.write(cursor.hide)
+    this.spinnerInterval = setInterval(() => {
+      const f = box.spinner[this.spinnerFrame % box.spinner.length]
+      process.stdout.write(`\r${cursor.clearLine}${color.yellow}${f}${color.reset} ${c.gray('Thinking...')}`)
+      this.spinnerFrame++
+    }, 80)
+  }
+
+  stopSpinner() {
+    if (this.spinnerInterval) {
+      clearInterval(this.spinnerInterval)
+      this.spinnerInterval = null
+      process.stdout.write(`\r${cursor.clearLine}${cursor.show}`)
+    }
+  }
+
+  handleSigint() {
+    if (this.isRunning) {
+      this.engine.abort()
+      this.stopSpinner()
+      process.stdout.write(c.yellow('\n\n⚡ Interrupted\n\n'))
+    } else {
+      process.stdout.write('\n')
+    }
+    this.showPrompt()
+  }
+
+  async handleClose() {
+    this.stopSpinner()
+    if (this.currentConv) {
+      this.store.updateMessages(this.currentConv.id, this.engine.getMessages())
+      await this.store.save()
+    }
+    console.log(c.gray('\nGoodbye! 👋\n'))
+    process.exit(0)
+  }
+
+  // ================================================================
+  // 命令注册
+  // ================================================================
+  buildCommands() {
+    return {
+      '/help': () => this.cmdHelp(),
+      '/exit': () => this.handleClose(),
+      '/quit': () => this.handleClose(),
+      '/clear': () => this.cmdClear(),
+      '/reset': () => this.cmdClear(),
+      '/new': () => this.cmdClear(),
+      '/compact': (a) => this.cmdCompact(a),
+      '/history': () => this.cmdHistory(),
+      '/delete': () => this.cmdDelete(),
+      '/model': (a) => this.cmdModel(a),
+      '/provider': () => this.cmdProvider(),
+      '/providers': () => this.cmdProviders(),
+      '/status': () => this.cmdStatus(),
+      '/context': () => this.cmdContext(),
+      '/cost': () => this.cmdCost(),
+      '/stats': () => this.cmdCost(),
+      '/usage': () => this.cmdCost(),
+      '/save': () => this.cmdSave(),
+      '/export': (a) => this.cmdExport(a),
+      '/rename': (a) => this.cmdRename(a),
+      '/resume': () => this.cmdResume(),
+      '/copy': () => this.cmdCopy(),
+      '/diff': (a) => this.cmdDiff(a),
+      '/plan': (a) => this.cmdPlan(a),
+      '/think': (a) => this.cmdThink(a),
+      '/review': (a) => this.cmdReview(a),
+      '/init': () => this.cmdInit(),
+      '/memory': () => this.cmdMemory(),
+      '/config': () => this.cmdConfig(),
+      '/permissions': (a) => this.cmdPermissions(a),
+      '/permission': (a) => this.cmdPermissions(a),
+      '/theme': (a) => this.cmdTheme(a),
+      '/vim': () => this.cmdVim(),
+      '/branch': () => this.cmdBranch(),
+      '/rewind': () => this.cmdRewind(),
+    }
+  }
+
+  // ================================================================
+  // 命令实现
+  // ================================================================
+
+  cmdHelp() {
+    const s = [
+      { t: 'Core', c: [['/help','Help'],['/clear','Clear conversation','/reset, /new'],['/compact [text]','Compact context'],['/history','Show history'],['/delete','Delete turns (↑↓)'],['/exit','Exit','/quit']] },
+      { t: 'Model', c: [['/model [name]','Switch model'],['/provider','Current provider'],['/providers','List providers'],['/status','Session status']] },
+      { t: 'Tokens', c: [['/context','Context bar'],['/cost','Token stats','/usage, /stats']] },
+      { t: 'Conversation', c: [['/save','Save'],['/export [path]','Export Markdown'],['/rename <n>','Rename'],['/resume','Restore'],['/copy','Copy last'],['/diff [f]','Git diff'],['/branch','Branch here'],['/rewind','Rewind to turn']] },
+      { t: 'Workflow', c: [['/plan','Toggle plan mode'],['/think [t]','Set thinking'],['/review [p]','Review changes'],['/init','Create CLAUDE.md'],['/memory','Edit memory']] },
+      { t: 'Settings', c: [['/config','Show config'],['/permissions [m]','Permission mode'],['/theme [t]','Theme'],['/vim','Toggle vim']] },
+    ]
+    const lines = ['', c.yellow(c.bold('  Commands')), '']
+    for (const sec of s) {
+      lines.push(`  ${c.bold(c.cyan(sec.t))}`)
+      for (const [cmd, desc, alias] of sec.c) {
+        lines.push(`    ${c.cyan(cmd.padEnd(26))}${desc}${alias ? c.gray(` (${alias})`) : ''}`)
+      }
+      lines.push('')
+    }
+    lines.push(c.gray('  Keys: Ctrl+C interrupt  Ctrl+L clear  ↑↓ history'))
+    lines.push('')
+    console.log(lines.join('\n'))
+  }
+
+  cmdClear() {
+    this.engine.clear()
+    if (this.currentConv) this.currentConv.messages = []
+    console.log(c.green('\n✓ Cleared\n'))
+  }
+
+  async cmdCompact(instr) {
+    const u = this.engine.getTokenUsage()
+    console.log(c.gray(`\n📦 Compacting (${fmtTk(u.used)}, ${u.percent}%)...`))
+    const before = u.used
+    await this.engine._autoCompact(this.engine.getMessages())
+    const after = this.engine.getTokenUsage()
+    console.log(c.green(`  ✓ ${fmtTk(before)} → ${fmtTk(after.used)} (${after.percent}%)\n`))
+  }
+
+  cmdHistory() {
+    const msgs = this.engine.getMessages()
+    if (!msgs.length) { console.log(c.gray('\nEmpty\n')); return }
+    console.log(c.yellow('\nHistory:'))
+    let n = 0
+    for (const m of msgs) {
+      if (m.type === 'user' && m.content?.[0]?.type === 'text') {
+        n++
+        const t = m.content[0].text.replace(/\n/g, ' ').slice(0, 80)
+        console.log(`  ${c.cyan(`[${n}]`)} You: ${t}`)
+      } else if (m.type === 'assistant') {
+        const txt = m.content.filter(b => b.type === 'text').map(b => b.text).join('').replace(/\n/g, ' ').slice(0, 80)
+        const tools = m.content.filter(b => b.type === 'tool_use')
+        console.log(`  ${c.green('  ↳')} ${txt}${tools.length ? c.gray(` [${tools.map(t=>t.name)}]`) : ''}`)
+      }
+    }
+    console.log()
+  }
+
+  async cmdDelete() {
+    const msgs = this.engine.getMessages()
+    if (!msgs.length) { console.log(c.gray('\nEmpty\n')); return }
+    const turns = []
+    let n = 0
+    for (let i = 0; i < msgs.length; i++) {
+      if (msgs[i].type === 'user' && msgs[i].content?.[0]?.type === 'text') {
+        n++
+        const t = msgs[i].content[0].text.replace(/\n/g, ' ').slice(0, 50)
+        turns.push({ num: n, idx: i, text: t })
+      }
+    }
+    const sel = await selectList(turns.map(t => `Turn ${t.num}: ${t.text}`), {
+      title: 'Select to delete (↑↓ Space Enter)', multiSelect: true, maxVisible: Math.min(turns.length, 15),
+    })
+    if (!sel?.length) { console.log(c.gray('\nCancelled\n')); return }
+    const ok = await confirm(`Delete turn ${sel.map(i => turns[i].num).join(', ')}?`)
+    if (!ok) { console.log(c.gray('\nCancelled\n')); return }
+    let d = 0
+    for (const i of sel.sort((a,b) => b-a)) { if (this.engine.deleteTurn(turns[i].num)) d++ }
+    console.log(c.green(`\n✓ Deleted ${d}\n`))
+  }
+
+  async cmdModel(name) {
+    if (!name) {
+      console.log(c.yellow(`\nModel: ${c.cyan(this.engine.model)}`))
+      console.log(c.gray(`Provider: ${this.engine.provider.name}`))
+      console.log(c.gray('\n  /model <name> (e.g. /model deepseek, /model mimo)\n'))
+      return
+    }
+    const r = resolveProvider(name)
+    if (!process.env[r.provider.apiKeyEnv]) { console.log(c.red(`\nMissing ${r.provider.apiKeyEnv}\n`)); return }
+    this.engine.provider = r.provider
+    this.engine.model = r.model
+    this.engine.providerKey = r.providerKey
+    console.log(c.green(`\n✓ ${r.provider.name} / ${r.model}\n`))
+  }
+
+  cmdProvider() {
+    const u = this.engine.getTokenUsage()
+    console.log(c.yellow('\nProvider:'))
+    console.log(`  ${c.gray('Name:')}    ${this.engine.provider.name}`)
+    console.log(`  ${c.gray('Model:')}   ${c.cyan(this.engine.model)}`)
+    console.log(`  ${c.gray('URL:')}     ${this.engine.provider.baseUrl}`)
+    console.log(`  ${c.gray('Context:')} ${fmtTk(u.used)} / ${fmtTk(u.limit)} (${u.percent}%)`)
+    console.log()
+  }
+
+  cmdProviders() {
+    console.log(c.yellow('\nProviders:'))
+    for (const [k, p] of Object.entries(PROVIDERS)) {
+      const h = !!process.env[p.apiKeyEnv]
+      console.log(`  ${h ? c.green('✓') : c.red('✗')} ${c.cyan(k.padEnd(16))} ${p.name.padEnd(18)} ${c.gray(`ctx:${fmtTk(p.contextWindow||120000)}`)}`)
+    }
+    console.log()
+  }
+
+  cmdStatus() {
+    const s = this.engine.getStats()
+    const u = this.engine.getTokenUsage()
+    const dur = ((Date.now() - Date.parse(this.sessionId.replace('session_', ''))) / 60000).toFixed(1)
+    console.log(c.yellow('\nStatus:'))
+    console.log(`  ${c.gray('Provider:')} ${this.engine.provider.name} / ${this.engine.model}`)
+    console.log(`  ${c.gray('Context:')}  ${fmtTk(u.used)} / ${fmtTk(u.limit)} (${u.percent}%)`)
+    console.log(`  ${c.gray('Turns:')}    ${s.turnCount}`)
+    console.log(`  ${c.gray('Tokens:')}   ${fmtTk(s.totalInputTokens + s.totalOutputTokens)}`)
+    console.log(`  ${c.gray('Plan:')}     ${this.planMode ? 'ON' : 'off'}`)
+    console.log()
+  }
+
+  cmdContext() {
+    const u = this.engine.getTokenUsage()
+    const w = 40
+    const f = Math.round(u.percent / 100 * w)
+    const bar = '█'.repeat(f) + '░'.repeat(w - f)
+    const bc = u.percent > 80 ? color.red : u.percent > 50 ? color.yellow : color.green
+    console.log(c.yellow('\nContext:'))
+    console.log(`  ${bc}${bar}${color.reset} ${u.percent}%`)
+    console.log(`  ${c.gray('Used:')}     ${fmtTk(u.used)}`)
+    console.log(`  ${c.gray('Limit:')}    ${fmtTk(u.limit)}`)
+    console.log(`  ${c.gray('Messages:')} ${this.engine.messages.length}`)
+    console.log()
+  }
+
+  cmdCost() {
+    const s = this.engine.getStats()
+    const t = s.totalInputTokens + s.totalOutputTokens
+    console.log(c.yellow('\nTokens:'))
+    console.log(`  ${c.gray('Input:')}  ${fmtTk(s.totalInputTokens)}`)
+    console.log(`  ${c.gray('Output:')} ${fmtTk(s.totalOutputTokens)}`)
+    console.log(`  ${c.gray('Cache:')}  ${fmtTk(s.totalCacheReadTokens)}`)
+    console.log(`  ${c.gray('Total:')}  ${fmtTk(t)}`)
+    console.log(`  ${c.gray('Turns:')}  ${s.turnCount}`)
+    console.log()
+  }
+
+  async cmdSave() {
+    if (this.currentConv) {
+      this.store.updateMessages(this.currentConv.id, this.engine.getMessages())
+      await this.store.save()
+      console.log(c.green('\n✓ Saved\n'))
+    }
+  }
+
+  async cmdExport(path) {
+    const msgs = this.engine.getMessages()
+    if (!msgs.length) { console.log(c.gray('\nEmpty\n')); return }
+    const lines = ['# Export', '', `- Model: ${this.engine.model}`, `- Date: ${new Date().toISOString()}`, '', '---', '']
+    let n = 0
+    for (const m of msgs) {
+      if (m.type === 'user' && m.content?.[0]?.type === 'text') {
+        n++; lines.push(`## Turn ${n}`, '', '**You:**', '', m.content[0].text, '')
+      } else if (m.type === 'assistant') {
+        lines.push('**Agent:**', '')
+        for (const b of m.content.filter(b => b.type === 'text')) lines.push(b.text, '')
+        for (const b of m.content.filter(b => b.type === 'tool_use')) lines.push(`\`${b.name}\``, '```json', JSON.stringify(b.input, null, 2), '```', '')
+      }
+    }
+    const out = path || `export-${Date.now()}.md`
+    await writeFile(out, lines.join('\n'), 'utf-8')
+    console.log(c.green(`\n✓ Exported: ${out}\n`))
+  }
+
+  async cmdRename(name) {
+    if (!name) { console.log(c.gray('\nUsage: /rename <name>\n')); return }
+    if (this.currentConv) { this.currentConv.title = name; console.log(c.green(`\n✓ ${name}\n`)) }
+  }
+
+  async cmdResume() {
+    await this.store.load()
+    const convs = this.store.list()
+    if (!convs.length) { console.log(c.gray('\nNo saved\n')); return }
+    const sel = await selectList(convs.map(c => `${c.title} (${c.messages.length} msgs)`), { title: 'Resume' })
+    if (!sel) return
+    const conv = convs[sel[0]]
+    this.currentConv = conv
+    this.engine.clear()
+    this.engine.messages.push(...conv.messages)
+    console.log(c.green(`\n✓ ${conv.title}\n`))
+  }
+
+  async cmdCopy() {
+    if (!this.lastAgentResponse) { console.log(c.gray('\nNothing\n')); return }
+    try { execSync('clip', { input: this.lastAgentResponse }); console.log(c.green('\n✓ Copied\n')) }
+    catch { console.log(c.gray('\nClipboard error\n')) }
+  }
+
+  cmdDiff(path) {
+    try {
+      const d = execSync(path ? `git diff -- "${path}"` : 'git diff', { encoding: 'utf-8', stdio: ['pipe','pipe','pipe'] })
+      if (!d.trim()) { console.log(c.gray('\nClean\n')); return }
+      console.log(c.yellow('\nDiff:'))
+      for (const l of d.split('\n').slice(0, 60)) {
+        if (l.startsWith('+')) console.log(c.green(l))
+        else if (l.startsWith('-')) console.log(c.red(l))
+        else if (l.startsWith('@@')) console.log(c.cyan(l))
+        else console.log(c.gray(l))
+      }
+      console.log()
+    } catch { console.log(c.gray('\nNot a git repo\n')) }
+  }
+
+  cmdPlan(arg) {
+    if (arg === 'off') { this.planMode = false; console.log(c.green('\n✓ Plan OFF\n')); return }
+    this.planMode = !this.planMode
+    console.log(`\n${this.planMode ? c.yellow('Plan ON') : c.green('Plan OFF')}${c.gray(' — ')}${this.planMode ? 'Analyze only' : 'Normal'}\n`)
+  }
+
+  cmdThink(arg) {
+    if (!arg) { console.log(c.yellow(`\nThinking: ${c.gray(this.engine.customSystemPrompt || '(none)')}`)); console.log(c.gray('  /think <text>  /think off\n')); return }
+    if (arg === 'off') { this.engine.customSystemPrompt = undefined; this.engine._systemPrompt = null; console.log(c.green('\n✓ Cleared\n')); return }
+    this.engine.customSystemPrompt = arg
+    this.engine._systemPrompt = null // 强制重建
+    console.log(c.green(`\n✓ ${arg}\n`))
+  }
+
+  async cmdReview(path) {
+    console.log(c.yellow(`\nReviewing: ${path || '.'}\n`))
+    await this.runAgent(`Review git changes in ${path || '.'}. List files, changes, issues. Be concise.`)
+  }
+
+  cmdBranch() {
+    const snap = JSON.parse(JSON.stringify(this.engine.messages))
+    this.engine.clear()
+    this.engine.messages.push(...snap)
+    console.log(c.green(`\n✓ Branched (${snap.length} msgs)\n`))
+  }
+
+  async cmdRewind() {
+    const msgs = this.engine.getMessages()
+    if (!msgs.length) { console.log(c.gray('\nEmpty\n')); return }
+    const turns = []
+    let n = 0
+    for (let i = 0; i < msgs.length; i++) {
+      if (msgs[i].type === 'user' && msgs[i].content?.[0]?.type === 'text') {
+        n++; turns.push({ num: n, idx: i, text: msgs[i].content[0].text.replace(/\n/g, ' ').slice(0, 50) })
+      }
+    }
+    const sel = await selectList(turns.map(t => `Turn ${t.num}: ${t.text}`), { title: 'Rewind to' })
+    if (!sel) return
+    this.engine.messages = msgs.slice(0, turns[sel[0]].idx)
+    console.log(c.green(`\n✓ Rewound to turn ${turns[sel[0]].num}\n`))
+  }
+
+  cmdConfig() {
+    const u = this.engine.getTokenUsage()
+    console.log(c.yellow('\nConfig:'))
+    console.log(`  ${c.gray('Model:')}    ${this.engine.model}`)
+    console.log(`  ${c.gray('Provider:')} ${this.engine.provider.name}`)
+    console.log(`  ${c.gray('Permission:')}${this.engine.permissionCtx.mode}`)
+    console.log(`  ${c.gray('Context:')}   ${fmtTk(u.limit)} max`)
+    console.log(`  ${c.gray('Plan:')}      ${this.planMode ? 'on' : 'off'}`)
+    console.log()
+  }
+
+  async cmdPermissions(mode) {
+    if (!mode) {
+      console.log(c.yellow(`\nPermission: ${c.cyan(this.engine.permissionCtx.mode)}`))
+      console.log(c.gray('  Modes: default, auto, bypass\n'))
+      return
+    }
+    if (!['default','auto','bypass'].includes(mode)) { console.log(c.red('\nInvalid\n')); return }
+    this.engine.permissionCtx.mode = mode
+    console.log(c.green(`\n✓ ${mode}\n`))
+  }
+
+  cmdTheme(n) {
+    if (!n) { console.log(c.gray(`\nTheme: ${this.theme} (dark|light|mono)\n`)); return }
+    if (['dark','light','mono'].includes(n)) { this.theme = n; console.log(c.green(`\n✓ ${n}\n`)) }
+  }
+
+  cmdVim() {
+    this.vimMode = !this.vimMode
+    console.log(`\n${this.vimMode ? c.green('✓ Vim ON') : c.gray('Vim OFF')}\n`)
+  }
+
+  async cmdInit() {
+    const p = join(this.engine.cwd, 'CLAUDE.md')
+    try { await access(p); console.log(c.gray(`\nExists: ${p}\n`)); return } catch {}
+    await writeFile(p, '# CLAUDE.md\n\n## Project\n\n## Stack\n\n## Commands\n```bash\n# build\n# test\n```\n', 'utf-8')
+    console.log(c.green(`\n✓ Created: ${p}\n`))
+  }
+
+  async cmdMemory() {
+    const p = join(this.engine.cwd, '.claude', 'memory.md')
+    try { console.log(c.yellow('\nMemory:')); console.log(await readFile(p, 'utf-8')) }
+    catch {
+      await mkdir(join(this.engine.cwd, '.claude'), { recursive: true })
+      await writeFile(p, '# Memory\n\n<!-- persistent notes -->\n', 'utf-8')
+      console.log(c.green(`\n✓ Created: ${p}\n`))
+    }
+  }
+}
+
+function fmtTk(n) {
+  if (!n) return '0'
+  if (n >= 1_000_000) return (n / 1_000_000).toFixed(1) + 'M'
+  if (n >= 1_000) return (n / 1_000).toFixed(1) + 'k'
+  return String(n)
+}
+
+function renderTokenSummary({ inputTokens, outputTokens, cacheRead, toolCalls, duration, contextUsed }) {
+  const parts = []
+  const t = inputTokens + outputTokens
+  if (t > 0) {
+    parts.push(`${c.gray('in:')}${c.cyan(fmtTk(inputTokens))}`)
+    parts.push(`${c.gray('out:')}${c.green(fmtTk(outputTokens))}`)
+    if (cacheRead > 0) parts.push(`${c.gray('cache:')}${c.magenta(fmtTk(cacheRead))}`)
+  }
+  if (toolCalls > 0) parts.push(`${c.gray('tools:')}${c.yellow(toolCalls)}`)
+  parts.push(`${c.gray('ctx:')}${contextUsed > 80 ? c.red(contextUsed+'%') : c.cyan(contextUsed+'%')}`)
+  parts.push(`${c.gray(duration+'s')}`)
+  return `${c.gray('  ⤷ ')}${parts.join(c.gray(' · '))}`
+}

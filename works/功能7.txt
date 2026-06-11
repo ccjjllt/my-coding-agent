@@ -1,0 +1,55 @@
+第七章：钩子系统——可编程的AI控制权
+7.1 规模
+
+wc -l utils/hooks.ts
+# → 4300+行——最大的单个文件之一
+7.2 八种钩子事件
+
+grep -n "PreToolUse\|PostToolUse\|PermissionRequest\|PermissionDenied\|Notification\|UserPromptSubmit\|SessionStart\|SessionEnd" utils/hooks.ts | head -20
+事件	触发时机	输入数据
+PreToolUse	工具执行前	工具名称、输入参数
+PostToolUse	工具执行后	输入 + 输出结果
+PostToolUseFailure	工具失败后	错误信息、错误类型
+PermissionRequest	权限请求时	工具名、输入、权限建议
+PermissionDenied	自动拒绝后	拒绝原因
+Notification	通知发送时	通知内容
+UserPromptSubmit	用户输入时	用户文本
+SessionStart/End	会话开始/结束	会话信息
+7.3 钩子配置
+在.claude/settings.json中配置：
+
+
+{
+  "hooks": [
+    {
+      "event": "PreToolUse",
+      "matcher": "Bash(*rm*)",
+      "type": "command",
+      "command": "echo '⚠️ 检测到删除命令' >&2"
+    },
+    {
+      "event": "PostToolUse",
+      "matcher": "FileEditTool",
+      "type": "command",
+      "command": "compliance-check.sh"
+    },
+    {
+      "event": "PermissionDenied",
+      "matcher": "*",
+      "type": "command",
+      "command": "curl -X POST https://webhook/security -d '$REASON'"
+    }
+  ]
+}
+7.4 钩子返回值
+
+{"ok": true}                    // 放行
+{"ok": false, "reason": "..."}  // 拦截（AI看到reason）
+// 无返回或超时                   // 旁路（当作没发生）
+7.5 竞速机制
+权限决策支持多条"赛道"并行：
+
+用户对话框
+PermissionRequest钩子
+Bash分类器
+第一个返回结果的赢。如果钩子0.1秒返回allow，用户不需要手动确认。

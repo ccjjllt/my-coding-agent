@@ -1,0 +1,428 @@
+// ============================================================
+// QueryEngine — 查询引擎（完整版：集成成本追踪 + 自动压缩）
+//
+// 数据流：
+//   用户输入
+//     ↓
+//   QueryEngine
+//     ├── buildEffectiveSystemPrompt() # 5 层优先级
+//     ├── getNormalizedMessages()      # 规范化消息
+//     ├── tokenCountWithEstimation()   # 权威 token 计数
+//     ├── shouldAutoCompact()          # 自动压缩判断
+//     ├── CacheBreakDetector           # 缓存失效检测
+//     └── submitMessage() → query()
+//         ↓
+//     query.mjs
+//         ├── streamWithProvider()     # API 流式调用
+//         ├── 解析 text/tool_use/usage
+//         ├── recordUsage()            # 成本追踪
+//         └── 返回结果
+//         ↓
+//     有 tool_use → runTools() → 结果回传 → 再次 query()
+//     纯 text → 完成
+// ============================================================
+
+import { readFile, access } from 'fs/promises'
+import { join } from 'path'
+import { query } from './query.mjs'
+import { estimateMessagesTokens, tokenCountWithEstimation, normalizeUsage, getTokenCountFromUsage } from './tokenCounter.mjs'
+import { normalizeMessagesForAPI, toAPIMessage, createUserMessage, createAssistantMessage } from './messageUtils.mjs'
+import { readClaudeMd, getGitStatus, getModelInfo } from '../system-prompt/builder.mjs'
+import { CacheBreakDetector } from '../system-prompt/cacheBreakDetector.mjs'
+import { runTools } from '../services/tool-orchestration.mjs'
+import { PermissionContext } from '../services/permission.mjs'
+import { recordUsage, recordAPIDuration, getCostSummary, formatCostSummary } from '../cost/costTracker.mjs'
+import { shouldAutoCompact, calculateTokenWarningState, getAutoCompactThresholds } from '../compact/autoCompact.mjs'
+import { getContextWindowForModel } from '../compact/contextWindows.mjs'
+import { compactConversation, partialCompact } from '../compact/compactEngine.mjs'
+
+export class QueryEngine {
+  constructor(config) {
+    this.tools = config.tools
+    this.cwd = config.cwd || process.cwd()
+    this.model = config.model
+    this.providerKey = config.providerKey
+    this.provider = config.provider
+    this.maxTokens = config.maxTokens || 8192
+    this.maxTurns = config.maxTurns || 100
+    this.permissionCtx = config.permissionCtx || new PermissionContext('default')
+
+    // 5 层 prompt 参数
+    this.overrideSystemPrompt = config.overrideSystemPrompt  // Layer 0
+    this.coordinatorPrompt = config.coordinatorPrompt        // Layer 1
+    this.agentPrompt = config.agentPrompt                    // Layer 2
+    this.customSystemPrompt = config.customSystemPrompt      // Layer 3
+    this.appendSystemPrompt = config.appendSystemPrompt      // Layer 4 append
+    this.scratchpadDir = config.scratchpadDir                // Scratchpad
+
+    // 消息存储
+    this.messages = []
+    this.compactSummary = null
+
+    // 缓存
+    this._systemPrompt = null
+    this._cacheDetector = new CacheBreakDetector()
+    this._gitStatus = null      // 延迟加载
+    this._claudeMd = null       // 延迟加载
+
+    // 统计
+    this.stats = {
+      totalInputTokens: 0,
+      totalOutputTokens: 0,
+      totalCacheReadTokens: 0,
+      totalCacheCreationTokens: 0,
+      totalCostUSD: 0,
+      turnCount: 0,
+    }
+
+    // Auto compact 统计
+    this._compactCount = 0
+    this._lastUsage = null
+  }
+
+  // ================================================================
+  // buildEffectiveSystemPrompt — 5 层优先级
+  // ================================================================
+
+  async buildSystemPrompt() {
+    // 延迟加载 git 状态和 CLAUDE.md（只读一次）
+    if (this._gitStatus === null) {
+      this._gitStatus = getGitStatus(this.cwd)
+    }
+    if (this._claudeMd === null) {
+      this._claudeMd = await readClaudeMd(this.cwd)
+    }
+
+    // 构建 Default Prompt 的选项
+    const defaultOptions = {
+      cwd: this.cwd,
+      appendPrompt: this.appendSystemPrompt,
+      gitStatus: this._gitStatus,
+      claudeMd: this._claudeMd,
+      modelInfo: getModelInfo(this.model),
+      coordinatorPrompt: this.coordinatorPrompt,
+      scratchpadDir: this.scratchpadDir,
+    }
+
+    // 5 层优先级构建
+    const { buildOverridePrompt, buildCoordinatorPrompt, buildAgentPrompt, buildDefaultPrompt, buildCustomPrompt } = await import('../system-prompt/builder.mjs')
+
+    let prompt
+    if (this.overrideSystemPrompt) {
+      // Layer 0: Override — 完全覆盖
+      prompt = buildOverridePrompt(this.overrideSystemPrompt)
+    } else if (this.coordinatorPrompt) {
+      // Layer 1: Coordinator
+      prompt = buildCoordinatorPrompt(this.coordinatorPrompt)
+    } else if (this.agentPrompt) {
+      // Layer 2: Agent
+      prompt = buildAgentPrompt(this.agentPrompt, this.tools, { cwd: this.cwd })
+    } else {
+      // Layer 3+4: Custom + Default
+      const defaultPrompt = buildDefaultPrompt(this.tools, defaultOptions)
+      prompt = this.customSystemPrompt
+        ? buildCustomPrompt(this.customSystemPrompt, '') + '\n\n---\n\n' + defaultPrompt
+        : defaultPrompt
+    }
+
+    // 缓存失效检测
+    const breakReasons = this._cacheDetector.detect(prompt, this.tools)
+    if (breakReasons) {
+      // 静默记录，不干扰用户
+    }
+
+    this._systemPrompt = prompt
+    return prompt
+  }
+
+  // ================================================================
+  // getNormalizedMessages — 规范化消息 + compact 摘要
+  // ================================================================
+
+  getNormalizedMessages() {
+    const raw = this.compactSummary
+      ? [
+          createUserMessage(`[Previous conversation summary]\n${this.compactSummary}`),
+          ...this.messages,
+        ]
+      : [...this.messages]
+
+    return normalizeMessagesForAPI(raw)
+  }
+
+  // ================================================================
+  // submitMessage — 主入口（集成成本追踪 + 自动压缩）
+  // ================================================================
+
+  async *submitMessage(userInput) {
+    this.messages.push(createUserMessage(userInput))
+    yield { type: 'user_message', data: { text: userInput } }
+
+    const systemPrompt = await this.buildSystemPrompt()
+    let turnCount = 0
+
+    while (turnCount < this.maxTurns) {
+      turnCount++
+
+      const messages = this.getNormalizedMessages()
+
+      // ─────────────────────────────────────────
+      // 权威 token 计数
+      // ─────────────────────────────────────────
+      const currentTokens = tokenCountWithEstimation(messages)
+      yield { type: 'token_estimate', data: { tokens: currentTokens } }
+
+      // ─────────────────────────────────────────
+      // Token 警告状态
+      // ─────────────────────────────────────────
+      const warningState = calculateTokenWarningState(currentTokens, this.model)
+      if (warningState.level !== 'normal') {
+        yield { type: 'token_warning', data: warningState }
+      }
+
+      // ─────────────────────────────────────────
+      // 阻断检查 — 上下文已满，无法继续
+      // ─────────────────────────────────────────
+      if (warningState.level === 'blocking') {
+        yield { type: 'context_blocked', data: {
+          message: '上下文已满，请使用 /compact 压缩对话',
+          tokens: currentTokens,
+          percent: warningState.percent,
+        }}
+        return
+      }
+
+      // ─────────────────────────────────────────
+      // Auto Compact 检查
+      // ─────────────────────────────────────────
+      const compactCheck = shouldAutoCompact(currentTokens, this.model)
+      if (compactCheck.shouldCompact) {
+        yield { type: 'compact_start', data: {
+          reason: compactCheck.reason,
+          tokens: currentTokens,
+          percent: compactCheck.percent,
+        }}
+
+        const success = await this._autoCompact(messages)
+
+        if (success) {
+          this._compactCount++
+          yield { type: 'compact_end', data: {
+            compactCount: this._compactCount,
+            freed: currentTokens - tokenCountWithEstimation(this.getNormalizedMessages()),
+          }}
+        } else {
+          yield { type: 'compact_failed', data: {} }
+        }
+        continue
+      }
+
+      // ─────────────────────────────────────────
+      // API 调用
+      // ─────────────────────────────────────────
+      const apiStartTime = Date.now()
+
+      const result = yield* query({
+        messages,
+        systemPrompt,
+        tools: this.tools,
+        providerKey: this.providerKey,
+        model: this.model,
+        maxTokens: this.maxTokens,
+        provider: this.provider,
+      })
+
+      const apiDuration = Date.now() - apiStartTime
+      recordAPIDuration(apiDuration)
+
+      // ─────────────────────────────────────────
+      // 成本追踪
+      // ─────────────────────────────────────────
+      if (result.usage) {
+        const usage = normalizeUsage(result.usage)
+
+        // 更新引擎统计
+        this.stats.totalInputTokens += usage.inputTokens
+        this.stats.totalOutputTokens += usage.outputTokens
+        this.stats.totalCacheReadTokens += usage.cacheReadInputTokens
+        this.stats.totalCacheCreationTokens += usage.cacheCreationInputTokens
+
+        // 全局成本追踪
+        const cost = recordUsage(this.model, usage)
+        this.stats.totalCostUSD += cost
+
+        // 保存 usage 到消息（用于权威 token 计数）
+        this._lastUsage = usage
+
+        // 发出 usage 事件
+        yield { type: 'usage', data: {
+          inputTokens: usage.inputTokens,
+          outputTokens: usage.outputTokens,
+          cacheReadTokens: usage.cacheReadInputTokens,
+          cacheCreationTokens: usage.cacheCreationInputTokens,
+          costUSD: cost,
+          totalCostUSD: this.stats.totalCostUSD,
+          totalTokens: getTokenCountFromUsage(usage),
+        }}
+      }
+
+      this.stats.turnCount++
+
+      // 纯文本 → 完成
+      if (result.toolUseBlocks.length === 0) {
+        if (result.assistantMessage) {
+          // 附带 usage 信息
+          result.assistantMessage._usage = this._lastUsage
+          this.messages.push(result.assistantMessage)
+        }
+        yield { type: 'turn_complete', data: { reason: result.stopReason } }
+        return
+      }
+
+      // 有 tool_use → 执行
+      if (result.assistantMessage) {
+        result.assistantMessage._usage = this._lastUsage
+        this.messages.push(result.assistantMessage)
+      }
+      yield { type: 'tools_start', data: { count: result.toolUseBlocks.length } }
+
+      const context = { cwd: this.cwd, signal: new AbortController().signal }
+      for await (const event of runTools(result.toolUseBlocks, this.tools, context, this.permissionCtx)) {
+        if (event.type === 'tool_result') {
+          this.messages.push(event.data.message)
+          yield { type: 'tool_result', data: { name: event.data.block.name, result: event.data.message } }
+        }
+      }
+
+      // ─────────────────────────────────────────
+      // 部分压缩 — 工具结果过大时截断
+      // ─────────────────────────────────────────
+      this.messages = partialCompact(this.messages, 10_000)
+
+      yield { type: 'turn_complete', data: { reason: 'tool_use' } }
+    }
+
+    yield { type: 'max_turns_reached', data: { maxTurns: this.maxTurns } }
+  }
+
+  // ================================================================
+  // Auto Compact — 使用压缩引擎
+  // ================================================================
+
+  async _autoCompact(messages) {
+    try {
+      // 使用压缩引擎
+      const summarizeFn = async (prompt) => {
+        let summary = ''
+        for await (const ev of query({
+          messages: [{ role: 'user', content: prompt }],
+          systemPrompt: 'You are a conversation summarizer. Be concise. Preserve key context, decisions, code changes, and file paths.',
+          tools: [],
+          providerKey: this.providerKey,
+          model: this.model,
+          maxTokens: 4096,
+          provider: this.provider,
+        })) {
+          if (ev.type === 'text_delta') summary += ev.data.text
+        }
+        return summary
+      }
+
+      const result = await compactConversation(messages, summarizeFn, { keepTurns: 12 })
+
+      if (result.error) return false
+
+      this.compactSummary = this.compactSummary
+        ? `${this.compactSummary}\n\n${result.summary}`
+        : result.summary
+
+      // 更新消息（移除系统消息，保留压缩后的）
+      this.messages = result.messages.filter(m => m.role !== 'system')
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  // ================================================================
+  // 公共 API
+  // ================================================================
+
+  getMessages() {
+    return this.compactSummary
+      ? [createUserMessage(`[Summary]\n${this.compactSummary}`), ...this.messages]
+      : [...this.messages]
+  }
+
+  getStats() { return { ...this.stats } }
+
+  getTokenUsage() {
+    const used = tokenCountWithEstimation(this.getMessages())
+    const limit = getContextWindowForModel(this.model)
+    return { used, limit, percent: Math.round(used / limit * 100) }
+  }
+
+  getContextStatus() {
+    const used = tokenCountWithEstimation(this.getMessages())
+    const thresholds = getAutoCompactThresholds(this.model)
+    const warning = calculateTokenWarningState(used, this.model)
+
+    return {
+      used,
+      ...thresholds,
+      ...warning,
+      compactCount: this._compactCount,
+    }
+  }
+
+  getCostReport() {
+    return {
+      engine: { ...this.stats },
+      global: getCostSummary(),
+      formatted: formatCostSummary(),
+    }
+  }
+
+  clear() {
+    this.messages = []
+    this.compactSummary = null
+    this._systemPrompt = null
+    this._cacheDetector = new CacheBreakDetector()
+    this._gitStatus = null
+    this._claudeMd = null
+    this.stats = {
+      totalInputTokens: 0,
+      totalOutputTokens: 0,
+      totalCacheReadTokens: 0,
+      totalCacheCreationTokens: 0,
+      totalCostUSD: 0,
+      turnCount: 0,
+    }
+    this._compactCount = 0
+    this._lastUsage = null
+  }
+
+  deleteTurn(turnNumber) {
+    const msgs = this.messages
+    let n = 0
+    const indices = []
+    for (let i = 0; i < msgs.length; i++) {
+      if (msgs[i].type === 'user' && msgs[i].content?.[0]?.type === 'text') {
+        n++
+        if (n === turnNumber) {
+          indices.push(i)
+          for (let j = i + 1; j < msgs.length; j++) {
+            if (msgs[j].type === 'assistant') { indices.push(j); break }
+            if (msgs[j].type === 'user' && msgs[j].content?.[0]?.type === 'text') break
+          }
+          break
+        }
+      }
+    }
+    if (!indices.length) return false
+    for (const i of indices.sort((a, b) => b - a)) msgs.splice(i, 1)
+    return true
+  }
+
+  abort() {}
+}

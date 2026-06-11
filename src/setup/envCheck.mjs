@@ -1,0 +1,131 @@
+// ============================================================
+// 环境检查 — Node.js 版本、Git 可用性、目录权限
+// ============================================================
+
+import { execSync } from 'child_process'
+
+/**
+ * 检查 Node.js 版本（≥18）
+ * @returns {{ok: boolean, version?: string, error?: string}}
+ */
+export function checkNodeVersion() {
+  const version = process.version
+  const major = parseInt(version.slice(1), 10)
+
+  if (major < 18) {
+    return {
+      ok: false,
+      version,
+      error: `Node.js ≥18 required, got ${version}`,
+    }
+  }
+
+  return { ok: true, version }
+}
+
+/**
+ * 检查 Git 是否可用
+ * @returns {{ok: boolean, version?: string, error?: string}}
+ */
+export function checkGit() {
+  try {
+    const version = execSync('git --version', {
+      stdio: ['pipe', 'pipe', 'pipe'],
+      timeout: 5000,
+    }).toString().trim()
+
+    return { ok: true, version }
+  } catch {
+    return { ok: false, error: 'Git not found' }
+  }
+}
+
+/**
+ * 检查当前目录是否为 Git 仓库
+ * @param {string} cwd
+ * @returns {boolean}
+ */
+export function isGitRepo(cwd) {
+  try {
+    execSync('git rev-parse --is-inside-work-tree', {
+      cwd,
+      stdio: ['pipe', 'pipe', 'pipe'],
+      timeout: 5000,
+    })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * 获取 Git 信息
+ * @param {string} cwd
+ * @returns {{branch?: string, commitHash?: string, isClean?: boolean, remoteUrl?: string}}
+ */
+export function getGitInfo(cwd) {
+  if (!isGitRepo(cwd)) return {}
+
+  const opts = { cwd, stdio: ['pipe', 'pipe', 'pipe'], timeout: 5000 }
+
+  try {
+    const branch = execSync('git rev-parse --abbrev-ref HEAD', opts).toString().trim()
+    const commitHash = execSync('git rev-parse --short HEAD', opts).toString().trim()
+    const status = execSync('git status --porcelain', opts).toString().trim()
+    const isClean = status.length === 0
+
+    let remoteUrl
+    try {
+      remoteUrl = execSync('git remote get-url origin', opts).toString().trim()
+    } catch {
+      // 没有 remote
+    }
+
+    return { branch, commitHash, isClean, remoteUrl }
+  } catch {
+    return {}
+  }
+}
+
+/**
+ * 检查目录权限
+ * @param {string} cwd
+ * @returns {{readable: boolean, writable: boolean}}
+ */
+export function checkDirectoryPermissions(cwd) {
+  const { accessSync, constants } = require('fs')
+
+  let readable = false
+  let writable = false
+
+  try {
+    accessSync(cwd, constants.R_OK)
+    readable = true
+  } catch {}
+
+  try {
+    accessSync(cwd, constants.W_OK)
+    writable = true
+  } catch {}
+
+  return { readable, writable }
+}
+
+/**
+ * 运行所有环境检查
+ * @param {string} cwd
+ * @returns {{ok: boolean, checks: object}}
+ */
+export function runAllChecks(cwd) {
+  const checks = {
+    node: checkNodeVersion(),
+    git: checkGit(),
+    gitRepo: isGitRepo(cwd),
+    gitInfo: getGitInfo(cwd),
+    permissions: checkDirectoryPermissions(cwd),
+  }
+
+  const ok = checks.node.ok && checks.git.ok && checks.permissions.readable
+
+  return { ok, checks }
+}

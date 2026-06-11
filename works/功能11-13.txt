@@ -1,0 +1,57 @@
+第十一章：多Agent协调
+11.1 Coordinator模式
+
+head -60 coordinator/coordinatorMode.ts
+当COORDINATOR_MODE启用时，一个"领导者"AI可以：
+
+用TeamCreateTool创建团队
+用SendMessageTool给队友下达任务
+每个队友在独立环境中运行
+11.2 Swarm系统
+
+ls utils/swarm/
+Swarm目录包含20+个模块，实现了4种队友后端：
+
+后端	执行方式	适用场景
+InProcess	同进程共享内存	快速小任务
+Tmux	Tmux会话	需要终端的任务
+iTerm	iTerm2窗口	macOS可视化
+Pane	面板模式	IDE集成
+11.3 Buddy系统
+
+ls buddy/
+虚拟伙伴系统——通过/buddy命令交互。这是一个隐藏的彩蛋功能。
+
+第十二章：技能系统
+12.1 SkillTool入口
+
+head -40 tools/SkillTool/SkillTool.tsx
+技能系统允许用户通过/skillname调用预定义的多步骤工作流。
+
+12.2 内置技能
+
+ls skills/bundled/
+包括：commit（提交代码）、loop（循环执行）、schedule（定时任务）、simplify（简化代码）、updateConfig（更新配置）等。
+
+12.3 技能预算
+技能加载有Token预算限制——约占上下文窗口的1%（约8000字符），防止技能描述占用过多上下文空间。
+
+第十三章：服务层
+13.1 API客户端
+
+head -40 services/api/claude.ts
+Claude API调用的底层封装。
+
+13.2 MCP服务
+
+ls services/mcp/
+Model Context Protocol客户端实现，包括：
+
+client.ts — MCP客户端
+server.ts — 本地MCP服务器
+officialRegistry.ts — 官方注册表
+vscodeSdkMcp.ts — VS Code集成
+13.3 分析服务
+
+head -40 services/analytics/growthbook.ts
+GrowthBook特性门控——远程控制feature flag的运行时开关。
