@@ -22,6 +22,8 @@ export { TaskDecomposeTool } from './TaskDecomposeTool.mjs'
 export { TaskUpdateTool } from './TaskUpdateTool.mjs'
 export { CheckpointSaveTool } from './CheckpointSaveTool.mjs'
 export { CheckpointLoadTool } from './CheckpointLoadTool.mjs'
+export { NoteWriteTool } from './NoteWriteTool.mjs'
+export { NoteReadTool } from './NoteReadTool.mjs'
 
 import { BashTool } from './BashTool.mjs'
 import { FileReadTool } from './FileReadTool.mjs'
@@ -42,6 +44,8 @@ import { TaskDecomposeTool } from './TaskDecomposeTool.mjs'
 import { TaskUpdateTool } from './TaskUpdateTool.mjs'
 import { CheckpointSaveTool } from './CheckpointSaveTool.mjs'
 import { CheckpointLoadTool } from './CheckpointLoadTool.mjs'
+import { NoteWriteTool } from './NoteWriteTool.mjs'
+import { NoteReadTool } from './NoteReadTool.mjs'
 
 // ================================================================
 // Feature Flag 系统
@@ -123,6 +127,9 @@ export function getAllTools() {
     // Checkpoint (2)
     CheckpointSaveTool,
     CheckpointLoadTool,
+    // Notes (2)
+    NoteWriteTool,
+    NoteReadTool,
   ]
 
   return tools.filter(Boolean)
