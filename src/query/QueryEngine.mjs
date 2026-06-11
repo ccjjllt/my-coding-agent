@@ -78,6 +78,10 @@ export class QueryEngine {
     // Auto compact 统计
     this._compactCount = 0
     this._lastUsage = null
+
+    // 智能上下文重建
+    this._autoCheckpoint = null
+    this._contextRebuilder = null
   }
 
   // ================================================================
@@ -127,6 +131,28 @@ export class QueryEngine {
           if (notes) parts.push(`## Session Notes\n\n${notes}`)
           this._sessionContext = parts.join('\n\n')
         }
+      } catch {}
+    }
+
+    // 加载智能上下文
+    if (this._smartContext === undefined) {
+      this._smartContext = null
+      try {
+        const { ContextRebuilder } = await import('../context/ContextRebuilder.mjs')
+
+        const baseDir = join(this.cwd, '.claude', 'memory')
+        this._contextRebuilder = new ContextRebuilder(baseDir)
+
+        // 获取最近消息用于上下文重建
+        const recentMessages = this.messages.slice(-5).map(m =>
+          m.content?.[0]?.text || ''
+        ).filter(Boolean)
+
+        this._smartContext = await this._contextRebuilder.rebuild(
+          'current',
+          { contextWindow: this.provider.contextWindow || 120000, maxOutputTokens: this.maxTokens },
+          recentMessages
+        )
       } catch {}
     }
 
@@ -431,6 +457,9 @@ export class QueryEngine {
     this._claudeMd = null
     this._memoryContext = undefined
     this._sessionContext = undefined
+    this._smartContext = undefined
+    this._autoCheckpoint = null
+    this._contextRebuilder = null
     this.stats = {
       totalInputTokens: 0,
       totalOutputTokens: 0,
