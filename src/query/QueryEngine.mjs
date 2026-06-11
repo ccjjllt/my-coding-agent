@@ -93,6 +93,18 @@ export class QueryEngine {
       this._claudeMd = await readClaudeMd(this.cwd)
     }
 
+    // 加载持久化记忆
+    if (this._memoryContext === undefined) {
+      this._memoryContext = null
+      try {
+        const { MemoryManager } = await import('../memory/MemoryManager.mjs')
+        const baseDir = join(this.cwd, '.claude', 'memory')
+        const manager = new MemoryManager(baseDir)
+        this._memoryContext = await manager.loadContext(this.cwd)
+        manager.close()
+      } catch {}
+    }
+
     // 构建 Default Prompt 的选项
     const defaultOptions = {
       cwd: this.cwd,
@@ -102,6 +114,7 @@ export class QueryEngine {
       modelInfo: getModelInfo(this.model),
       coordinatorPrompt: this.coordinatorPrompt,
       scratchpadDir: this.scratchpadDir,
+      memoryContext: this._memoryContext,
     }
 
     // 5 层优先级构建
@@ -390,6 +403,7 @@ export class QueryEngine {
     this._cacheDetector = new CacheBreakDetector()
     this._gitStatus = null
     this._claudeMd = null
+    this._memoryContext = undefined
     this.stats = {
       totalInputTokens: 0,
       totalOutputTokens: 0,
