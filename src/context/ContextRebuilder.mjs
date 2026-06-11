@@ -1,6 +1,7 @@
 import { readFile } from 'fs/promises'
 import { join } from 'path'
 import { estimateTokens } from './TokenEstimator.mjs'
+import { TaskRegistry } from '../task/TaskRegistry.mjs'
 
 export class ContextRebuilder {
   constructor(memoryRoot) {
@@ -33,20 +34,26 @@ export class ContextRebuilder {
       sections.push({ name: 'Task progress', content: taskProgress, priority: 3 })
     }
 
-    // Priority 4: Notes
+    // Priority 4: Task list (budget: 20%)
+    const taskList = await this.loadTaskProgress(sessionId, tokenBudget * 0.2)
+    if (taskList) {
+      sections.push({ name: 'Task list', content: taskList, priority: 4 })
+    }
+
+    // Priority 5: Notes
     const notes = await this._readFile(
       join(this.memoryRoot, 'sessions', sessionId, 'notes.md')
     )
     if (notes) {
-      sections.push({ name: 'Session notes', content: notes, priority: 4 })
+      sections.push({ name: 'Session notes', content: notes, priority: 5 })
     }
 
-    // Priority 5: Global memory
+    // Priority 6: Global memory
     const globalMemory = await this._readFile(
       join(this.memoryRoot, 'global', 'MEMORY.md')
     )
     if (globalMemory) {
-      sections.push({ name: 'Global memory', content: globalMemory, priority: 5 })
+      sections.push({ name: 'Global memory', content: globalMemory, priority: 6 })
     }
 
     // Budget allocation: sort by priority and allocate tokens
@@ -81,6 +88,40 @@ export class ContextRebuilder {
       if (content) contents.push(content)
     }
     return contents.length > 0 ? contents.join('\n\n') : undefined
+  }
+
+  async loadTaskProgress(sessionId, budget) {
+    try {
+      const registry = new TaskRegistry(join(this.memoryRoot, 'tasks'))
+      const tasks = await registry.list({ sessionId })
+      registry.close()
+
+      if (tasks.length === 0) return null
+
+      const statusIcons = {
+        open: '🔵',
+        in_progress: '🔄',
+        blocked: '🟡',
+        done: '✅',
+        abandoned: '❌',
+      }
+
+      const lines = tasks.map(t => {
+        const icon = statusIcons[t.status] || '❓'
+        const parent = t.parentId ? ` (parent: ${t.parentId})` : ''
+        return `- ${t.id} ${icon} — ${t.summary}${parent}`
+      })
+
+      const text = lines.join('\n')
+
+      if (estimateTokens(text) > budget) {
+        return text.slice(0, budget * 4) + '\n\n⚠️ Truncated...'
+      }
+
+      return text
+    } catch {
+      return null
+    }
   }
 
   _allocateBudget(sections, tokenBudget) {
