@@ -27,6 +27,7 @@ export { NoteWriteTool } from './NoteWriteTool.mjs'
 export { NoteReadTool } from './NoteReadTool.mjs'
 export { TaskTool } from './TaskTool.mjs'
 export { ActorTool } from './ActorTool.mjs'
+export { WorkflowTool } from './WorkflowTool.mjs'
 
 import { BashTool } from './BashTool.mjs'
 import { FileReadTool } from './FileReadTool.mjs'
@@ -52,6 +53,7 @@ import { NoteWriteTool } from './NoteWriteTool.mjs'
 import { NoteReadTool } from './NoteReadTool.mjs'
 import { TaskTool } from './TaskTool.mjs'
 import { ActorTool } from './ActorTool.mjs'
+import { WorkflowTool } from './WorkflowTool.mjs'
 
 // ================================================================
 // Feature Flag 系统
@@ -116,9 +118,10 @@ export function getAllTools() {
     // 代码执行 (1-2)
     BashTool,
     ...(PowerShellTool ? [PowerShellTool] : []),
-    // AI/Agent (2)
+    // AI/Agent (3)
     AgentTool,
     ActorTool,
+    WorkflowTool,
     // 信息获取 (3)
     WebFetchTool,
     WebSearchTool,
