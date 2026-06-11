@@ -33,6 +33,7 @@ export const SECTION_MARKERS = {
   MCP_SERVERS: '## MCP Servers',
   ADDITIONAL: '## Additional Instructions',
   SCRATCHPAD: '## Scratchpad',
+  MEMORY: '## Memory',
 }
 
 /**
@@ -168,7 +169,7 @@ function generateToolUsageRules(tools) {
 /**
  * 动态提示词内容 (每次会话不同)
  */
-export function buildDynamicPromptContent({ cwd, gitStatus, claudeMd, modelInfo, mcpServers, appendPrompt, coordinatorPrompt, scratchpadDir }) {
+export function buildDynamicPromptContent({ cwd, gitStatus, claudeMd, modelInfo, mcpServers, appendPrompt, coordinatorPrompt, scratchpadDir, memoryContext }) {
   const sections = []
 
   // 工作目录
@@ -197,6 +198,11 @@ export function buildDynamicPromptContent({ cwd, gitStatus, claudeMd, modelInfo,
   // Scratchpad 目录
   if (scratchpadDir) {
     sections.push(`${SECTION_MARKERS.SCRATCHPAD}\nScratchpad directory: ${scratchpadDir}\nYou can use this directory to store temporary files, notes, and intermediate results.`)
+  }
+
+  // Memory Context
+  if (memoryContext && memoryContext.trim()) {
+    sections.push(`${SECTION_MARKERS.MEMORY}\n\n${memoryContext}`)
   }
 
   // Coordinator 附加

@@ -42,6 +42,7 @@ export function buildDefaultPrompt(tools, options = {}) {
     mcpServers = '',
     coordinatorPrompt = '',
     scratchpadDir = '',
+    memoryContext = '',
   } = options
 
   // 静态部分 — 被 API Prompt Cache 缓存
@@ -60,6 +61,7 @@ export function buildDefaultPrompt(tools, options = {}) {
     appendPrompt,
     coordinatorPrompt,
     scratchpadDir,
+    memoryContext,
   })
 
   return staticContent + boundary + dynamicContent
