@@ -18,6 +18,8 @@ export { NotebookEditTool } from './NotebookEditTool.mjs'
 export { LSPTool } from './LSPTool.mjs'
 export { MemorySearchTool } from './MemorySearchTool.mjs'
 export { MemoryWriteTool } from './MemoryWriteTool.mjs'
+export { TaskDecomposeTool } from './TaskDecomposeTool.mjs'
+export { TaskUpdateTool } from './TaskUpdateTool.mjs'
 
 import { BashTool } from './BashTool.mjs'
 import { FileReadTool } from './FileReadTool.mjs'
@@ -34,6 +36,8 @@ import { NotebookEditTool } from './NotebookEditTool.mjs'
 import { LSPTool } from './LSPTool.mjs'
 import { MemorySearchTool } from './MemorySearchTool.mjs'
 import { MemoryWriteTool } from './MemoryWriteTool.mjs'
+import { TaskDecomposeTool } from './TaskDecomposeTool.mjs'
+import { TaskUpdateTool } from './TaskUpdateTool.mjs'
 
 // ================================================================
 // Feature Flag 系统
@@ -109,6 +113,9 @@ export function getAllTools() {
     TodoWriteTool,
     MemorySearchTool,
     MemoryWriteTool,
+    // Task (2)
+    TaskDecomposeTool,
+    TaskUpdateTool,
   ]
 
   return tools.filter(Boolean)
