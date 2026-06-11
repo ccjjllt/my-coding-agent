@@ -28,6 +28,7 @@ export { NoteReadTool } from './NoteReadTool.mjs'
 export { TaskTool } from './TaskTool.mjs'
 export { ActorTool } from './ActorTool.mjs'
 export { WorkflowTool } from './WorkflowTool.mjs'
+export { DreamTool } from './DreamTool.mjs'
 
 import { BashTool } from './BashTool.mjs'
 import { FileReadTool } from './FileReadTool.mjs'
@@ -54,6 +55,7 @@ import { NoteReadTool } from './NoteReadTool.mjs'
 import { TaskTool } from './TaskTool.mjs'
 import { ActorTool } from './ActorTool.mjs'
 import { WorkflowTool } from './WorkflowTool.mjs'
+import { DreamTool } from './DreamTool.mjs'
 
 // ================================================================
 // Feature Flag 系统
@@ -142,6 +144,8 @@ export function getAllTools() {
     // Notes (2)
     NoteWriteTool,
     NoteReadTool,
+    // Dream (1)
+    DreamTool,
   ]
 
   return tools.filter(Boolean)
