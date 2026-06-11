@@ -1,0 +1,109 @@
+// ============================================================
+// Auth �?认证系统
+// OAuth + API Key 管理
+// ============================================================
+
+import { readFile, writeFile, mkdir } from 'fs/promises'
+import { join } from 'path'
+import { homedir } from 'os'
+import { existsSync } from 'fs'
+
+export class Auth {
+  constructor(options = {}) {
+    this.configDir = options.configDir || join(homedir(), '.config', 'cc')
+    this.credentials = new Map()
+  }
+
+  async init() {
+    await mkdir(this.configDir, { recursive: true })
+    await this._loadCredentials()
+    return this
+  }
+
+  async getApiKey(provider) {
+    // 1. 检查内存缓�?    if (this.credentials.has(provider)) {
+      return this.credentials.get(provider)
+    }
+
+    // 2. 检查环境变�?    const envKey = `${provider.toUpperCase()}_API_KEY`
+    if (process.env[envKey]) {
+      return process.env[envKey]
+    }
+
+    // 3. 检查凭证文�?    const creds = await this._readCredentials()
+    if (creds[provider]?.apiKey) {
+      return creds[provider].apiKey
+    }
+
+    return null
+  }
+
+  async setApiKey(provider, apiKey) {
+    this.credentials.set(provider, apiKey)
+    const creds = await this._readCredentials()
+    creds[provider] = { apiKey, updatedAt: Date.now() }
+    await this._writeCredentials(creds)
+    return true
+  }
+
+  async removeApiKey(provider) {
+    this.credentials.delete(provider)
+    const creds = await this._readCredentials()
+    delete creds[provider]
+    await this._writeCredentials(creds)
+    return true
+  }
+
+  async listProviders() {
+    const creds = await this._readCredentials()
+    return Object.keys(creds)
+  }
+
+  async validateApiKey(provider) {
+    const key = await this.getApiKey(provider)
+    if (!key) return { valid: false, reason: 'No API key configured' }
+
+    // 基本格式验证
+    if (provider === 'anthropic' && !key.startsWith('sk-ant-')) {
+      return { valid: false, reason: 'Invalid Anthropic API key format' }
+    }
+    if (provider === 'openai' && !key.startsWith('sk-')) {
+      return { valid: false, reason: 'Invalid OpenAI API key format' }
+    }
+
+    return { valid: true }
+  }
+
+  async _loadCredentials() {
+    const creds = await this._readCredentials()
+    for (const [provider, data] of Object.entries(creds)) {
+      if (data.apiKey) {
+        this.credentials.set(provider, data.apiKey)
+      }
+    }
+  }
+
+  async _readCredentials() {
+    const path = join(this.configDir, 'credentials.json')
+    try {
+      const content = await readFile(path, 'utf-8')
+      return JSON.parse(content)
+    } catch {
+      return {}
+    }
+  }
+
+  async _writeCredentials(creds) {
+    const path = join(this.configDir, 'credentials.json')
+    await writeFile(path, JSON.stringify(creds, null, 2), 'utf-8')
+  }
+}
+
+let _instance = null
+export async function getAuth(options) {
+  if (!_instance) {
+    _instance = new Auth(options)
+    await _instance.init()
+  }
+  return _instance
+}

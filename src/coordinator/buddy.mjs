@@ -102,7 +102,7 @@ function weightedRandom(items, rng) {
  * @returns {object} 伙伴数据
  */
 export function generateCompanion(userId) {
-  const hash = hashString(userId + 'my-coding-agent-buddy')
+  const hash = hashString(userId + 'chovy-code-buddy')
   const rng = mulberry32(Math.abs(hash))
 
   // 稀有度

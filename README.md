@@ -69,7 +69,7 @@ node bin/agent.mjs run "创建一个 hello world 的 Python 文件"
 ## 文件结构
 
 ```
-my-coding-agent/
+chovy-code/
 ├── bin/agent.mjs              # CLI 入口
 ├── src/
 │   ├── types/

@@ -44,7 +44,7 @@ export async function renderPptx(outline, outputPath, options = {}) {
   const theme = THEMES[options.theme || 'blue'] || THEMES.blue
   const pptx = new PptxGenJS()
   pptx.layout = 'LAYOUT_WIDE'
-  pptx.author = 'MyCodingAgent'
+  pptx.author = 'Chovy Code'
   pptx.title = outline.topic
 
   const s0 = pptx.addSlide()

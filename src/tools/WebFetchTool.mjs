@@ -24,7 +24,7 @@ export const WebFetchTool = buildTool({
     try {
       const resp = await fetch(input.url, {
         signal: AbortSignal.timeout(15000),
-        headers: { 'User-Agent': 'MyCodingAgent/1.0' },
+        headers: { 'User-Agent': 'Chovy Code/1.0' },
       })
       if (!resp.ok) return { output: `HTTP ${resp.status}: ${resp.statusText}`, isError: true }
 

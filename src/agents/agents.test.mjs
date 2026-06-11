@@ -1,0 +1,278 @@
+// ============================================================
+// Agent 系统测试
+// ============================================================
+
+import { describe, it, beforeEach } from 'node:test'
+import assert from 'node:assert'
+import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from 'fs'
+import { join } from 'path'
+import { tmpdir } from 'os'
+import { AgentRegistry, AgentMode, resetAgentRegistry } from './AgentRegistry.mjs'
+import { AgentLoader, fromJSON, fromMarkdown } from './AgentLoader.mjs'
+import {
+  buildAgent,
+  planAgent,
+  generalAgent,
+  exploreAgent,
+  getBuiltinAgents,
+  getVisibleBuiltinAgents,
+  getPrimaryAgents,
+  getSubagentAgents,
+} from './builtin-agents.mjs'
+
+describe('AgentRegistry', () => {
+  let registry
+
+  beforeEach(() => {
+    resetAgentRegistry()
+    registry = new AgentRegistry()
+  })
+
+  it('应注册代�?, () => {
+    registry.register({ name: 'test', description: 'Test agent', mode: 'primary' })
+    assert.ok(registry.has('test'))
+  })
+
+  it('注册重复代理应抛出错�?, () => {
+    registry.register({ name: 'test', description: 'Test', mode: 'primary' })
+    assert.throws(() => {
+      registry.register({ name: 'test', description: 'Test', mode: 'primary' })
+    })
+  })
+
+  it('应批量注册代�?, () => {
+    registry.registerAll([
+      { name: 'a', description: 'A', mode: 'primary' },
+      { name: 'b', description: 'B', mode: 'subagent' },
+    ])
+    assert.ok(registry.has('a'))
+    assert.ok(registry.has('b'))
+  })
+
+  it('应列出所有代�?, () => {
+    registry.registerAll([
+      { name: 'a', description: 'A', mode: 'primary' },
+      { name: 'b', description: 'B', mode: 'subagent' },
+      { name: 'c', description: 'C', mode: 'primary', hidden: true },
+    ])
+    const list = registry.list()
+    assert.strictEqual(list.length, 2) // hidden 默认不显�?  })
+
+  it('应列出主代理', () => {
+    registry.registerAll([
+      { name: 'a', description: 'A', mode: 'primary' },
+      { name: 'b', description: 'B', mode: 'subagent' },
+    ])
+    const primaries = registry.listPrimary()
+    assert.strictEqual(primaries.length, 1)
+    assert.strictEqual(primaries[0].name, 'a')
+  })
+
+  it('应列出子代理', () => {
+    registry.registerAll([
+      { name: 'a', description: 'A', mode: 'primary' },
+      { name: 'b', description: 'B', mode: 'subagent' },
+    ])
+    const subagents = registry.listSubagents()
+    assert.strictEqual(subagents.length, 1)
+    assert.strictEqual(subagents[0].name, 'b')
+  })
+
+  it('应搜索代�?, () => {
+    registry.registerAll([
+      { name: 'build', description: 'Build agent', mode: 'primary' },
+      { name: 'plan', description: 'Plan agent', mode: 'primary' },
+    ])
+    const results = registry.search('build')
+    assert.strictEqual(results.length, 1)
+    assert.strictEqual(results[0].name, 'build')
+  })
+
+  it('应设置当前代�?, () => {
+    registry.register({ name: 'test', description: 'Test', mode: 'primary' })
+    const result = registry.setCurrent('test')
+    assert.strictEqual(result, true)
+    assert.strictEqual(registry.getCurrentName(), 'test')
+  })
+
+  it('设置不存在的代理应返�?false', () => {
+    const result = registry.setCurrent('nonexistent')
+    assert.strictEqual(result, false)
+  })
+
+  it('应触�?agentChange 事件', () => {
+    let eventFired = false
+    registry.on('agentChange', () => { eventFired = true })
+
+    registry.register({ name: 'test', description: 'Test', mode: 'primary' })
+    registry.setCurrent('test')
+    assert.strictEqual(eventFired, true)
+  })
+
+  it('应切换到下一个主代理', () => {
+    registry.registerAll([
+      { name: 'build', description: 'Build', mode: 'primary' },
+      { name: 'plan', description: 'Plan', mode: 'primary' },
+    ])
+
+    registry.setCurrent('build')
+    const next = registry.switchNext()
+    assert.strictEqual(next, 'plan')
+
+    const next2 = registry.switchNext()
+    assert.strictEqual(next2, 'build')
+  })
+
+  it('应获取默认代�?, () => {
+    registry.registerAll([
+      { name: 'plan', description: 'Plan', mode: 'primary' },
+      { name: 'build', description: 'Build', mode: 'primary' },
+    ])
+    const defaultAgent = registry.getDefault()
+    assert.strictEqual(defaultAgent.name, 'build')
+  })
+
+  it('应获取状态摘�?, () => {
+    registry.registerAll([
+      { name: 'build', description: 'Build', mode: 'primary' },
+      { name: 'plan', description: 'Plan', mode: 'primary' },
+      { name: 'explore', description: 'Explore', mode: 'subagent' },
+    ])
+    const status = registry.getStatus()
+    assert.strictEqual(status.total, 3)
+    assert.strictEqual(status.primary, 2)
+    assert.strictEqual(status.subagent, 1)
+  })
+})
+
+describe('AgentLoader', () => {
+  let tempDir
+  let loader
+
+  beforeEach(() => {
+    tempDir = mkdtempSync(join(tmpdir(), 'agent-test-'))
+    loader = new AgentLoader({ cwd: tempDir, globalDir: join(tempDir, 'global') })
+  })
+
+  it('应从 JSON 配置创建代理', () => {
+    const agent = fromJSON('test', {
+      description: 'Test agent',
+      mode: 'subagent',
+      model: 'gpt-4',
+      temperature: 0.5,
+    })
+    assert.strictEqual(agent.name, 'test')
+    assert.strictEqual(agent.description, 'Test agent')
+    assert.strictEqual(agent.mode, 'subagent')
+    assert.strictEqual(agent.model, 'gpt-4')
+    assert.strictEqual(agent.temperature, 0.5)
+  })
+
+  it('缺少名称应抛出错�?, () => {
+    assert.throws(() => fromJSON('', {}))
+  })
+
+  it('应从 Markdown 创建代理', () => {
+    const agent = fromMarkdown('review', `---
+description: Code review agent
+mode: subagent
+model: gpt-4
+temperature: 0.1
+tools:
+  write: false
+  edit: false
+---
+
+You are a code reviewer. Focus on quality and best practices.`)
+    assert.strictEqual(agent.name, 'review')
+    assert.strictEqual(agent.description, 'Code review agent')
+    assert.strictEqual(agent.mode, 'subagent')
+    assert.strictEqual(agent.model, 'gpt-4')
+    assert.strictEqual(agent.temperature, 0.1)
+    assert.deepStrictEqual(agent.tools, { write: false, edit: false })
+    assert.ok(agent.prompt.includes('code reviewer'))
+  })
+
+  it('应从配置加载代理', async () => {
+    await loader.load({
+      agent: {
+        test: {
+          description: 'Test agent',
+          mode: 'subagent',
+        },
+      },
+    })
+    const list = loader._loadFromConfig({ test: { description: 'Test agent', mode: 'subagent' } })
+    assert.strictEqual(list.length, 1)
+    assert.strictEqual(list[0].name, 'test')
+  })
+
+  it('禁用的代理应被跳�?, async () => {
+    const list = loader._loadFromConfig({
+      test: { description: 'Test', disable: true },
+    })
+    assert.strictEqual(list.length, 0)
+  })
+
+  it('应从 Markdown 文件加载代理', async () => {
+    const agentDir = join(tempDir, '.cc', 'agents')
+    mkdirSync(agentDir, { recursive: true })
+
+    writeFileSync(join(agentDir, 'review.md'), `---
+description: Review agent
+mode: subagent
+---
+
+Review the code.`)
+
+    const agents = await loader._loadFromDirectory(agentDir)
+    assert.strictEqual(agents.length, 1)
+    assert.strictEqual(agents[0].name, 'review')
+  })
+})
+
+describe('Built-in Agents', () => {
+  it('应包含所有内置代�?, () => {
+    const agents = getBuiltinAgents()
+    assert.ok(agents.length >= 7)
+  })
+
+  it('应包�?Build 代理', () => {
+    assert.strictEqual(buildAgent.name, 'build')
+    assert.strictEqual(buildAgent.mode, AgentMode.PRIMARY)
+  })
+
+  it('应包�?Plan 代理', () => {
+    assert.strictEqual(planAgent.name, 'plan')
+    assert.strictEqual(planAgent.mode, AgentMode.PRIMARY)
+    assert.strictEqual(planAgent.tools.FileWrite, false)
+  })
+
+  it('应包�?General 代理', () => {
+    assert.strictEqual(generalAgent.name, 'general')
+    assert.strictEqual(generalAgent.mode, AgentMode.SUBAGENT)
+  })
+
+  it('应包�?Explore 代理', () => {
+    assert.strictEqual(exploreAgent.name, 'explore')
+    assert.strictEqual(exploreAgent.mode, AgentMode.SUBAGENT)
+    assert.strictEqual(exploreAgent.tools.FileWrite, false)
+  })
+
+  it('应过滤可见代�?, () => {
+    const visible = getVisibleBuiltinAgents()
+    assert.ok(visible.every(a => !a.hidden))
+  })
+
+  it('应获取主代理', () => {
+    const primaries = getPrimaryAgents()
+    assert.ok(primaries.length >= 2)
+    assert.ok(primaries.every(a => a.mode === AgentMode.PRIMARY && !a.hidden))
+  })
+
+  it('应获取子代理', () => {
+    const subagents = getSubagentAgents()
+    assert.ok(subagents.length >= 2)
+    assert.ok(subagents.every(a => a.mode === AgentMode.SUBAGENT))
+  })
+})

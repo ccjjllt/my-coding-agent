@@ -158,7 +158,7 @@ export class MCPClient {
  * @returns {object}
  */
 export function loadMCPConfig(cwd) {
-  const configPath = join(cwd, '.my-coding-agent', 'mcp.json')
+  const configPath = join(cwd, '.chovy-code', 'mcp.json')
   if (!existsSync(configPath)) return {}
 
   try {

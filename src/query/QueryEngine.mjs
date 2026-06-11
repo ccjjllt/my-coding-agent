@@ -35,6 +35,9 @@ import { recordUsage, recordAPIDuration, getCostSummary, formatCostSummary } fro
 import { shouldAutoCompact, calculateTokenWarningState, getAutoCompactThresholds } from '../compact/autoCompact.mjs'
 import { getContextWindowForModel } from '../compact/contextWindows.mjs'
 import { compactConversation, partialCompact } from '../compact/compactEngine.mjs'
+import { getEventBus } from '../bus/index.mjs'
+import { getGlobalState } from '../state/index.mjs'
+import { getCommandHistory } from '../history/index.mjs'
 
 export class QueryEngine {
   constructor(config) {
@@ -82,6 +85,17 @@ export class QueryEngine {
     // 智能上下文重建
     this._autoCheckpoint = null
     this._contextRebuilder = null
+
+    // 全局系统集成
+    this.eventBus = getEventBus()
+    this.globalState = getGlobalState()
+    this.history = getCommandHistory()
+
+    // 发布引擎启动事件
+    this.eventBus.publish('engine:start', { cwd: this.cwd, model: this.model })
+    this.globalState.set('engine.status', 'running')
+    this.globalState.set('engine.cwd', this.cwd)
+    this.globalState.set('engine.model', this.model)
   }
 
   // ================================================================
@@ -470,6 +484,26 @@ export class QueryEngine {
     }
     this._compactCount = 0
     this._lastUsage = null
+  }
+
+  /**
+   * 关闭引擎，清理资源
+   */
+  async close() {
+    this.eventBus.publish('engine:stop', { cwd: this.cwd })
+    this.globalState.set('engine.status', 'stopped')
+
+    // 保存命令历史
+    if (this.stats.turnCount > 0) {
+      await this.history.add({
+        type: 'query',
+        cwd: this.cwd,
+        model: this.model,
+        turns: this.stats.turnCount,
+        tokens: this.stats.totalInputTokens + this.stats.totalOutputTokens,
+        cost: this.stats.totalCostUSD,
+      })
+    }
   }
 
   deleteTurn(turnNumber) {

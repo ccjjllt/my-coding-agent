@@ -53,7 +53,7 @@ export function initializeFeatureFlags(cwd) {
 
   // 从磁盘缓存加载
   if (cwd) {
-    cachePath = join(cwd, '.my-coding-agent', 'feature-flags.json')
+    cachePath = join(cwd, '.chovy-code', 'feature-flags.json')
     loadFromCache()
   }
 }

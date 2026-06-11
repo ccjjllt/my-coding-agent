@@ -1,0 +1,87 @@
+// ============================================================
+// History �?命令历史系统
+// 搜索、重复、统�?// ============================================================
+
+import { readFile, writeFile, mkdir } from 'fs/promises'
+import { join } from 'path'
+import { homedir } from 'os'
+
+export class CommandHistory {
+  constructor(options = {}) {
+    this.filePath = options.filePath || join(homedir(), '.cc', 'history.json')
+    this.maxSize = options.maxSize || 10000
+    this.entries = []
+    this._loaded = false
+  }
+
+  async load() {
+    if (this._loaded) return
+    try {
+      const content = await readFile(this.filePath, 'utf-8')
+      this.entries = JSON.parse(content)
+    } catch {
+      this.entries = []
+    }
+    this._loaded = true
+  }
+
+  async save() {
+    await mkdir(join(this.filePath, '..'), { recursive: true })
+    await writeFile(this.filePath, JSON.stringify(this.entries.slice(-this.maxSize), null, 2), 'utf-8')
+  }
+
+  async add(entry) {
+    await this.load()
+    this.entries.push({
+      ...entry,
+      timestamp: Date.now(),
+      id: `hist_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    })
+    if (this.entries.length > this.maxSize) {
+      this.entries = this.entries.slice(-this.maxSize)
+    }
+    await this.save()
+  }
+
+  async search(query) {
+    await this.load()
+    const lower = query.toLowerCase()
+    return this.entries.filter(e =>
+      (e.command || '').toLowerCase().includes(lower) ||
+      (e.description || '').toLowerCase().includes(lower)
+    ).reverse()
+  }
+
+  async getRecent(count = 20) {
+    await this.load()
+    return this.entries.slice(-count).reverse()
+  }
+
+  async getStats() {
+    await this.load()
+    const commands = {}
+    let totalTokens = 0
+    for (const e of this.entries) {
+      const cmd = e.command || 'unknown'
+      commands[cmd] = (commands[cmd] || 0) + 1
+      totalTokens += e.tokens || 0
+    }
+    return {
+      totalCommands: this.entries.length,
+      uniqueCommands: Object.keys(commands).length,
+      totalTokens,
+      topCommands: Object.entries(commands).sort((a, b) => b[1] - a[1]).slice(0, 10),
+    }
+  }
+
+  async clear() {
+    this.entries = []
+    await this.save()
+  }
+}
+
+let _instance = null
+export function getCommandHistory(options) {
+  if (!_instance) _instance = new CommandHistory(options)
+  return _instance
+}

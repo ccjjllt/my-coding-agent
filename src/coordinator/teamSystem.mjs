@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, rmSync
 /**
  * 团队文件目录
  */
-const TEAMS_DIR = join(homedir(), '.my-coding-agent', 'teams')
+const TEAMS_DIR = join(homedir(), '.chovy-code', 'teams')
 
 /**
  * 创建团队

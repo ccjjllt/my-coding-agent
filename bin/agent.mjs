@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // ============================================================
-// My Coding Agent — 主入口（完整启动流程）
+// Chovy Code — 主入口（完整启动流程）
 // ============================================================
 
 import { Command } from 'commander'
@@ -186,7 +186,7 @@ function fmtTk(n) {
 const program = new Command()
 program
   .name('agent')
-  .description(`Coding Agent — ${Object.values(PROVIDERS).map(p => p.name).join(' / ')}`)
+  .description(`Chovy Code — ${Object.values(PROVIDERS).map(p => p.name).join(' / ')}`)
   .version(VERSION)
 
 program

@@ -7,7 +7,7 @@ import { join, resolve } from 'path'
 import { homedir } from 'os'
 import { existsSync } from 'fs'
 
-const STORE_DIR = join(homedir(), '.my-coding-agent', 'conversations')
+const STORE_DIR = join(homedir(), '.chovy-code', 'conversations')
 
 /**
  * 确保存储目录存在
