@@ -32,32 +32,28 @@ export const MemorySearchTool = buildTool({
   searchHint: 'memory search find recall retrieve',
 
   call: async (input, context) => {
-    const { MemoryManager } = await import('../memory/MemoryManager.mjs')
+    const { getMemoryManager } = await import('../memory/sharedManager.mjs')
     const { join } = await import('path')
 
     const baseDir = join(context.cwd, '.claude', 'memory')
-    const manager = new MemoryManager(baseDir)
+    const manager = getMemoryManager(baseDir)
 
-    try {
-      const results = await manager.search(input.query, {
-        category: input.category,
-        limit: input.limit || 10,
-      })
+    const results = await manager.search(input.query, {
+      category: input.category,
+      limit: input.limit || 10,
+    })
 
-      if (results.length === 0) {
-        return { output: `No memories found for "${input.query}"` }
-      }
+    if (results.length === 0) {
+      return { output: `No memories found for "${input.query}"` }
+    }
 
-      const formatted = results.map((m, i) =>
-        `${i + 1}. [${m.category}] ${m.content}\n   (accessed ${m.accessCount}x, last: ${m.lastAccessed || 'never'})`
-      ).join('\n\n')
+    const formatted = results.map((m, i) =>
+      `${i + 1}. [${m.category}] ${m.content}\n   (accessed ${m.accessCount}x, last: ${m.lastAccessed || 'never'})`
+    ).join('\n\n')
 
-      return {
-        output: `Found ${results.length} memories:\n\n${formatted}`,
-        metadata: { count: results.length, results },
-      }
-    } finally {
-      manager.close()
+    return {
+      output: `Found ${results.length} memories:\n\n${formatted}`,
+      metadata: { count: results.length, results },
     }
   },
 })

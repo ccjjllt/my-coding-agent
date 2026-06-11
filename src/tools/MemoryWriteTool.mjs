@@ -34,26 +34,22 @@ export const MemoryWriteTool = buildTool({
   searchHint: 'memory remember store save note',
 
   call: async (input, context) => {
-    const { MemoryManager } = await import('../memory/MemoryManager.mjs')
+    const { getMemoryManager } = await import('../memory/sharedManager.mjs')
     const { join } = await import('path')
 
     const baseDir = join(context.cwd, '.claude', 'memory')
-    const manager = new MemoryManager(baseDir)
+    const manager = getMemoryManager(baseDir)
 
-    try {
-      const id = await manager.write({
-        category: input.category,
-        content: input.content,
-        scope: input.scope || 'project',
-        projectPath: context.cwd,
-      })
+    const id = await manager.write({
+      category: input.category,
+      content: input.content,
+      scope: input.scope || 'project',
+      projectPath: context.cwd,
+    })
 
-      return {
-        output: `Memory saved (ID: ${id})\nCategory: ${input.category}\nScope: ${input.scope || 'project'}`,
-        metadata: { memoryId: id },
-      }
-    } finally {
-      manager.close()
+    return {
+      output: `Memory saved (ID: ${id})\nCategory: ${input.category}\nScope: ${input.scope || 'project'}`,
+      metadata: { memoryId: id },
     }
   },
 })

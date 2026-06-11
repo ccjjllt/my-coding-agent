@@ -97,12 +97,15 @@ export class QueryEngine {
     if (this._memoryContext === undefined) {
       this._memoryContext = null
       try {
-        const { MemoryManager } = await import('../memory/MemoryManager.mjs')
+        const { getMemoryManager } = await import('../memory/sharedManager.mjs')
         const baseDir = join(this.cwd, '.claude', 'memory')
-        const manager = new MemoryManager(baseDir)
+        const manager = getMemoryManager(baseDir)
         this._memoryContext = await manager.loadContext(this.cwd)
-        manager.close()
-      } catch {}
+      } catch (err) {
+        if (err.code !== 'ENOENT' && err.code !== 'SQLITE_ERROR') {
+          console.error('[memory] Failed to load:', err.message)
+        }
+      }
     }
 
     // 构建 Default Prompt 的选项
