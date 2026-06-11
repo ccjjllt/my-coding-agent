@@ -20,6 +20,7 @@ export { MemorySearchTool } from './MemorySearchTool.mjs'
 export { MemoryWriteTool } from './MemoryWriteTool.mjs'
 export { TaskDecomposeTool } from './TaskDecomposeTool.mjs'
 export { TaskUpdateTool } from './TaskUpdateTool.mjs'
+export { TaskProgressTool } from './TaskProgressTool.mjs'
 export { CheckpointSaveTool } from './CheckpointSaveTool.mjs'
 export { CheckpointLoadTool } from './CheckpointLoadTool.mjs'
 export { NoteWriteTool } from './NoteWriteTool.mjs'
@@ -42,6 +43,7 @@ import { MemorySearchTool } from './MemorySearchTool.mjs'
 import { MemoryWriteTool } from './MemoryWriteTool.mjs'
 import { TaskDecomposeTool } from './TaskDecomposeTool.mjs'
 import { TaskUpdateTool } from './TaskUpdateTool.mjs'
+import { TaskProgressTool } from './TaskProgressTool.mjs'
 import { CheckpointSaveTool } from './CheckpointSaveTool.mjs'
 import { CheckpointLoadTool } from './CheckpointLoadTool.mjs'
 import { NoteWriteTool } from './NoteWriteTool.mjs'
@@ -121,9 +123,10 @@ export function getAllTools() {
     TodoWriteTool,
     MemorySearchTool,
     MemoryWriteTool,
-    // Task (2)
+    // Task (3)
     TaskDecomposeTool,
     TaskUpdateTool,
+    TaskProgressTool,
     // Checkpoint (2)
     CheckpointSaveTool,
     CheckpointLoadTool,
