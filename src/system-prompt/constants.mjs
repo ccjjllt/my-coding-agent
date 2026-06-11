@@ -34,6 +34,7 @@ export const SECTION_MARKERS = {
   ADDITIONAL: '## Additional Instructions',
   SCRATCHPAD: '## Scratchpad',
   MEMORY: '## Memory',
+  SESSION_CONTEXT: '## Session State',
 }
 
 /**
@@ -169,7 +170,7 @@ function generateToolUsageRules(tools) {
 /**
  * 动态提示词内容 (每次会话不同)
  */
-export function buildDynamicPromptContent({ cwd, gitStatus, claudeMd, modelInfo, mcpServers, appendPrompt, coordinatorPrompt, scratchpadDir, memoryContext }) {
+export function buildDynamicPromptContent({ cwd, gitStatus, claudeMd, modelInfo, mcpServers, appendPrompt, coordinatorPrompt, scratchpadDir, memoryContext, sessionContext }) {
   const sections = []
 
   // 工作目录
@@ -203,6 +204,11 @@ export function buildDynamicPromptContent({ cwd, gitStatus, claudeMd, modelInfo,
   // Memory Context
   if (memoryContext && memoryContext.trim()) {
     sections.push(`${SECTION_MARKERS.MEMORY}\n\n${memoryContext}`)
+  }
+
+  // Session Context (检查点 + 笔记)
+  if (sessionContext && sessionContext.trim()) {
+    sections.push(`${SECTION_MARKERS.SESSION_CONTEXT}\n\n${sessionContext}`)
   }
 
   // Coordinator 附加

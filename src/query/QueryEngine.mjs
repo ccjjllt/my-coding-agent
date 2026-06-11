@@ -108,6 +108,28 @@ export class QueryEngine {
       }
     }
 
+    // 加载检查点和笔记
+    if (this._sessionContext === undefined) {
+      this._sessionContext = null
+      try {
+        const { CheckpointManager } = await import('../memory/CheckpointManager.mjs')
+        const { NotesManager } = await import('../memory/NotesManager.mjs')
+        const baseDir = join(this.cwd, '.claude', 'memory')
+        const checkpointMgr = new CheckpointManager(baseDir)
+        const notesMgr = new NotesManager(baseDir)
+
+        const checkpoint = await checkpointMgr.load('current')
+        const notes = await notesMgr.read('current')
+
+        if (checkpoint || notes) {
+          const parts = []
+          if (checkpoint) parts.push(`## Session Checkpoint\n\n${checkpoint}`)
+          if (notes) parts.push(`## Session Notes\n\n${notes}`)
+          this._sessionContext = parts.join('\n\n')
+        }
+      } catch {}
+    }
+
     // 构建 Default Prompt 的选项
     const defaultOptions = {
       cwd: this.cwd,
@@ -118,6 +140,7 @@ export class QueryEngine {
       coordinatorPrompt: this.coordinatorPrompt,
       scratchpadDir: this.scratchpadDir,
       memoryContext: this._memoryContext,
+      sessionContext: this._sessionContext,
     }
 
     // 5 层优先级构建
@@ -407,6 +430,7 @@ export class QueryEngine {
     this._gitStatus = null
     this._claudeMd = null
     this._memoryContext = undefined
+    this._sessionContext = undefined
     this.stats = {
       totalInputTokens: 0,
       totalOutputTokens: 0,
