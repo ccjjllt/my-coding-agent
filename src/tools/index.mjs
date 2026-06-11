@@ -16,6 +16,7 @@ export { AskUserQuestionTool } from './AskUserQuestionTool.mjs'
 export { TodoWriteTool } from './TodoWriteTool.mjs'
 export { NotebookEditTool } from './NotebookEditTool.mjs'
 export { LSPTool } from './LSPTool.mjs'
+export { MemorySearchTool } from './MemorySearchTool.mjs'
 
 import { BashTool } from './BashTool.mjs'
 import { FileReadTool } from './FileReadTool.mjs'
@@ -30,6 +31,7 @@ import { AskUserQuestionTool } from './AskUserQuestionTool.mjs'
 import { TodoWriteTool } from './TodoWriteTool.mjs'
 import { NotebookEditTool } from './NotebookEditTool.mjs'
 import { LSPTool } from './LSPTool.mjs'
+import { MemorySearchTool } from './MemorySearchTool.mjs'
 
 // ================================================================
 // Feature Flag 系统
@@ -100,9 +102,10 @@ export function getAllTools() {
     WebFetchTool,
     WebSearchTool,
     LSPTool,
-    // 其他 (3)
+    // 其他 (4)
     AskUserQuestionTool,
     TodoWriteTool,
+    MemorySearchTool,
   ]
 
   return tools.filter(Boolean)
