@@ -8,9 +8,9 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync } from 
 
 // 三个记忆范围
 const MEMORY_SCOPES = {
-  user: join(homedir(), '.my-coding-agent', 'agent-memory'),
-  project: '.my-coding-agent',  // 相对于项目根目录
-  local: join(homedir(), '.my-coding-agent', 'agent-memory-local'),
+  user: join(homedir(), '.chovy-code', 'agent-memory'),
+  project: '.chovy-code',  // 相对于项目根目录
+  local: join(homedir(), '.chovy-code', 'agent-memory-local'),
 }
 
 /**

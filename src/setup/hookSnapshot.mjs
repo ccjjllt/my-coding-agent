@@ -16,9 +16,9 @@ let snapshot = null
  * 捕获 Hook 配置快照
  *
  * 从多个来源读取 hooks 配置并合并：
- * - ~/.my-coding-agent/settings.json (user)
- * - .my-coding-agent/settings.json (project)
- * - .my-coding-agent/settings.local.json (local)
+ * - ~/.chovy-code/settings.json (user)
+ * - .chovy-code/settings.json (project)
+ * - .chovy-code/settings.local.json (local)
  *
  * @param {string} cwd - 工作目录
  * @returns {object} 快照
@@ -27,9 +27,9 @@ export function captureHooksConfigSnapshot(cwd) {
   const config = {}
 
   const sources = [
-    { name: 'user', path: join(homedir(), '.my-coding-agent', 'settings.json') },
-    { name: 'project', path: join(cwd, '.my-coding-agent', 'settings.json') },
-    { name: 'local', path: join(cwd, '.my-coding-agent', 'settings.local.json') },
+    { name: 'user', path: join(homedir(), '.chovy-code', 'settings.json') },
+    { name: 'project', path: join(cwd, '.chovy-code', 'settings.json') },
+    { name: 'local', path: join(cwd, '.chovy-code', 'settings.local.json') },
   ]
 
   for (const source of sources) {

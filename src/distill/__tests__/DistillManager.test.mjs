@@ -1,0 +1,55 @@
+import { describe, it, before, after } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync, existsSync, readFileSync, mkdirSync } from 'fs'
+import { join } from 'path'
+import { tmpdir } from 'os'
+import { DistillManager } from '../DistillManager.mjs'
+
+describe('DistillManager (real)', () => {
+  let dir
+  before(() => {
+    dir = mkdtempSync(join(tmpdir(), 'distill-'))
+    mkdirSync(dir, { recursive: true })
+  })
+  after(() => rmSync(dir, { recursive: true, force: true }))
+
+  it('packages shortlisted skills into SKILL.md', async () => {
+    const skillsDir = join(dir, '.claude', 'skills')
+    const mgr = new DistillManager({
+      skillsDir,
+      llm: {
+        generateJson: async () => ({
+          shortlist: [
+            {
+              name: 'run-rg',
+              title: 'Search with ripgrep',
+              description: 'Use ripgrep for content searches.',
+              evidence: 'user repeatedly invoked rg across sessions',
+              steps: ['Open the project', 'Run rg --files', 'Pipe to xargs'],
+              form: 'skill',
+              reason: 'recurrent ergonomic workflow',
+            },
+            { name: 'unrelated', form: 'skip', description: 'too narrow', evidence: '...' },
+          ],
+          summary: 'distilled 1 skill, skipped 1',
+        }),
+      },
+    })
+    const out = await mgr.run(dir)
+    assert.equal(out.success, true)
+    assert.equal(out.added, 1)
+    assert.equal(out.skipped, 1)
+    const skillPath = join(skillsDir, 'run-rg', 'SKILL.md')
+    assert.ok(existsSync(skillPath))
+    const text = readFileSync(skillPath, 'utf-8')
+    assert.match(text, /name: run-rg/)
+    assert.match(text, /Search with ripgrep/)
+    assert.match(text, /Run rg --files/)
+  })
+
+  it('returns success with summary when no LLM is configured', async () => {
+    const mgr = new DistillManager({ skillsDir: join(dir, 'no-llm') })
+    const out = await mgr.run(dir)
+    assert.equal(out.success, true)
+  })
+})

@@ -1,0 +1,117 @@
+// ============================================================
+// TUI Config — TUI 配置管理
+// ============================================================
+
+import { readFile, writeFile, mkdir } from 'fs/promises'
+import { existsSync } from 'fs'
+import { join, dirname } from 'path'
+
+/**
+ * 默认 TUI 配置
+ */
+const DEFAULT_CONFIG = {
+  theme: 'default',
+  fontSize: 14,
+  fontFamily: 'monospace',
+  showLineNumbers: true,
+  wordWrap: true,
+  autoSave: true,
+  maxHistory: 100,
+  keybindings: {},
+}
+
+/**
+ * TUI 配置管理器
+ */
+export class TUIConfig {
+  constructor(options = {}) {
+    this.config = { ...DEFAULT_CONFIG }
+    this.configPath = options.configPath || null
+  }
+
+  /**
+   * 加载配置
+   */
+  async load(configPath) {
+    this.configPath = configPath || this.configPath
+    if (!this.configPath) return this.config
+
+    try {
+      if (existsSync(this.configPath)) {
+        const content = await readFile(this.configPath, 'utf-8')
+        const loaded = JSON.parse(content)
+        this.config = { ...DEFAULT_CONFIG, ...loaded }
+      }
+    } catch (err) {
+      console.error(`Failed to load config: ${err.message}`)
+    }
+
+    return this.config
+  }
+
+  /**
+   * 保存配置
+   */
+  async save(configPath) {
+    const path = configPath || this.configPath
+    if (!path) return
+
+    try {
+      await mkdir(dirname(path), { recursive: true })
+      await writeFile(path, JSON.stringify(this.config, null, 2), 'utf-8')
+    } catch (err) {
+      console.error(`Failed to save config: ${err.message}`)
+    }
+  }
+
+  /**
+   * 获取配置项
+   */
+  get(key, defaultValue = undefined) {
+    const v = key.split('.').reduce((obj, k) => (obj == null ? obj : obj[k]), this.config)
+    return v === undefined ? defaultValue : v
+  }
+
+  /**
+   * Compute scroll amount from configured speed (1=slow, 2=medium, 3=fast)
+   * and a base count (e.g. terminal rows). Returns max(1, baseCount * speed/10).
+   */
+  getScrollAmount(speed = 1, baseCount = 100) {
+    const s = Math.max(1, Number(speed) || 1)
+    const b = Math.max(1, Number(baseCount) || 100)
+    let mult = 1
+    if (b < 50) mult = 3
+    else if (b < 100) mult = 2
+    else mult = 1
+    return Math.max(1, s * mult)
+  }
+
+  /**
+   * 设置配置项
+   */
+  set(key, value) {
+    const keys = key.split('.')
+    let obj = this.config
+    for (let i = 0; i < keys.length - 1; i++) {
+      if (!obj[keys[i]] || typeof obj[keys[i]] !== 'object') obj[keys[i]] = {}
+      obj = obj[keys[i]]
+    }
+    obj[keys[keys.length - 1]] = value
+    return this
+  }
+
+  /**
+   * 获取完整配置
+   */
+  getAll() {
+    return { ...this.config }
+  }
+
+  /**
+   * 重置为默认配置
+   */
+  reset() {
+    this.config = { ...DEFAULT_CONFIG }
+    return this
+  }
+}

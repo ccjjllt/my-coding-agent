@@ -90,8 +90,8 @@ export function parseSkillFromMarkdown(content, skillDir) {
  * 技能加载路径
  */
 const SKILL_SOURCES = [
-  { name: 'user', path: join(homedir(), '.my-coding-agent', 'skills') },
-  { name: 'project', path: '.my-coding-agent/skills' },
+  { name: 'user', path: join(homedir(), '.chovy-code', 'skills') },
+  { name: 'project', path: '.chovy-code/skills' },
 ]
 
 /**

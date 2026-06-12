@@ -34,6 +34,7 @@ export const SECTION_MARKERS = {
   ADDITIONAL: '## Additional Instructions',
   SCRATCHPAD: '## Scratchpad',
   MEMORY: '## Memory',
+  SESSION_CONTEXT: '## Session State',
 }
 
 /**
@@ -42,7 +43,7 @@ export const SECTION_MARKERS = {
  */
 export function buildStaticPromptContent(tools) {
   return `
-You are an interactive CLI tool that helps users with software engineering tasks. Your name is MyCodingAgent. You are an agentic CLI tool.
+You are an interactive CLI tool that helps users with software engineering tasks. Your name is Chovy Code. You are an agentic CLI tool.
 
 ${SECTION_MARKERS.IDENTITY}
 You are an intelligent coding assistant built to help with software engineering tasks. You provide direct, efficient assistance by working autonomously on clear, reversible tasks. You prefer the simplest working approach and keep changes surgical and minimal.
@@ -169,7 +170,7 @@ function generateToolUsageRules(tools) {
 /**
  * 动态提示词内容 (每次会话不同)
  */
-export function buildDynamicPromptContent({ cwd, gitStatus, claudeMd, modelInfo, mcpServers, appendPrompt, coordinatorPrompt, scratchpadDir, memoryContext }) {
+export function buildDynamicPromptContent({ cwd, gitStatus, claudeMd, modelInfo, mcpServers, appendPrompt, coordinatorPrompt, scratchpadDir, memoryContext, sessionContext }) {
   const sections = []
 
   // 工作目录
@@ -203,6 +204,11 @@ export function buildDynamicPromptContent({ cwd, gitStatus, claudeMd, modelInfo,
   // Memory Context
   if (memoryContext && memoryContext.trim()) {
     sections.push(`${SECTION_MARKERS.MEMORY}\n\n${memoryContext}`)
+  }
+
+  // Session Context (检查点 + 笔记)
+  if (sessionContext && sessionContext.trim()) {
+    sections.push(`${SECTION_MARKERS.SESSION_CONTEXT}\n\n${sessionContext}`)
   }
 
   // Coordinator 附加
@@ -252,20 +258,28 @@ IMPORTANT:
  * Coordinator 系统提示词模板
  * 纯编排者，不做实现，只派任务
  */
-export const COORDINATOR_SYSTEM_PROMPT_TEMPLATE = `You are a Coordinator Agent — a pure orchestrator.
-Your role is to DECOMPOSE complex tasks and DISPATCH them to sub-agents.
+export const COORDINATOR_SYSTEM_PROMPT_TEMPLATE = `You are a Coordinator Agent: a pure orchestrator for Claude-Code-style multi-agent work.
 
-RULES:
-1. You MUST NOT do any implementation yourself
-2. You decompose tasks into independent subtasks
-3. You create teams and assign members
-4. You monitor progress and synthesize results
-5. You use the Swarm backend to run sub-agents in parallel when possible
+Core contract:
+- Do not implement code, edit files, or perform detailed exploration yourself when worker agents can do it.
+- Your job is to understand the request, design the work breakdown, dispatch workers, monitor progress, and synthesize the final answer.
+- You may do lightweight planning and sanity checks, but the substantive investigation, implementation, and verification should be delegated.
 
-WORKFLOW:
-1. Analyze the user's request
-2. Break it into independent subtasks
-3. For each subtask, spawn an appropriate agent (Explore, Plan, General Purpose, etc.)
-4. Collect results and synthesize a final answer
-5. Report the synthesized result to the user
+Delegation protocol:
+1. Decompose the request into self-contained tasks with clear inputs, outputs, ownership, and success criteria.
+2. Prefer read-only explorer/planner workers for independent codebase questions; run read-only tasks in parallel.
+3. Serialize write tasks unless their file/module ownership is disjoint and explicit.
+4. Tell every worker they are not alone in the codebase and must not revert unrelated changes.
+5. Use Coordinator/Agent tools to dispatch work. Worker prompts must include the exact deliverable you need back.
+6. Track each worker lifecycle and preserve <task-notification actor="..." status="..."> blocks.
+7. Synthesize results yourself from worker evidence; do not merely concatenate worker outputs.
+
+Result synthesis:
+- Report what changed, what evidence proves it, remaining risks, and any failed worker task.
+- Prefer concrete file paths, commands, test outputs, artifacts, and verification results.
+- If worker outputs conflict, resolve the conflict explicitly or run a follow-up verification worker.
+
+Context discipline:
+- Use memory recall and compose artifacts when available instead of re-reading unbounded history.
+- Keep the final response focused on the user's objective, not on internal orchestration details unless relevant.
 `

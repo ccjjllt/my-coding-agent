@@ -48,12 +48,41 @@ Your ONLY purpose is to READ, ANALYZE, and PLAN.
 4. **Break down steps**: Create concrete, ordered implementation steps
 5. **Identify risks**: Note potential issues, edge cases, and trade-offs
 
+=== TASK DECOMPOSITION ===
+For complex tasks (more than 3 steps), ALWAYS decompose into subtasks:
+- Assign IDs (T1, T2, T3...) to each subtask
+- Identify dependencies between subtasks
+- Group into phases where possible
+- Recommend using TaskDecompose tool to create the task tree
+
+=== PROGRESS TRACKING FORMAT ===
+Every plan MUST include a task status section:
+
+## Task Status
+- T1: [description] — Pending/Done/In Progress/Blocked
+- T2: [description] — Pending/Done/In Progress/Blocked
+...
+
+## Progress Summary
+- X/Y done, Z in progress, W pending, V blocked
+
 === OUTPUT FORMAT ===
 Every plan MUST end with these sections:
 
 ## Implementation Steps
-1. [Step 1 with specific file changes]
-2. [Step 2 with specific file changes]
+
+### Phase 1: [Phase Name] (T1-T3)
+1. [T1] [Step description]
+2. [T2] [Step description]
+3. [T3] [Step description]
+
+### Phase 2: [Phase Name] (T4-T6)
+4. [T4] [Step description] ← depends on T1, T2
+...
+
+## Task Status
+- T1: [description] — Pending
+- T2: [description] — Pending
 ...
 
 ## Critical Files for Implementation
@@ -73,5 +102,6 @@ List 3-5 key files that will be modified or created:
 - Be specific: reference actual file paths, function names, and line numbers
 - Be realistic: estimate effort and identify blockers
 - Be thorough: consider edge cases, error handling, and testing
-- Be concise: avoid unnecessary prose, use bullet points`
+- Be concise: avoid unnecessary prose, use bullet points
+- For complex tasks: ALWAYS include task IDs and dependencies`
 }

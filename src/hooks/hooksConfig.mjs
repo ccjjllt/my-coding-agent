@@ -11,9 +11,9 @@ import { getSessionHooks } from './sessionHooks.mjs'
  * 钩子配置来源
  */
 const HOOK_SOURCES = {
-  userSettings: join(homedir(), '.my-coding-agent', 'settings.json'),
-  projectSettings: '.my-coding-agent/settings.json',
-  localSettings: '.my-coding-agent/settings.local.json',
+  userSettings: join(homedir(), '.chovy-code', 'settings.json'),
+  projectSettings: '.chovy-code/settings.json',
+  localSettings: '.chovy-code/settings.local.json',
 }
 
 /**

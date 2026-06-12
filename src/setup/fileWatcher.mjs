@@ -16,9 +16,9 @@ const listeners = new Map()
  * 监听的文件模式
  */
 const WATCH_PATTERNS = [
-  '.my-coding-agent/settings.json',
-  '.my-coding-agent/settings.local.json',
-  '.my-coding-agent/agents/',
+  '.chovy-code/settings.json',
+  '.chovy-code/settings.local.json',
+  '.chovy-code/agents/',
   'CLAUDE.md',
   '.claude.md',
 ]

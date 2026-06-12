@@ -21,6 +21,33 @@ export class MemoryStore {
         access_count INTEGER DEFAULT 0
       )
     `)
+
+    this.db.exec(`
+      CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(
+        content,
+        content='memories',
+        content_rowid='id'
+      )
+    `)
+
+    this.db.exec(`
+      CREATE TRIGGER IF NOT EXISTS memories_ai AFTER INSERT ON memories BEGIN
+        INSERT INTO memories_fts(rowid, content) VALUES (new.id, new.content);
+      END
+    `)
+
+    this.db.exec(`
+      CREATE TRIGGER IF NOT EXISTS memories_ad AFTER DELETE ON memories BEGIN
+        INSERT INTO memories_fts(memories_fts, rowid, content) VALUES('delete', old.id, old.content);
+      END
+    `)
+
+    this.db.exec(`
+      CREATE TRIGGER IF NOT EXISTS memories_au AFTER UPDATE ON memories BEGIN
+        INSERT INTO memories_fts(memories_fts, rowid, content) VALUES('delete', old.id, old.content);
+        INSERT INTO memories_fts(rowid, content) VALUES (new.id, new.content);
+      END
+    `)
   }
 
   _mapRow(row) {
@@ -86,6 +113,46 @@ export class MemoryStore {
 
   delete(id) {
     this.db.prepare('DELETE FROM memories WHERE id = ?').run(id)
+  }
+
+  ftsSearch(query, { category = null, projectHash = undefined, limit = 10 } = {}) {
+    const conditions = ['memories.id IN (SELECT rowid FROM memories_fts WHERE memories_fts MATCH ?)']
+    const params = [query]
+
+    if (category) {
+      conditions.push('category = ?')
+      params.push(category)
+    }
+
+    if (projectHash !== undefined) {
+      if (projectHash === null) {
+        conditions.push('project_hash IS NULL')
+      } else {
+        conditions.push('project_hash = ?')
+        params.push(projectHash)
+      }
+    }
+
+    const sql = `SELECT * FROM memories WHERE ${conditions.join(' AND ')} ORDER BY access_count DESC, updated_at DESC LIMIT ?`
+    params.push(limit)
+
+    return this.db.prepare(sql).all(...params).map(r => this._mapRow(r))
+  }
+
+  reconcileSync() {
+    const memories = this.db.prepare('SELECT id, content FROM memories').all()
+
+    this.db.exec("DELETE FROM memories_fts")
+
+    const insert = this.db.prepare('INSERT INTO memories_fts(rowid, content) VALUES (?, ?)')
+    let indexed = 0
+
+    for (const row of memories) {
+      insert.run(row.id, row.content)
+      indexed++
+    }
+
+    return { indexed }
   }
 
   close() {

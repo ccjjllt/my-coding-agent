@@ -1,0 +1,195 @@
+// ============================================================
+// Coordinator - orchestrator that fans out tasks to worker sub-agents
+// Port of cc-haha coordinatorMode + workerAgent pattern, adapted to
+// chovy's existing runAgent / ActorRegistry stack.
+//
+// Each task is registered in ActorRegistry, executed via runAgentSync,
+// streamed to .claude/memory/actors/<actorId>/transcript.md, and
+// emitted back to the parent as a <task-notification> XML message.
+// ============================================================
+
+import { mkdir, writeFile, appendFile } from 'fs/promises'
+import { join } from 'path'
+
+import { ActorRegistry } from '../actor/ActorRegistry.mjs'
+import { getBuiltInAgent } from '../agents/builtInAgents.mjs'
+import { runAgent } from '../agents/runAgent.mjs'
+
+const DEFAULT_AGENT_TYPE = 'general-purpose'
+
+function nowIso() { return new Date().toISOString() }
+
+function renderTaskNotification({ actorId, agentType, status, summary, output }) {
+  const lines = [
+    `<task-notification actor="${actorId}" agent="${agentType}" status="${status}" time="${nowIso()}">`,
+  ]
+  if (summary) lines.push(`  <summary>${escapeXml(summary)}</summary>`)
+  if (output) lines.push(`  <output><![CDATA[${truncate(output, 4000)}]]></output>`)
+  lines.push('</task-notification>')
+  return lines.join('\n')
+}
+
+function escapeXml(s) {
+  return String(s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+}
+
+function truncate(s, n) {
+  s = String(s ?? '')
+  return s.length > n ? s.slice(0, n) + `\n...[truncated ${s.length - n} chars]` : s
+}
+
+export class Coordinator {
+  /**
+   * @param {object} options
+   * @param {string} options.cwd
+   * @param {string} [options.sessionId]
+   * @param {string} [options.baseDir]            override transcript root
+   * @param {string} [options.providerKey]
+   * @param {object} [options.provider]
+   * @param {string} [options.model]
+   * @param {ActorRegistry} [options.registry]    inject for tests
+   * @param {(params)=>AsyncGenerator} [options.runAgentImpl] inject for tests
+   */
+  constructor(options = {}) {
+    this.cwd = options.cwd || process.cwd()
+    this.sessionId = options.sessionId || `session_${Date.now().toString(36)}`
+    this.baseDir = options.baseDir || join(this.cwd, '.claude', 'memory')
+    this.actorsDir = join(this.baseDir, 'actors')
+    this.providerKey = options.providerKey || null
+    this.provider = options.provider || null
+    this.model = options.model || null
+    this.registry = options.registry || new ActorRegistry(join(this.baseDir, 'registry'))
+    this._runAgent = options.runAgentImpl || runAgent
+    this.notifications = []
+  }
+
+  /**
+   * Run a batch of worker tasks.
+   * Read-only tasks run in parallel; write tasks run sequentially.
+   *
+   * @param {Array<{prompt: string, agentType?: string, description?: string, readOnly?: boolean, maxTurns?: number, agentDef?: object}>} tasks
+   * @returns {Promise<Array<{actorId, agent, status, output, error?, notification}>>}
+   */
+  async runTasks(tasks) {
+    const parallel = []
+    const serial = []
+    for (const t of tasks) {
+      ;(t.readOnly ? parallel : serial).push(t)
+    }
+
+    const out = []
+    if (parallel.length) {
+      const results = await Promise.all(parallel.map(t => this._runOne(t)))
+      out.push(...results)
+    }
+    for (const t of serial) {
+      out.push(await this._runOne(t))
+    }
+    return out
+  }
+
+  /**
+   * Convenience: run a single task and return the notification text.
+   */
+  async dispatch(task) {
+    const [res] = await this.runTasks([task])
+    return res
+  }
+
+  async _runOne(task) {
+    const agentType = task.agentType || DEFAULT_AGENT_TYPE
+    const agentDef = task.agentDef || getBuiltInAgent(agentType) || getBuiltInAgent(DEFAULT_AGENT_TYPE)
+    if (!agentDef) {
+      const notification = renderTaskNotification({
+        actorId: 'none', agentType, status: 'failed', summary: 'unknown agent type', output: '',
+      })
+      this.notifications.push(notification)
+      return { actorId: null, agent: agentType, status: 'failed', error: 'unknown agent type', output: '', notification }
+    }
+
+    const actor = await this.registry.register({
+      sessionId: this.sessionId,
+      agent: agentType,
+      description: task.description || (task.prompt || '').slice(0, 80),
+      mode: 'foreground',
+      contextMode: 'none',
+      background: false,
+    })
+    await this.registry.updateStatus(this.sessionId, actor.actorId, 'running')
+
+    const transcriptDir = join(this.actorsDir, actor.actorId)
+    await mkdir(transcriptDir, { recursive: true })
+    const transcriptPath = join(transcriptDir, 'transcript.md')
+    await writeFile(transcriptPath, `# Actor ${actor.actorId} (${agentType})\n\nTask: ${task.description || ''}\n\n## Prompt\n\n${task.prompt}\n\n## Transcript\n\n`, 'utf-8')
+
+    let output = ''
+    let toolCalls = 0
+    let error = null
+    let status = 'idle'
+
+    try {
+      for await (const ev of this._runAgent({
+        prompt: task.prompt,
+        agentDef,
+        cwd: this.cwd,
+        maxTurns: task.maxTurns || agentDef.maxTurns || 12,
+        provider: this.provider || undefined,
+        providerKey: this.providerKey || undefined,
+      })) {
+        if (ev.type === 'text_delta') {
+          output += ev.data.text
+          await appendFile(transcriptPath, ev.data.text, 'utf-8')
+        } else if (ev.type === 'tool_use_start') {
+          toolCalls++
+          await appendFile(transcriptPath, `\n\n[tool_use: ${ev.data.name || ''}]\n`, 'utf-8')
+        } else if (ev.type === 'tool_result') {
+          const t = (ev.data?.output || ev.data?.result || '').toString()
+          await appendFile(transcriptPath, `\n[tool_result] ${truncate(t, 800)}\n`, 'utf-8')
+        } else if (ev.type === 'agent_error') {
+          error = ev.data.error
+          status = 'failed'
+        } else if (ev.type === 'agent_complete') {
+          status = 'idle'
+        }
+      }
+    } catch (err) {
+      error = err.message
+      status = 'failed'
+    }
+
+    await this.registry.updateStatus(this.sessionId, actor.actorId, status, error || 'ok')
+
+    const notification = renderTaskNotification({
+      actorId: actor.actorId,
+      agentType,
+      status,
+      summary: error || (output ? output.slice(0, 200).replace(/\s+/g, ' ') : '(no output)'),
+      output,
+    })
+    this.notifications.push(notification)
+
+    return {
+      actorId: actor.actorId,
+      agent: agentType,
+      status,
+      output,
+      error,
+      toolCalls,
+      transcriptPath,
+      notification,
+    }
+  }
+
+  collectNotifications() {
+    const out = this.notifications.slice()
+    this.notifications.length = 0
+    return out
+  }
+
+  close() {
+    try { this.registry.close() } catch {}
+  }
+}

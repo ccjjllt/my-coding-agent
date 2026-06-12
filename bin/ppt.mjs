@@ -45,7 +45,7 @@ async function createPPT(topic, options) {
   const outline = generateOutline(topic)
   const pptx = new PptxGenJS()
   pptx.layout = options.layout || 'LAYOUT_16x9'
-  pptx.author = 'MyCodingAgent'
+  pptx.author = 'Chovy Code'
   pptx.title = topic
 
   // 封面页

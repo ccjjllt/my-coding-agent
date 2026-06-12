@@ -35,6 +35,14 @@ import { recordUsage, recordAPIDuration, getCostSummary, formatCostSummary } fro
 import { shouldAutoCompact, calculateTokenWarningState, getAutoCompactThresholds } from '../compact/autoCompact.mjs'
 import { getContextWindowForModel } from '../compact/contextWindows.mjs'
 import { compactConversation, partialCompact } from '../compact/compactEngine.mjs'
+import { getEventBus } from '../bus/index.mjs'
+import { getGlobalState } from '../state/index.mjs'
+import { getCommandHistory } from '../history/index.mjs'
+
+import { recallMemories, formatMemoryManifest, memoryFreshnessNote } from '../memory/MemoryRecall.mjs'
+import { createLLMClient } from '../services/llmClient.mjs'
+import { GoalManager } from '../goal/GoalManager.mjs'
+import { JudgeSystem } from '../goal/JudgeSystem.mjs'
 
 export class QueryEngine {
   constructor(config) {
@@ -78,6 +86,21 @@ export class QueryEngine {
     // Auto compact 统计
     this._compactCount = 0
     this._lastUsage = null
+
+    // 智能上下文重建
+    this._autoCheckpoint = null
+    this._contextRebuilder = null
+
+    // 全局系统集成
+    this.eventBus = getEventBus()
+    this.globalState = getGlobalState()
+    this.history = getCommandHistory()
+
+    // 发布引擎启动事件
+    this.eventBus.publish('engine:start', { cwd: this.cwd, model: this.model })
+    this.globalState.set('engine.status', 'running')
+    this.globalState.set('engine.cwd', this.cwd)
+    this.globalState.set('engine.model', this.model)
   }
 
   // ================================================================
@@ -108,6 +131,50 @@ export class QueryEngine {
       }
     }
 
+    // 加载检查点和笔记
+    if (this._sessionContext === undefined) {
+      this._sessionContext = null
+      try {
+        const { CheckpointManager } = await import('../memory/CheckpointManager.mjs')
+        const { NotesManager } = await import('../memory/NotesManager.mjs')
+        const baseDir = join(this.cwd, '.claude', 'memory')
+        const checkpointMgr = new CheckpointManager(baseDir)
+        const notesMgr = new NotesManager(baseDir)
+
+        const checkpoint = await checkpointMgr.load('current')
+        const notes = await notesMgr.read('current')
+
+        if (checkpoint || notes) {
+          const parts = []
+          if (checkpoint) parts.push(`## Session Checkpoint\n\n${checkpoint}`)
+          if (notes) parts.push(`## Session Notes\n\n${notes}`)
+          this._sessionContext = parts.join('\n\n')
+        }
+      } catch {}
+    }
+
+    // 加载智能上下文
+    if (this._smartContext === undefined) {
+      this._smartContext = null
+      try {
+        const { ContextRebuilder } = await import('../context/ContextRebuilder.mjs')
+
+        const baseDir = join(this.cwd, '.claude', 'memory')
+        this._contextRebuilder = new ContextRebuilder(baseDir)
+
+        // 获取最近消息用于上下文重建
+        const recentMessages = this.messages.slice(-5).map(m =>
+          m.content?.[0]?.text || ''
+        ).filter(Boolean)
+
+        this._smartContext = await this._contextRebuilder.rebuild(
+          'current',
+          { contextWindow: this.provider.contextWindow || 120000, maxOutputTokens: this.maxTokens },
+          recentMessages
+        )
+      } catch {}
+    }
+
     // 构建 Default Prompt 的选项
     const defaultOptions = {
       cwd: this.cwd,
@@ -118,6 +185,7 @@ export class QueryEngine {
       coordinatorPrompt: this.coordinatorPrompt,
       scratchpadDir: this.scratchpadDir,
       memoryContext: this._memoryContext,
+      sessionContext: this._sessionContext,
     }
 
     // 5 层优先级构建
@@ -145,6 +213,33 @@ export class QueryEngine {
     const breakReasons = this._cacheDetector.detect(prompt, this.tools)
     if (breakReasons) {
       // 静默记录，不干扰用户
+    }
+
+    // ── Per-turn memory recall (cross-session, near-infinite context) ──
+    if (process.env.CHOVY_DISABLE_RECALL !== '1') {
+      try {
+        const lastUser = (this.messages || []).slice().reverse().find(m => m && m.role === 'user')
+        const userText = lastUser && lastUser.content
+          ? (Array.isArray(lastUser.content)
+              ? lastUser.content.map(b => (b && b.text) ? b.text : '').join(' ')
+              : (typeof lastUser.content === 'string' ? lastUser.content : ''))
+          : ''
+        if (userText && userText.length >= 4) {
+          const memDir = join(this.cwd, '.claude', 'memory')
+          let llm = null
+          try { llm = createLLMClient() } catch {}
+          const useLlm = !!llm && process.env.CHOVY_RECALL_LLM === '1'
+          const matches = await recallMemories(userText.slice(0, 800), memDir, {
+            llmClient: useLlm ? llm : null,
+            limit: 4,
+            maxBytes: 1500,
+          })
+          if (matches.length) {
+            const block = matches.map(m => '--- ' + m.header.filename + ' ---\n' + m.content.trim()).join('\n\n')
+            prompt = prompt + '\n\n## Recalled memory\n\n' + block
+          }
+        }
+      } catch {}
     }
 
     this._systemPrompt = prompt
@@ -291,6 +386,27 @@ export class QueryEngine {
           result.assistantMessage._usage = this._lastUsage
           this.messages.push(result.assistantMessage)
         }
+        // ── Goal hook: continue if user-provided stop condition is unmet ──
+        if (this._goalCondition && this._goalReact < (this._goalMaxReact || 5)) {
+          this._goalReact = (this._goalReact || 0) + 1
+          let verdict = null
+          try {
+            const judge = this._goalJudge || (this._goalJudge = new JudgeSystem(createLLMClient()))
+            verdict = await judge.evaluate({
+              condition: this._goalCondition,
+              transcript: (this.messages || []).slice(-12).map(m => ({
+                role: m.role,
+                content: Array.isArray(m.content) ? m.content.map(b => b.text || '').join(' ') : (m.content || '')
+              })),
+            })
+          } catch {}
+          if (verdict && verdict.ok === false && !verdict.impossible) {
+            const reason = verdict.reason || 'condition not yet satisfied'
+            this.messages.push(createUserMessage('[goal-hook] Goal not yet satisfied: ' + reason + '. Continue working.'))
+            yield { type: 'goal_continue', data: { reason } }
+            continue
+          }
+        }
         yield { type: 'turn_complete', data: { reason: result.stopReason } }
         return
       }
@@ -370,6 +486,15 @@ export class QueryEngine {
       : [...this.messages]
   }
 
+  // Goal hook integration
+  setGoal(condition, { maxReact = 5 } = {}) {
+    this._goalCondition = condition
+    this._goalReact = 0
+    this._goalMaxReact = maxReact
+  }
+  clearGoal() { this._goalCondition = null; this._goalReact = 0 }
+  getGoal() { return this._goalCondition ? { condition: this._goalCondition, react: this._goalReact || 0 } : null }
+
   getStats() { return { ...this.stats } }
 
   getTokenUsage() {
@@ -407,6 +532,10 @@ export class QueryEngine {
     this._gitStatus = null
     this._claudeMd = null
     this._memoryContext = undefined
+    this._sessionContext = undefined
+    this._smartContext = undefined
+    this._autoCheckpoint = null
+    this._contextRebuilder = null
     this.stats = {
       totalInputTokens: 0,
       totalOutputTokens: 0,
@@ -417,6 +546,26 @@ export class QueryEngine {
     }
     this._compactCount = 0
     this._lastUsage = null
+  }
+
+  /**
+   * 关闭引擎，清理资源
+   */
+  async close() {
+    this.eventBus.publish('engine:stop', { cwd: this.cwd })
+    this.globalState.set('engine.status', 'stopped')
+
+    // 保存命令历史
+    if (this.stats.turnCount > 0) {
+      await this.history.add({
+        type: 'query',
+        cwd: this.cwd,
+        model: this.model,
+        turns: this.stats.turnCount,
+        tokens: this.stats.totalInputTokens + this.stats.totalOutputTokens,
+        cost: this.stats.totalCostUSD,
+      })
+    }
   }
 
   deleteTurn(turnNumber) {

@@ -25,7 +25,7 @@ export function matchesPattern(pattern, query) {
   }
 
   // 通配符模式 — 包含 * 或 ?
-  if (pattern.includes('*') || pattern.includes('?')) {
+    if (pattern.includes('*') || pattern.includes('?')) {
     const regexStr = pattern
       .replace(/[.+^${}()|[\]\\]/g, '\\$&')
       .replace(/\*/g, '.*')
