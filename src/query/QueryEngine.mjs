@@ -9,7 +9,6 @@
 //     ├── getNormalizedMessages()      # 规范化消息
 //     ├── tokenCountWithEstimation()   # 权威 token 计数
 //     ├── shouldAutoCompact()          # 自动压缩判断
-//     ├── CacheBreakDetector           # 缓存失效检测
 //     └── submitMessage() → query()
 //         ↓
 //     query.mjs
@@ -28,7 +27,6 @@ import { query } from './query.mjs'
 import { estimateMessagesTokens, tokenCountWithEstimation, normalizeUsage, getTokenCountFromUsage } from './tokenCounter.mjs'
 import { normalizeMessagesForAPI, toAPIMessage, createUserMessage, createAssistantMessage } from './messageUtils.mjs'
 import { readClaudeMd, getGitStatus, getModelInfo } from '../system-prompt/builder.mjs'
-import { CacheBreakDetector } from '../system-prompt/cacheBreakDetector.mjs'
 import { runTools } from '../services/tool-orchestration.mjs'
 import { PermissionContext } from '../services/permission.mjs'
 import { recordUsage, recordAPIDuration, getCostSummary, formatCostSummary } from '../cost/costTracker.mjs'
@@ -44,6 +42,51 @@ import { createLLMClient } from '../services/llmClient.mjs'
 import { GoalManager } from '../goal/GoalManager.mjs'
 import { JudgeSystem } from '../goal/JudgeSystem.mjs'
 
+function messageText(message) {
+  if (!message) return ''
+  if (typeof message.content === 'string') return message.content
+  if (!Array.isArray(message.content)) return ''
+  return message.content
+    .map(block => {
+      if (!block) return ''
+      if (block.type === 'text') return block.text || ''
+      if (block.type === 'tool_use') return `[tool:${block.name}] ${JSON.stringify(block.input || {})}`
+      if (block.type === 'tool_result') return `[tool_result] ${typeof block.content === 'string' ? block.content : JSON.stringify(block.content || '')}`
+      return ''
+    })
+    .filter(Boolean)
+    .join('\n')
+}
+
+function mergeContextBlocks(...blocks) {
+  return blocks
+    .map(b => String(b || '').trim())
+    .filter(Boolean)
+    .join('\n\n') || null
+}
+
+function renderCheckpoint(messages, stats = {}) {
+  const recent = messages.slice(-10)
+  const lastUser = [...messages].reverse().find(m => m.role === 'user' && messageText(m).trim())
+  const lastAssistant = [...messages].reverse().find(m => m.role === 'assistant' && messageText(m).trim())
+  const toolNames = recent
+    .flatMap(m => Array.isArray(m.content) ? m.content : [])
+    .filter(b => b && b.type === 'tool_use')
+    .map(b => b.name)
+  const currentWork = recent
+    .map(m => `${m.role}: ${messageText(m).replace(/\s+/g, ' ').slice(0, 500)}`)
+    .filter(line => line.length > 8)
+    .join('\n')
+
+  return {
+    activeIntent: lastUser ? messageText(lastUser).slice(0, 1200) : '',
+    currentWork: currentWork.slice(0, 4000),
+    nextAction: lastAssistant ? 'Continue from the latest assistant/tool result and verify before finishing.' : '',
+    liveResources: toolNames.length ? `Recent tools: ${[...new Set(toolNames)].join(', ')}` : '',
+    openNotes: `turns=${stats.turnCount || 0}; compacted=${stats.compactCount || 0}`,
+  }
+}
+
 export class QueryEngine {
   constructor(config) {
     this.tools = config.tools
@@ -51,10 +94,16 @@ export class QueryEngine {
     this.model = config.model
     this.providerKey = config.providerKey
     this.provider = config.provider
+    this.runtimeConfig = config.runtimeConfig || config.config || {}
     this.workMode = config.workMode || config.mode || 'build'
     this.maxTokens = config.maxTokens || 8192
     this.maxTurns = config.maxTurns || 100
     this.permissionCtx = config.permissionCtx || new PermissionContext('default')
+    this.sessionId = config.sessionId || 'current'
+    this.autoDream = config.autoDream || { enabled: process.env.CHOVY_AUTO_DREAM === '1', everyTurns: 8 }
+    this.autoDistill = config.autoDistill || { enabled: process.env.CHOVY_AUTO_DISTILL === '1', everyTurns: 16 }
+    this._autoDreamRunning = false
+    this._autoDistillRunning = false
 
     // 5 层 prompt 参数
     this.overrideSystemPrompt = config.overrideSystemPrompt  // Layer 0
@@ -70,7 +119,6 @@ export class QueryEngine {
 
     // 缓存
     this._systemPrompt = null
-    this._cacheDetector = new CacheBreakDetector()
     this._gitStatus = null      // 延迟加载
     this._claudeMd = null       // 延迟加载
 
@@ -142,8 +190,8 @@ export class QueryEngine {
         const checkpointMgr = new CheckpointManager(baseDir)
         const notesMgr = new NotesManager(baseDir)
 
-        const checkpoint = await checkpointMgr.load('current')
-        const notes = await notesMgr.read('current')
+        const checkpoint = await checkpointMgr.load(this.sessionId)
+        const notes = await notesMgr.read(this.sessionId)
 
         if (checkpoint || notes) {
           const parts = []
@@ -161,7 +209,7 @@ export class QueryEngine {
         const { ContextRebuilder } = await import('../context/ContextRebuilder.mjs')
 
         const baseDir = join(this.cwd, '.claude', 'memory')
-        this._contextRebuilder = new ContextRebuilder(baseDir)
+        this._contextRebuilder = new ContextRebuilder(baseDir, { cwd: this.cwd })
 
         // 获取最近消息用于上下文重建
         const recentMessages = this.messages.slice(-5).map(m =>
@@ -169,8 +217,8 @@ export class QueryEngine {
         ).filter(Boolean)
 
         this._smartContext = await this._contextRebuilder.rebuild(
-          'current',
-          { contextWindow: this.provider.contextWindow || 120000, maxOutputTokens: this.maxTokens },
+          this.sessionId,
+          { contextWindow: this.provider?.contextWindow || 120000, maxOutputTokens: this.maxTokens },
           recentMessages
         )
       } catch {}
@@ -186,7 +234,7 @@ export class QueryEngine {
       coordinatorPrompt: this.coordinatorPrompt,
       scratchpadDir: this.scratchpadDir,
       memoryContext: this._memoryContext,
-      sessionContext: this._sessionContext,
+      sessionContext: mergeContextBlocks(this._sessionContext, this._smartContext ? `## Rebuilt Context\n\n${this._smartContext}` : ''),
     }
 
     // 5 层优先级构建
@@ -217,12 +265,6 @@ export class QueryEngine {
           ? 'Current work mode: compose. Use design-first workflow thinking: clarify intent, plan, execute, and verify.'
           : `Current work mode: ${this.workMode}. Follow that mode's tool and workflow constraints.`
       prompt = prompt + '\n\n## Work Mode\n\n' + modeText
-    }
-
-    // 缓存失效检测
-    const breakReasons = this._cacheDetector.detect(prompt, this.tools)
-    if (breakReasons) {
-      // 静默记录，不干扰用户
     }
 
     // ── Per-turn memory recall (cross-session, near-infinite context) ──
@@ -417,6 +459,7 @@ export class QueryEngine {
             continue
           }
         }
+        await this._afterTurnMaintenance(result.stopReason || 'stop')
         yield { type: 'turn_complete', data: { reason: result.stopReason } }
         return
       }
@@ -428,7 +471,16 @@ export class QueryEngine {
       }
       yield { type: 'tools_start', data: { count: result.toolUseBlocks.length } }
 
-      const context = { cwd: this.cwd, signal: new AbortController().signal }
+      const context = {
+        cwd: this.cwd,
+        signal: new AbortController().signal,
+        model: this.model,
+        providerKey: this.providerKey,
+        provider: this.provider,
+        messages: this.messages,
+        sessionId: this.sessionId,
+        runtimeConfig: this.runtimeConfig,
+      }
       for await (const event of runTools(result.toolUseBlocks, this.tools, context, this.permissionCtx)) {
         if (event.type === 'tool_result') {
           this.messages.push(event.data.message)
@@ -441,6 +493,7 @@ export class QueryEngine {
       // ─────────────────────────────────────────
       this.messages = partialCompact(this.messages, 10_000)
 
+      await this._afterTurnMaintenance('tool_use')
       yield { type: 'turn_complete', data: { reason: 'tool_use' } }
     }
 
@@ -483,6 +536,62 @@ export class QueryEngine {
       return true
     } catch {
       return false
+    }
+  }
+
+  async _afterTurnMaintenance(reason = 'turn') {
+    await this._saveCheckpoint(reason)
+    this._maybeTriggerSelfEvolution(reason)
+  }
+
+  async _saveCheckpoint(reason = 'turn') {
+    try {
+      const { CheckpointManager } = await import('../memory/CheckpointManager.mjs')
+      const baseDir = join(this.cwd, '.claude', 'memory')
+      const checkpointMgr = new CheckpointManager(baseDir)
+      await checkpointMgr.save(this.sessionId, renderCheckpoint(this.messages, {
+        turnCount: this.stats.turnCount,
+        compactCount: this._compactCount,
+        reason,
+      }))
+      this._sessionContext = undefined
+      this._smartContext = undefined
+      this.eventBus.publish('checkpoint:saved', { cwd: this.cwd, sessionId: this.sessionId, reason })
+      return true
+    } catch (err) {
+      this.eventBus.publish('checkpoint:error', { cwd: this.cwd, sessionId: this.sessionId, error: err.message })
+      return false
+    }
+  }
+
+  _maybeTriggerSelfEvolution(reason = 'turn') {
+    const turn = this.stats.turnCount || 0
+    const trigger = (kind, cfg, runningKey, eventName, importPath, className) => {
+      const every = Number(cfg?.everyTurns || 0)
+      if (!cfg?.enabled || !every || turn === 0 || turn % every !== 0 || this[runningKey]) return false
+      this[runningKey] = true
+      this.eventBus.publish(`${eventName}:start`, { cwd: this.cwd, sessionId: this.sessionId, turn, reason })
+      void import(importPath)
+        .then(async mod => {
+          const Manager = mod[className]
+          const mgr = new Manager()
+          try {
+            const result = await mgr.run(this.cwd)
+            this.eventBus.publish(`${eventName}:end`, { cwd: this.cwd, sessionId: this.sessionId, turn, result })
+          } finally {
+            try { mgr.close?.() } catch {}
+          }
+        })
+        .catch(err => {
+          this.eventBus.publish(`${eventName}:error`, { cwd: this.cwd, sessionId: this.sessionId, turn, error: err.message })
+        })
+        .finally(() => { this[runningKey] = false })
+      return true
+    }
+
+    return {
+      dream: trigger('dream', this.autoDream, '_autoDreamRunning', 'dream:auto', '../dream/DreamManager.mjs', 'DreamManager'),
+      distill: trigger('distill', this.autoDistill, '_autoDistillRunning', 'distill:auto', '../distill/DistillManager.mjs', 'DistillManager'),
     }
   }
 
@@ -538,7 +647,6 @@ export class QueryEngine {
     this.messages = []
     this.compactSummary = null
     this._systemPrompt = null
-    this._cacheDetector = new CacheBreakDetector()
     this._gitStatus = null
     this._claudeMd = null
     this._memoryContext = undefined

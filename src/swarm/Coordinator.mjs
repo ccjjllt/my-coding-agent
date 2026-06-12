@@ -13,9 +13,13 @@ import { join } from 'path'
 
 import { ActorRegistry } from '../actor/ActorRegistry.mjs'
 import { getBuiltInAgent } from '../agents/builtInAgents.mjs'
+import { getAgentDefinition } from '../agents/loadAgentsDir.mjs'
+import { AgentLoader } from '../agents/AgentLoader.mjs'
 import { runAgent } from '../agents/runAgent.mjs'
+import { getEventBus } from '../bus/index.mjs'
 
 const DEFAULT_AGENT_TYPE = 'general-purpose'
+const DEFAULT_MAX_WORKERS = 100
 
 function nowIso() { return new Date().toISOString() }
 
@@ -41,6 +45,20 @@ function truncate(s, n) {
   return s.length > n ? s.slice(0, n) + `\n...[truncated ${s.length - n} chars]` : s
 }
 
+function mergeAgentDef(base, override) {
+  if (!override) return base
+  if (!base) return override
+  return {
+    ...base,
+    ...override,
+    agentType: base.agentType || override.agentType,
+    whenToUse: override.whenToUse || override.description || base.whenToUse || '',
+    getSystemPrompt: override.hasPrompt ? override.getSystemPrompt : base.getSystemPrompt,
+    tools: override.tools || base.tools,
+    disallowedTools: override.disallowedTools || base.disallowedTools,
+  }
+}
+
 export class Coordinator {
   /**
    * @param {object} options
@@ -61,6 +79,9 @@ export class Coordinator {
     this.providerKey = options.providerKey || null
     this.provider = options.provider || null
     this.model = options.model || null
+    this.runtimeConfig = options.runtimeConfig || options.config || {}
+    this.maxWorkers = options.maxWorkers || DEFAULT_MAX_WORKERS
+    this.eventBus = options.eventBus || getEventBus()
     this.registry = options.registry || new ActorRegistry(join(this.baseDir, 'registry'))
     this._runAgent = options.runAgentImpl || runAgent
     this.notifications = []
@@ -74,6 +95,11 @@ export class Coordinator {
    * @returns {Promise<Array<{actorId, agent, status, output, error?, notification}>>}
    */
   async runTasks(tasks) {
+    if (!Array.isArray(tasks)) throw new Error('Coordinator tasks must be an array')
+    if (tasks.length > this.maxWorkers) {
+      throw new Error(`Coordinator supports at most ${this.maxWorkers} worker tasks per dispatch; received ${tasks.length}`)
+    }
+
     const parallel = []
     const serial = []
     for (const t of tasks) {
@@ -101,7 +127,7 @@ export class Coordinator {
 
   async _runOne(task) {
     const agentType = task.agentType || DEFAULT_AGENT_TYPE
-    const agentDef = task.agentDef || getBuiltInAgent(agentType) || getBuiltInAgent(DEFAULT_AGENT_TYPE)
+    const agentDef = task.agentDef || await this._resolveAgentDef(agentType) || getBuiltInAgent(DEFAULT_AGENT_TYPE)
     if (!agentDef) {
       const notification = renderTaskNotification({
         actorId: 'none', agentType, status: 'failed', summary: 'unknown agent type', output: '',
@@ -119,6 +145,12 @@ export class Coordinator {
       background: false,
     })
     await this.registry.updateStatus(this.sessionId, actor.actorId, 'running')
+    this.eventBus.publish('coordinator:worker:start', {
+      sessionId: this.sessionId,
+      actorId: actor.actorId,
+      agentType,
+      description: task.description || '',
+    })
 
     const transcriptDir = join(this.actorsDir, actor.actorId)
     await mkdir(transcriptDir, { recursive: true })
@@ -135,9 +167,11 @@ export class Coordinator {
         prompt: task.prompt,
         agentDef,
         cwd: this.cwd,
+        parentModel: this.model || undefined,
         maxTurns: task.maxTurns || agentDef.maxTurns || 12,
         provider: this.provider || undefined,
         providerKey: this.providerKey || undefined,
+        config: this.runtimeConfig,
       })) {
         if (ev.type === 'text_delta') {
           output += ev.data.text
@@ -161,6 +195,14 @@ export class Coordinator {
     }
 
     await this.registry.updateStatus(this.sessionId, actor.actorId, status, error || 'ok')
+    this.eventBus.publish(error ? 'coordinator:worker:error' : 'coordinator:worker:end', {
+      sessionId: this.sessionId,
+      actorId: actor.actorId,
+      agentType,
+      status,
+      error,
+      toolCalls,
+    })
 
     const notification = renderTaskNotification({
       actorId: actor.actorId,
@@ -187,6 +229,33 @@ export class Coordinator {
     const out = this.notifications.slice()
     this.notifications.length = 0
     return out
+  }
+
+  async _resolveAgentDef(agentType) {
+    const builtIn = getBuiltInAgent(agentType)
+    const markdown = getAgentDefinition(agentType, this.cwd)
+    const base = builtIn || markdown
+
+    const loader = new AgentLoader({ cwd: this.cwd })
+    const agents = await loader.load(this.runtimeConfig)
+    const agent = agents.find(a => a.name === agentType || a.agentType === agentType)
+    if (!agent) return base
+    return mergeAgentDef(base, {
+      agentType: agent.agentType || agent.name,
+      whenToUse: agent.description || '',
+      source: agent.source || 'config',
+      tools: agent.tools || ['*'],
+      model: agent.model || 'inherit',
+      provider: agent.provider,
+      providerKey: agent.providerKey || agent.provider,
+      apiKey: agent.apiKey,
+      baseURL: agent.baseURL,
+      maxTurns: agent.maxTurns || agent.steps || 12,
+      permissionMode: agent.permissionMode || agent.permission || 'bypass',
+      color: agent.color,
+      hasPrompt: !!agent.prompt,
+      getSystemPrompt: () => agent.prompt || '',
+    })
   }
 
   close() {

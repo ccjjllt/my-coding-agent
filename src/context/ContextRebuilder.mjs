@@ -2,10 +2,12 @@ import { readFile } from 'fs/promises'
 import { join } from 'path'
 import { estimateTokens } from './TokenEstimator.mjs'
 import { TaskRegistry } from '../task/TaskRegistry.mjs'
+import { projectHash } from '../memory/projectHash.mjs'
 
 export class ContextRebuilder {
-  constructor(memoryRoot) {
+  constructor(memoryRoot, options = {}) {
     this.memoryRoot = memoryRoot
+    this.cwd = options.cwd || process.cwd()
   }
 
   async rebuild(sessionId, model, recentMessages = []) {
@@ -20,10 +22,9 @@ export class ContextRebuilder {
       sections.push({ name: 'Session checkpoint', content: checkpoint, priority: 1 })
     }
 
-    // Priority 2: Project memory
-    const projectMemory = await this._readFile(
-      join(this.memoryRoot, 'projects', 'global', 'MEMORY.md')
-    )
+    // Priority 2: Project memory. Prefer hash-scoped memory written by
+    // MemoryManager/DreamManager, then fall back to the legacy global path.
+    const projectMemory = await this._readProjectMemory()
     if (projectMemory) {
       sections.push({ name: 'Project memory', content: projectMemory, priority: 2 })
     }
@@ -74,6 +75,12 @@ export class ContextRebuilder {
     } catch {
       return undefined
     }
+  }
+
+  async _readProjectMemory() {
+    const hash = projectHash(this.cwd)
+    return await this._readFile(join(this.memoryRoot, 'projects', hash, 'MEMORY.md'))
+      || await this._readFile(join(this.memoryRoot, 'projects', 'global', 'MEMORY.md'))
   }
 
   async _readTaskProgress(sessionId) {

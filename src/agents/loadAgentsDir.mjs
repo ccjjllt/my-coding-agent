@@ -55,6 +55,8 @@ export function parseAgentFromMarkdown(content, filename) {
 
   return customAgent({
     ...meta,
+    providerKey: meta.providerKey || meta.provider,
+    baseURL: meta.baseURL || meta.baseUrl,
     getSystemPrompt: () => systemPrompt.trim(),
     filename,
   }, 'userSettings')

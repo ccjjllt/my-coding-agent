@@ -113,15 +113,19 @@ function cloneProvider(provider) {
 function providerOptionsFromConfig(config, providerKey) {
   const entry = config?.provider?.[providerKey]
   if (!entry || typeof entry !== 'object') return {}
+  const rawOptions = entry.options || {}
+  const passthroughOptions = {}
+  for (const key of ['apiKey', 'baseURL', 'baseUrl', 'enterpriseUrl', 'timeout', 'chunkTimeout', 'fetch']) {
+    if (rawOptions[key] !== undefined) passthroughOptions[key] = rawOptions[key]
+  }
   return {
-    ...(entry.options || {}),
+    ...passthroughOptions,
     ...(entry.apiKey ? { apiKey: entry.apiKey } : {}),
     ...(entry.baseURL ? { baseURL: entry.baseURL } : {}),
     ...(entry.baseUrl ? { baseURL: entry.baseUrl } : {}),
     ...(entry.enterpriseUrl ? { enterpriseUrl: entry.enterpriseUrl } : {}),
     ...(entry.timeout !== undefined ? { timeout: entry.timeout } : {}),
     ...(entry.chunkTimeout !== undefined ? { chunkTimeout: entry.chunkTimeout } : {}),
-    ...(entry.setCacheKey !== undefined ? { setCacheKey: entry.setCacheKey } : {}),
   }
 }
 
@@ -499,6 +503,7 @@ async function* streamOpenAIProtocol(provider, model, messages, systemPrompt, to
 
   let currentToolCall = null
   let fullContent = []
+  let textStarted = false
 
   for await (const chunk of stream) {
     if (signal?.aborted) {
@@ -511,9 +516,11 @@ async function* streamOpenAIProtocol(provider, model, messages, systemPrompt, to
 
     // 文本内容
     if (delta.content) {
-      yield { type: 'text_start', data: { text: '' } }
+      if (!textStarted) {
+        textStarted = true
+        yield { type: 'text_start', data: { text: '' } }
+      }
       yield { type: 'text_delta', data: { text: delta.content } }
-      yield { type: 'content_block_stop', data: null }
       fullContent.push({ type: 'text', text: delta.content })
     }
 
@@ -545,6 +552,7 @@ async function* streamOpenAIProtocol(provider, model, messages, systemPrompt, to
       }
       yield { type: 'stop', data: { reason: 'tool_use' } }
     } else if (chunk.choices[0]?.finish_reason === 'stop') {
+      if (textStarted) yield { type: 'content_block_stop', data: null }
       yield { type: 'stop', data: { reason: 'end_turn' } }
     }
   }

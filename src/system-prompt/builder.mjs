@@ -6,7 +6,6 @@ import { readFile, access } from 'fs/promises'
 import { join } from 'path'
 import { execSync } from 'child_process'
 import {
-  DYNAMIC_BOUNDARY,
   buildStaticPromptContent,
   buildDynamicPromptContent,
   AGENT_SYSTEM_PROMPT_TEMPLATE,
@@ -46,13 +45,7 @@ export function buildDefaultPrompt(tools, options = {}) {
     sessionContext = '',
   } = options
 
-  // 静态部分 — 被 API Prompt Cache 缓存
   const staticContent = buildStaticPromptContent(tools)
-
-  // 动态边界标记
-  const boundary = `\n\n---\n${DYNAMIC_BOUNDARY}\n---\n\n`
-
-  // 动态部分 — 每次会话不同
   const dynamicContent = buildDynamicPromptContent({
     cwd,
     gitStatus,
@@ -66,7 +59,7 @@ export function buildDefaultPrompt(tools, options = {}) {
     sessionContext,
   })
 
-  return staticContent + boundary + dynamicContent
+  return staticContent + '\n\n---\n\n' + dynamicContent
 }
 
 // ============================================================

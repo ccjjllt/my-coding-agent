@@ -4,6 +4,20 @@
 
 import { buildTool } from '../types/index.mjs'
 
+function mergeAgentDef(base, override) {
+  if (!override) return base
+  if (!base) return override
+  return {
+    ...base,
+    ...override,
+    agentType: base.agentType || override.agentType,
+    whenToUse: override.whenToUse || override.description || base.whenToUse || '',
+    getSystemPrompt: override.hasPrompt ? override.getSystemPrompt : base.getSystemPrompt,
+    tools: override.tools || base.tools,
+    disallowedTools: override.disallowedTools || base.disallowedTools,
+  }
+}
+
 export const AgentTool = buildTool({
   name: 'Agent',
   description: `Launch a sub-agent to handle complex, multi-step tasks. Each agent type has specialized capabilities:
@@ -35,8 +49,7 @@ When to use:
       },
       subagent_type: {
         type: 'string',
-        description: 'Agent type: general-purpose, Explore, Plan, verification, claude-code-guide',
-        enum: ['general-purpose', 'Explore', 'Plan', 'verification', 'claude-code-guide', 'statusline-setup'],
+        description: 'Agent type. Built-ins include general-purpose, Explore, Plan, verification, claude-code-guide; project custom agents are also allowed.',
       },
       model: {
         type: 'string',
@@ -71,8 +84,11 @@ When to use:
     const agentType = input.subagent_type || 'general-purpose'
 
     // 1. 查找 Agent 定义
-    const agentDef = getBuiltInAgent(agentType)
-      || getAgentDefinition(agentType, context.cwd || process.cwd())
+    const configuredAgent = await getConfiguredAgent(agentType, context)
+    const agentDef = mergeAgentDef(
+      getBuiltInAgent(agentType) || getAgentDefinition(agentType, context.cwd || process.cwd()),
+      configuredAgent,
+    )
 
     if (!agentDef) {
       return {
@@ -100,6 +116,7 @@ When to use:
       maxTurns: agentDef.maxTurns,
       provider: context.provider,
       providerKey: context.providerKey,
+      config: context.runtimeConfig,
     })
 
     return finalizeAgentTool(result)
@@ -129,6 +146,7 @@ async function runInBackground(agentDef, input, context, onProgress) {
         cwd: context.cwd || process.cwd(),
         provider: context.provider,
         providerKey: context.providerKey,
+        config: context.runtimeConfig,
       })) {
         if (event.type === 'text_delta') {
           output += event.data.text
@@ -170,5 +188,29 @@ async function runInBackground(agentDef, input, context, onProgress) {
       agentType: agentDef.agentType,
       background: true,
     },
+  }
+}
+
+async function getConfiguredAgent(agentType, context) {
+  const { AgentLoader } = await import('../agents/AgentLoader.mjs')
+  const loader = new AgentLoader({ cwd: context.cwd || process.cwd() })
+  const agents = await loader.load(context.runtimeConfig || {})
+  const agent = agents.find(a => a.name === agentType || a.agentType === agentType)
+  if (!agent) return null
+  return {
+    agentType: agent.agentType || agent.name,
+    whenToUse: agent.description || '',
+    source: agent.source || 'config',
+    tools: agent.tools || ['*'],
+    model: agent.model || 'inherit',
+    provider: agent.provider,
+    providerKey: agent.providerKey || agent.provider,
+    apiKey: agent.apiKey,
+    baseURL: agent.baseURL,
+    maxTurns: agent.maxTurns || agent.steps || 12,
+    permissionMode: agent.permissionMode || agent.permission || 'bypass',
+    color: agent.color,
+    hasPrompt: !!agent.prompt,
+    getSystemPrompt: () => agent.prompt || '',
   }
 }

@@ -44,10 +44,18 @@ export const CoordinatorTool = buildTool({
   call: async (input, context) => {
     const tasks = Array.isArray(input.tasks) ? input.tasks : []
     if (!tasks.length) return { output: 'coordinator: no tasks', isError: true }
+    if (tasks.length > 100) {
+      return { output: `coordinator: at most 100 worker tasks are allowed per dispatch; got ${tasks.length}`, isError: true }
+    }
 
     const coord = new Coordinator({
       cwd: context.cwd,
-      sessionId: input.sessionId,
+      sessionId: input.sessionId || context.sessionId,
+      providerKey: context.providerKey,
+      provider: context.provider,
+      model: context.model,
+      runtimeConfig: context.runtimeConfig,
+      maxWorkers: 100,
     })
     let results
     try {

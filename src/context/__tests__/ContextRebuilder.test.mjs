@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync } from 'fs'
 import { writeFile, mkdir } from 'fs/promises'
 import { join } from 'path'
 import { tmpdir } from 'os'
+import { projectHash } from '../../memory/projectHash.mjs'
 
 describe('ContextRebuilder', () => {
   let rebuilder
@@ -38,5 +39,19 @@ describe('ContextRebuilder', () => {
     const context = await rebuilder.rebuild('ses_nonexistent', model, [])
     
     assert.ok(typeof context === 'string')
+  })
+
+  it('loads hash-scoped project memory for the current project', async () => {
+    const hash = projectHash(tempDir)
+    const projectDir = join(tempDir, '.claude', 'memory', 'projects', hash)
+    await mkdir(projectDir, { recursive: true })
+    await writeFile(join(projectDir, 'MEMORY.md'), 'Project uses hash-scoped durable memory.', 'utf-8')
+
+    const scoped = new ContextRebuilder(join(tempDir, '.claude', 'memory'), { cwd: tempDir })
+    const model = { contextWindow: 120000, maxOutputTokens: 8192 }
+    const context = await scoped.rebuild('ses_nonexistent', model, [])
+
+    assert.ok(context.includes('Project memory'))
+    assert.ok(context.includes('hash-scoped durable memory'))
   })
 })

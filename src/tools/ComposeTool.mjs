@@ -55,14 +55,27 @@ export const ComposeTool = buildTool({
 
     const dryRun = !!input.dryRun
 
-    const run = new ComposeRun({ cwd: context.cwd })
+    const run = new ComposeRun({
+      cwd: context.cwd,
+      providerKey: context.providerKey,
+      provider: context.provider,
+      model: context.model,
+    })
     const implementStep = dryRun
       ? null
       : async ({ step, spec, runId }) => {
           const agentDef = getBuiltInAgent('general-purpose')
           if (!agentDef) return '(no general-purpose agent available)'
           const prompt = buildStepPrompt({ step, spec, runId })
-          const { output, isError } = await runAgentSync({ prompt, agentDef, cwd: context.cwd })
+          const { output, isError } = await runAgentSync({
+            prompt,
+            agentDef,
+            cwd: context.cwd,
+            parentMessages: context.messages || [],
+            parentModel: context.model,
+            provider: context.provider,
+            providerKey: context.providerKey,
+          })
           return isError ? `STEP ERROR: ${output}` : output
         }
     run.implementStep = implementStep

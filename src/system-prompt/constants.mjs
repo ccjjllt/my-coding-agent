@@ -3,20 +3,7 @@
 // ============================================================
 
 /**
- * 静态/动态分界标记
- * 静态部分（标记之前）→ 被 API Prompt Cache 缓存
- * 动态部分（标记之后）→ 每次会话不同
- *
- * Anthropic Prompt Cache 机制:
- *   静态部分被缓存后，后续请求的输入 Token 只收 10%
- *   一个重度会话 100 次 API 调用，可节省数十美元
- *
- * 77% 的缓存失效是因为工具描述变化（工具 schema hash 变化），而非工具增删
- */
-export const DYNAMIC_BOUNDARY = '__DYNAMIC_BOUNDARY__'
-
-/**
- * Prompt 段标记 — 用于 Cache Break Detection
+ * Prompt 段标记
  */
 export const SECTION_MARKERS = {
   IDENTITY: '## Identity',

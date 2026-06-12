@@ -11,7 +11,7 @@ import { PermissionContext } from '../services/permission.mjs'
 import { buildAgentPrompt } from '../system-prompt/builder.mjs'
 import { QueryEngine } from '../query/QueryEngine.mjs'
 import { assembleToolPool, getAllTools } from '../tools/index.mjs'
-import { findConfiguredProvider, PROVIDERS } from '../services/providers.mjs'
+import { findConfiguredProvider, PROVIDERS, resolveProvider } from '../services/providers.mjs'
 
 function getAgentWorkMode(agentDef) {
   if (agentDef.workMode) return agentDef.workMode
@@ -27,6 +27,54 @@ function createAgentId() {
 export function resolveAgentModel(model, parentModel) {
   if (!model || model === 'inherit') return parentModel
   return MODEL_ALIASES[model] || model
+}
+
+function isAnthropicModel(model) {
+  return String(model || '').toLowerCase().includes('claude')
+}
+
+function buildAgentProviderConfig(agentDef, config = {}) {
+  const providerKey = agentDef.providerKey || agentDef.provider
+  if (!providerKey) return config
+
+  const current = config.provider?.[providerKey] || {}
+  return {
+    ...config,
+    provider: {
+      ...(config.provider || {}),
+      [providerKey]: {
+        ...current,
+        ...(agentDef.apiKey ? { apiKey: agentDef.apiKey } : {}),
+        ...(agentDef.baseURL ? { baseURL: agentDef.baseURL } : {}),
+        ...(agentDef.baseUrl ? { baseURL: agentDef.baseUrl } : {}),
+      },
+    },
+  }
+}
+
+export function resolveAgentRuntime({ agentDef, parentModel, parentProvider, parentProviderKey, config = {} }) {
+  const agentConfig = buildAgentProviderConfig(agentDef, config)
+  const explicitProviderKey = agentDef.providerKey || agentDef.provider
+  const hasOwnModel = agentDef.model && agentDef.model !== 'inherit'
+
+  if (hasOwnModel) {
+    if (MODEL_ALIASES[agentDef.model] && !explicitProviderKey && !isAnthropicModel(parentModel) && parentProvider && parentProviderKey) {
+      return { provider: parentProvider, providerKey: parentProviderKey, model: parentModel }
+    }
+    const model = resolveAgentModel(agentDef.model, parentModel)
+    return resolveProvider(explicitProviderKey && !String(model).includes('/') ? `${explicitProviderKey}/${model}` : model, agentConfig)
+  }
+
+  if (explicitProviderKey) {
+    return resolveProvider(explicitProviderKey, agentConfig)
+  }
+
+  if (parentProvider && parentProviderKey) {
+    return { provider: parentProvider, providerKey: parentProviderKey, model: parentModel }
+  }
+
+  const configured = findConfiguredProvider(agentConfig)
+  return configured || { provider: PROVIDERS.anthropic, providerKey: 'anthropic', model: parentModel || PROVIDERS.anthropic.defaultModel }
 }
 
 function buildAgentSystemPrompt(agentDef, options = {}) {
@@ -58,15 +106,21 @@ export async function* runAgent({
   maxTurns,
   provider,
   providerKey,
+  config = {},
 }) {
   const agentId = createAgentId()
   const agentMaxTurns = maxTurns || agentDef.maxTurns || 30
 
-  const model = resolveAgentModel(agentDef.model, parentModel)
-
-  const configured = findConfiguredProvider()
-  const finalProvider = provider || configured?.provider || PROVIDERS.anthropic
-  const finalProviderKey = providerKey || configured?.providerKey || 'anthropic'
+  const runtime = resolveAgentRuntime({
+    agentDef,
+    parentModel,
+    parentProvider: provider,
+    parentProviderKey: providerKey,
+    config,
+  })
+  const model = runtime.model
+  const finalProvider = runtime.provider
+  const finalProviderKey = runtime.providerKey
 
   const allTools = getAllTools()
   const workMode = getAgentWorkMode(agentDef)
@@ -90,6 +144,7 @@ export async function* runAgent({
     model,
     providerKey: finalProviderKey,
     provider: finalProvider,
+    runtimeConfig: config,
     workMode,
     permissionCtx,
     maxTurns: agentMaxTurns,
@@ -163,6 +218,8 @@ export async function* runAgent({
       turns: stats.turnCount || 0,
       tokens: (stats.totalInputTokens || 0) + (stats.totalOutputTokens || 0),
       model,
+      providerKey: finalProviderKey,
+      provider: finalProvider?.name,
     },
     agentId,
   }

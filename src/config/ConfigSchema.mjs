@@ -87,7 +87,6 @@ export const PROVIDER_SCHEMA = {
   enterpriseUrl: { type: 'string', description: '企业版端' },
   timeout: { type: ['number', 'false'], description: '请求超时 (ms)' },
   chunkTimeout: { type: ['number', 'false'], description: '流式响应 chunk 间超' },
-  setCacheKey: { type: 'boolean', description: '设置缓存' },
 }
 
 /**
@@ -96,6 +95,11 @@ export const PROVIDER_SCHEMA = {
 export const AGENT_SCHEMA = {
   description: { type: 'string', description: '代理描述' },
   model: { type: 'string', description: '代理模型' },
+  provider: { type: 'string', description: '代理独立提供商' },
+  providerKey: { type: 'string', description: '代理独立提供商 key' },
+  apiKey: { type: 'string', description: '代理独立 API Key' },
+  baseURL: { type: 'string', description: '代理独立 API 端点' },
+  maxTurns: { type: 'number', description: '代理最大轮数' },
   prompt: { type: 'string', description: '代理提示' },
   tools: { type: 'object', description: '工具权限' },
   mode: { type: 'string', enum: ['primary', 'subagent'], description: '代理模式' },

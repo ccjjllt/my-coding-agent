@@ -20,6 +20,10 @@ export function defineAgent(def) {
 
     // 模型配置
     model: def.model || 'inherit',       // 'inherit' | 'haiku' | 'sonnet' | 具体模型名
+    provider: def.provider,              // provider id, e.g. 'mimo' or 'deepseek'
+    providerKey: def.providerKey,
+    apiKey: def.apiKey,
+    baseURL: def.baseURL || def.baseUrl,
     effort: def.effort,                  // 'low' | 'medium' | 'high'
 
     // 执行配置

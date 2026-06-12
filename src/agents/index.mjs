@@ -26,7 +26,7 @@ export { getActiveAgents, getAgentDefinition, loadCustomAgents, parseAgentFromMa
 export { resolveAgentTools, filterToolsForAgent, finalizeAgentTool } from './agentToolUtils.mjs'
 
 // 执行引擎
-export { runAgent, runAgentSync, resolveAgentModel } from './runAgent.mjs'
+export { runAgent, runAgentSync, resolveAgentModel, resolveAgentRuntime } from './runAgent.mjs'
 
 // 记忆
 export {

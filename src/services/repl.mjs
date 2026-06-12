@@ -22,6 +22,14 @@ import { ShellExecutor } from '../tui/ShellExecutor.mjs'
 import { assembleToolPool } from '../tools/index.mjs'
 import { getModeRegistry } from '../modes/index.mjs'
 import { BUILTIN_COMMANDS, listCommandsByCategory, normalizeCommandName } from '../tui/CommandCatalog.mjs'
+import { getEventBus } from '../bus/index.mjs'
+
+function renderWorkerEvent(type, data = {}) {
+  const label = data.actorId || data.agentType || 'worker'
+  if (type === 'start') return `${c.gray('[worker]')} ${c.cyan(label)} ${c.gray('started')} ${data.description ? c.gray('- ' + data.description) : ''}`
+  if (type === 'error') return `${c.gray('[worker]')} ${c.red(label)} ${c.gray('failed')} ${data.error ? c.red(': ' + data.error) : ''}`
+  return `${c.gray('[worker]')} ${c.green(label)} ${c.gray('done')} ${data.toolCalls ? c.gray(` tools:${data.toolCalls}`) : ''}`
+}
 
 export class REPL {
   constructor(options) {
@@ -44,6 +52,7 @@ export class REPL {
       customSystemPrompt: options.customSystemPrompt,
       appendSystemPrompt: options.appendSystemPrompt,
       scratchpadDir: options.scratchpadDir,
+      runtimeConfig: options.runtimeConfig,
     })
 
     this.cwd = options.cwd || process.cwd()
@@ -63,6 +72,8 @@ export class REPL {
     this.planMode = this.currentMode === 'plan'
     this.theme = 'dark'
     this.vimMode = false
+    this.eventBus = getEventBus()
+    this.workerUnsubscribers = []
   }
 
   async start() {
@@ -71,12 +82,14 @@ export class REPL {
       title: `${this.engine.provider.name} Session`,
     })
     this.sessionId = this.currentSession.id
+    this.engine.sessionId = this.currentSession.id
     const restored = this.sessionBridge.loadMessages(this.currentSession.id)
     if (restored.compactSummary) this.engine.compactSummary = restored.compactSummary
     if (restored.messages.length) this.engine.messages.push(...restored.messages)
     this.currentConv = { id: this.currentSession.id, title: this.currentSession.title, messages: this.engine.getMessages() }
     process.stdout.write(renderHeader(this.engine.provider.name, this.engine.model))
     if (restored.messages.length) console.log(c.gray(`\nResumed session ${this.currentSession.id} (${restored.messages.length} messages)\n`))
+    this.subscribeWorkerStatus()
 
     this.rl = createInterface({
       input: process.stdin,
@@ -241,6 +254,20 @@ export class REPL {
     })
   }
 
+  subscribeWorkerStatus() {
+    if (this.workerUnsubscribers.length) return
+    const show = (type) => (data) => {
+      this.stopSpinner()
+      process.stdout.write('\n' + renderWorkerEvent(type, data) + '\n')
+      if (this.isRunning) this.startSpinner()
+    }
+    this.workerUnsubscribers = [
+      this.eventBus.subscribe('coordinator:worker:start', show('start')),
+      this.eventBus.subscribe('coordinator:worker:end', show('end')),
+      this.eventBus.subscribe('coordinator:worker:error', show('error')),
+    ]
+  }
+
   startSpinner() {
     if (this.spinnerInterval) return
     this.spinnerFrame = 0
@@ -273,6 +300,8 @@ export class REPL {
 
   async handleClose() {
     this.stopSpinner()
+    for (const unsubscribe of this.workerUnsubscribers) unsubscribe()
+    this.workerUnsubscribers = []
     await this.persistSession()
     this.sessionBridge.close()
     console.log(c.gray('\nGoodbye! 👋\n'))
@@ -344,6 +373,7 @@ export class REPL {
     await this.persistSession()
     this.currentSession = this.sessionBridge.start({ title: `${this.engine.provider.name} Session` })
     this.sessionId = this.currentSession.id
+    this.engine.sessionId = this.currentSession.id
     this.engine.clear()
     this.currentConv = { id: this.currentSession.id, title: this.currentSession.title, messages: [] }
     console.log(c.green(`\n✓ New session: ${this.currentSession.id}\n`))
@@ -525,6 +555,7 @@ export class REPL {
     this.currentSession = session
     this.sessionBridge.session = session
     this.sessionId = session.id
+    this.engine.sessionId = session.id
     this.currentConv = { id: session.id, title: session.title, messages: [] }
     this.engine.clear()
     const restored = this.sessionBridge.loadMessages(session.id)

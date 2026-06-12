@@ -9,6 +9,7 @@ import { join } from 'path'
 import { tmpdir } from 'os'
 import { AgentRegistry, AgentMode, resetAgentRegistry } from './AgentRegistry.mjs'
 import { AgentLoader, fromJSON, fromMarkdown } from './AgentLoader.mjs'
+import { resolveAgentRuntime } from './runAgent.mjs'
 import {
   buildAgent,
   planAgent,
@@ -169,6 +170,24 @@ describe('AgentLoader', () => {
     assert.strictEqual(agent.temperature, 0.5)
   })
 
+  it('preserves provider configuration for cheap subagents', () => {
+    const agent = fromJSON('cheap-review', {
+      description: 'Cheap review agent',
+      mode: 'subagent',
+      provider: 'mimo',
+      model: 'mimo-v2.5-flash',
+      apiKey: 'agent-key',
+      baseURL: 'https://agent.example/v1',
+      maxTurns: 3,
+    })
+
+    assert.strictEqual(agent.providerKey, 'mimo')
+    assert.strictEqual(agent.model, 'mimo-v2.5-flash')
+    assert.strictEqual(agent.apiKey, 'agent-key')
+    assert.strictEqual(agent.baseURL, 'https://agent.example/v1')
+    assert.strictEqual(agent.maxTurns, 3)
+  })
+
   it('缺少名称应抛出错', () => {
     assert.throws(() => fromJSON('', {}))
   })
@@ -192,6 +211,26 @@ You are a code reviewer. Focus on quality and best practices.`)
     assert.strictEqual(agent.temperature, 0.1)
     assert.deepStrictEqual(agent.tools, { write: false, edit: false })
     assert.ok(agent.prompt.includes('code reviewer'))
+  })
+
+  it('parses provider fields from Markdown frontmatter', () => {
+    const agent = fromMarkdown('cheap-search', `---
+description: Cheap search agent
+mode: subagent
+provider: mimo
+model: mimo-v2.5-flash
+apiKey: markdown-key
+baseURL: https://markdown.example/v1
+maxTurns: 2
+---
+
+Search cheaply.`)
+
+    assert.strictEqual(agent.providerKey, 'mimo')
+    assert.strictEqual(agent.model, 'mimo-v2.5-flash')
+    assert.strictEqual(agent.apiKey, 'markdown-key')
+    assert.strictEqual(agent.baseURL, 'https://markdown.example/v1')
+    assert.strictEqual(agent.maxTurns, 2)
   })
 
   it('应从配置加载代理', async () => {
@@ -229,6 +268,42 @@ Review the code.`)
     const agents = await loader._loadFromDirectory(agentDir)
     assert.strictEqual(agents.length, 1)
     assert.strictEqual(agents[0].name, 'review')
+  })
+})
+
+describe('Agent runtime provider selection', () => {
+  it('uses subagent-specific provider/model/API config before inheriting parent runtime', () => {
+    const runtime = resolveAgentRuntime({
+      agentDef: {
+        agentType: 'cheap-review',
+        provider: 'mimo',
+        model: 'mimo-v2.5-flash',
+        apiKey: 'agent-key',
+        baseURL: 'https://agent.example/v1',
+      },
+      parentModel: 'mimo-v2.5-pro',
+      parentProvider: { name: 'Parent MiMo', protocol: 'openai' },
+      parentProviderKey: 'mimo',
+      config: {},
+    })
+
+    assert.strictEqual(runtime.providerKey, 'mimo')
+    assert.strictEqual(runtime.model, 'mimo-v2.5-flash')
+    assert.strictEqual(runtime.provider.options.apiKey, 'agent-key')
+    assert.strictEqual(runtime.provider.baseUrl, 'https://agent.example/v1')
+  })
+
+  it('keeps built-in Claude model aliases on the parent domestic model unless a provider is explicit', () => {
+    const runtime = resolveAgentRuntime({
+      agentDef: { agentType: 'Explore', model: 'haiku' },
+      parentModel: 'mimo-v2.5-pro',
+      parentProvider: { name: 'MiMo', protocol: 'openai' },
+      parentProviderKey: 'mimo',
+      config: {},
+    })
+
+    assert.strictEqual(runtime.providerKey, 'mimo')
+    assert.strictEqual(runtime.model, 'mimo-v2.5-pro')
   })
 })
 

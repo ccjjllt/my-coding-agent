@@ -16,11 +16,8 @@ export {
 } from '../system-prompt/builder.mjs'
 
 export {
-  DYNAMIC_BOUNDARY,
   SECTION_MARKERS,
 } from '../system-prompt/constants.mjs'
-
-export { CacheBreakDetector } from '../system-prompt/cacheBreakDetector.mjs'
 
 // 保留旧版 buildSystemPrompt 向后兼容
 import { buildEffectiveSystemPrompt } from '../system-prompt/builder.mjs'

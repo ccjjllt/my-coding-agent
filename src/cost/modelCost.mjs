@@ -74,32 +74,32 @@ const COST_TIERS = {
   DEEPSEEK: {
     inputTokens: 0.14,
     outputTokens: 0.28,
-    promptCacheWriteTokens: 0.14,
-    promptCacheReadTokens: 0.014,
+    promptCacheWriteTokens: 0,
+    promptCacheReadTokens: 0,
   },
 
   // GLM-4: $0.10/$0.10
   GLM: {
     inputTokens: 0.10,
     outputTokens: 0.10,
-    promptCacheWriteTokens: 0.10,
-    promptCacheReadTokens: 0.01,
+    promptCacheWriteTokens: 0,
+    promptCacheReadTokens: 0,
   },
 
   // Kimi: $0.52/$2.00
   KIMI: {
     inputTokens: 0.52,
     outputTokens: 2.00,
-    promptCacheWriteTokens: 0.52,
-    promptCacheReadTokens: 0.052,
+    promptCacheWriteTokens: 0,
+    promptCacheReadTokens: 0,
   },
 
   // MiniMax: $0.15/$1.00
   MINIMAX: {
     inputTokens: 0.15,
     outputTokens: 1.00,
-    promptCacheWriteTokens: 0.15,
-    promptCacheReadTokens: 0.015,
+    promptCacheWriteTokens: 0,
+    promptCacheReadTokens: 0,
   },
 }
 

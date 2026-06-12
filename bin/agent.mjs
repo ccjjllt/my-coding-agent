@@ -201,6 +201,7 @@ async function startChat(options) {
     workMode,
     permissionCtx,
     customSystemPrompt: config.customSystemPrompt,
+    runtimeConfig: config,
     session: result.session,
     sessionOptions: {
       continueLast: !!options.continue,
@@ -267,6 +268,7 @@ async function runOnce(prompt, options) {
       cwd: config.cwd,
     }),
     customSystemPrompt: config.customSystemPrompt,
+    runtimeConfig: config,
   })
 
   const sessionBridge = new SessionRuntimeBridge({ cwd: config.cwd })
@@ -280,6 +282,7 @@ async function runOnce(prompt, options) {
       fork: !!options.fork,
       title: options.title || `${resolved.provider.name} Run`,
     })
+    engine.sessionId = currentSession.id
 
     const restored = sessionBridge.loadMessages(currentSession.id)
     if (restored.compactSummary) engine.compactSummary = restored.compactSummary
@@ -411,6 +414,7 @@ program
   .command('providers')
   .description('List providers')
   .action(() => {
+    loadEnv()
     console.log(c.cyan(c.bold('\nProviders:\n')))
     for (const [k, p] of Object.entries(PROVIDERS)) {
       const h = !!process.env[p.apiKeyEnv]

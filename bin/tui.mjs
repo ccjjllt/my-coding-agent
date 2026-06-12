@@ -14,6 +14,15 @@ import { InputProcessor } from '../src/input/index.mjs'
 import { SessionRuntimeBridge } from '../src/session/SessionRuntimeBridge.mjs'
 import { ShellExecutor } from '../src/tui/ShellExecutor.mjs'
 import { getModeRegistry } from '../src/modes/index.mjs'
+import { loadConfig } from '../src/config/index.mjs'
+import { getEventBus } from '../src/bus/index.mjs'
+
+function renderWorkerStatus(type, data = {}) {
+  const label = data.actorId || data.agentType || 'worker'
+  if (type === 'start') return `[worker] ${label} started${data.description ? ' - ' + data.description : ''}`
+  if (type === 'error') return `[worker] ${label} failed${data.error ? ': ' + data.error : ''}`
+  return `[worker] ${label} done${data.toolCalls ? ` tools:${data.toolCalls}` : ''}`
+}
 
 function parseArgs(argv) {
   const options = { cwd: process.cwd(), continueLast: false, sessionId: null, fork: false, mode: 'build' }
@@ -69,12 +78,13 @@ async function main() {
 
   const args = parseArgs(process.argv.slice(2))
   const cwd = args.cwd
+  const config = await loadConfig({ cwd })
   const modeRegistry = getModeRegistry()
   const baseTools = getAllTools()
   let currentMode = resolveWorkMode(args.mode)
 
   // 解析提供商
-  let resolved = findConfiguredProvider()
+  let resolved = config.model ? resolveProvider(config.model, config) : findConfiguredProvider(config)
   if (!resolved) {
     console.log(Style.TEXT_DANGER + 'No API key configured. Set one in .env' + Style.RESET)
     process.exit(1)
@@ -111,6 +121,7 @@ async function main() {
         model: resolved.model,
         providerKey: resolved.providerKey,
         provider: resolved.provider,
+        runtimeConfig: config,
         workMode: currentMode,
         permissionCtx: new PermissionContext('bypass'),
       })
@@ -126,6 +137,13 @@ async function main() {
     }
     return engine
   }
+
+  const eventBus = getEventBus()
+  const workerUnsubscribers = [
+    eventBus.subscribe('coordinator:worker:start', data => app.addMessage('assistant', renderWorkerStatus('start', data))),
+    eventBus.subscribe('coordinator:worker:end', data => app.addMessage('assistant', renderWorkerStatus('end', data))),
+    eventBus.subscribe('coordinator:worker:error', data => app.addMessage('assistant', renderWorkerStatus('error', data))),
+  ]
 
   function persist() {
     if (!engine) return
@@ -292,6 +310,7 @@ async function main() {
 
   // 监听退出
   app.on('exit', () => {
+    for (const unsubscribe of workerUnsubscribers) unsubscribe()
     persist()
     sessionBridge.close()
     if (engine) engine.close()
