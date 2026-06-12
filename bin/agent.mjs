@@ -6,7 +6,8 @@
 import { Command } from 'commander'
 import { resolve } from 'path'
 import { existsSync, readFileSync } from 'fs'
-import { getAllTools } from '../src/tools/index.mjs'
+import { assembleToolPool, getAllTools } from '../src/tools/index.mjs'
+import { getModeRegistry } from '../src/modes/index.mjs'
 import { QueryEngine } from '../src/query/QueryEngine.mjs'
 import { ConversationStore } from '../src/services/conversation-store.mjs'
 import { SessionRuntimeBridge } from '../src/session/SessionRuntimeBridge.mjs'
@@ -74,6 +75,17 @@ function resolveProviderWithSetup(options) {
   return resolved
 }
 
+function resolveWorkMode(modeName = 'build') {
+  const registry = getModeRegistry()
+  const mode = registry.get(modeName)
+  if (!mode) {
+    console.log(c.red(`\nUnknown mode: ${modeName}\n`))
+    console.log(c.gray(`Available modes: ${registry.listPrimary().map(m => m.name).join(', ')}\n`))
+    process.exit(1)
+  }
+  return mode.name
+}
+
 /**
  * 启动交互式聊天
  */
@@ -104,16 +116,21 @@ async function startChat(options) {
   printStartupInfo({ ...result, provider: resolved })
 
   // 创建工具和权限上下文
-  const tools = getAllTools()
+  const workMode = resolveWorkMode(options.mode || 'build')
+  const baseTools = getAllTools()
+  const tools = assembleToolPool({ baseTools, mode: workMode })
   const permissionCtx = new PermissionContext(options.permission || 'default')
 
   // 创建 REPL
   const repl = new REPL({
     tools,
+    baseTools,
+    mode: workMode,
     cwd: options.cwd || process.cwd(),
     model: resolved.model,
     providerKey: resolved.providerKey,
     provider: resolved.provider,
+    workMode,
     permissionCtx,
     customSystemPrompt: options.prompt,
     session: result.session,
@@ -150,16 +167,19 @@ async function runOnce(prompt, options) {
   const resolved = resolveProviderWithSetup(options)
 
   // 创建引擎
+  const workMode = resolveWorkMode(options.mode || 'build')
+  const baseTools = getAllTools()
   const engine = new QueryEngine({
-    tools: getAllTools(),
+    tools: assembleToolPool({ baseTools, mode: workMode }),
     cwd: options.cwd || process.cwd(),
     model: resolved.model,
     providerKey: resolved.providerKey,
     provider: resolved.provider,
+    workMode,
     permissionCtx: new PermissionContext('bypass'),
   })
 
-  console.log(c.gray(`[${resolved.provider.name} / ${resolved.model}]\n`))
+  console.log(c.gray(`[${resolved.provider.name} / ${resolved.model} / ${workMode}]\n`))
 
   for await (const event of engine.submitMessage(prompt)) {
     switch (event.type) {
@@ -200,6 +220,7 @@ program
   .option('-k, --api-key <key>', 'API Key')
   .option('-m, --model <model>', 'Model or provider')
   .option('-p, --permission <mode>', 'Permission mode', 'default')
+  .option('--mode <mode>', 'Work mode: build, plan, or compose', 'build')
   .option('-c, --cwd <dir>', 'Working directory', process.cwd())
   .option('--prompt <text>', 'Custom system prompt')
   .option('--continue', 'Continue latest session for the working directory')
@@ -214,6 +235,7 @@ program
   .option('-k, --api-key <key>', 'API Key')
   .option('-m, --model <model>', 'Model or provider', '')
   .option('-p, --permission <mode>', 'Permission', 'bypass')
+  .option('--mode <mode>', 'Work mode: build, plan, or compose', 'build')
   .option('-c, --cwd <dir>', 'Working directory', process.cwd())
   .action(runOnce)
 

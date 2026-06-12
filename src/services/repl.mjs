@@ -19,15 +19,21 @@ import { DistillManager } from '../distill/DistillManager.mjs'
 import { InputProcessor } from '../input/index.mjs'
 import { SessionRuntimeBridge } from '../session/SessionRuntimeBridge.mjs'
 import { ShellExecutor } from '../tui/ShellExecutor.mjs'
+import { assembleToolPool } from '../tools/index.mjs'
+import { getModeRegistry } from '../modes/index.mjs'
 
 export class REPL {
   constructor(options) {
+    this.modeRegistry = getModeRegistry()
+    this.baseTools = options.baseTools || options.tools || []
+    this.currentMode = options.mode || 'build'
     this.engine = new QueryEngine({
-      tools: options.tools,
+      tools: options.tools || assembleToolPool({ baseTools: this.baseTools, mode: this.currentMode }),
       cwd: options.cwd || process.cwd(),
       model: options.model,
       providerKey: options.providerKey,
       provider: options.provider,
+      workMode: this.currentMode,
       maxTokens: options.maxTokens || 8192,
       permissionCtx: options.permissionCtx,
       // 5 层 prompt
@@ -53,7 +59,7 @@ export class REPL {
     this.inputHistory = []
     this.sessionId = `session_${Date.now().toString(36)}`
     this.lastAgentResponse = ''
-    this.planMode = false
+    this.planMode = this.currentMode === 'plan'
     this.theme = 'dark'
     this.vimMode = false
   }
@@ -87,8 +93,23 @@ export class REPL {
   }
 
   showPrompt() {
-    const mode = this.planMode ? c.yellow('plan') : c.cyan('you')
+    const mode = this.currentMode === 'plan'
+      ? c.yellow('plan')
+      : this.currentMode === 'compose'
+        ? c.magenta('compose')
+        : c.cyan('you')
     process.stdout.write(`${mode}${c.gray('> ')}`)
+  }
+
+  applyMode(modeName) {
+    const mode = this.modeRegistry.get(modeName)
+    if (!mode) return false
+    this.currentMode = mode.name
+    this.planMode = mode.name === 'plan'
+    this.engine.tools = assembleToolPool({ baseTools: this.baseTools, mode: mode.name })
+    this.engine.workMode = mode.name
+    this.engine._systemPrompt = null
+    return true
   }
 
   async handleLine(line) {
@@ -289,6 +310,7 @@ export class REPL {
       '/continue': () => this.cmdContinue(),
       '/copy': () => this.cmdCopy(),
       '/diff': (a) => this.cmdDiff(a),
+      '/mode': (a) => this.cmdMode(a),
       '/plan': (a) => this.cmdPlan(a),
       '/think': (a) => this.cmdThink(a),
       '/review': (a) => this.cmdReview(a),
@@ -318,7 +340,7 @@ export class REPL {
       { t: 'Model', c: [['/model [name]','Switch model'],['/provider','Current provider'],['/providers','List providers'],['/status','Session status']] },
       { t: 'Tokens', c: [['/context','Context bar'],['/cost','Token stats','/usage, /stats']] },
       { t: 'Conversation', c: [['/save','Save'],['/sessions','List sessions'],['/resume [id]','Restore session'],['/continue','Restore latest'],['/export [path]','Export Markdown'],['/rename <n>','Rename'],['/copy','Copy last'],['/diff [f]','Git diff'],['/branch','Branch here'],['/rewind','Rewind to turn']] },
-      { t: 'Workflow', c: [['/plan','Toggle plan mode'],['/think [t]','Set thinking'],['/review [p]','Review changes'],['/init','Create CLAUDE.md'],['/memory','Edit memory']] },
+      { t: 'Workflow', c: [['/mode [name]','Switch work mode'],['/plan','Toggle plan mode'],['/think [t]','Set thinking'],['/review [p]','Review changes'],['/init','Create CLAUDE.md'],['/memory','Edit memory']] },
       { t: 'Settings', c: [['/config','Show config'],['/permissions [m]','Permission mode'],['/theme [t]','Theme'],['/vim','Toggle vim']] },
     ]
     const lines = ['', c.yellow(c.bold('  Commands')), '']
@@ -447,6 +469,7 @@ export class REPL {
     console.log(`  ${c.gray('Context:')}  ${fmtTk(u.used)} / ${fmtTk(u.limit)} (${u.percent}%)`)
     console.log(`  ${c.gray('Turns:')}    ${s.turnCount}`)
     console.log(`  ${c.gray('Tokens:')}   ${fmtTk(s.totalInputTokens + s.totalOutputTokens)}`)
+    console.log(`  ${c.gray('Mode:')}     ${this.currentMode} (${this.engine.tools.length} tools)`)
     console.log(`  ${c.gray('Plan:')}     ${this.planMode ? 'ON' : 'off'}`)
     console.log()
   }
@@ -579,9 +602,8 @@ export class REPL {
   }
 
   cmdPlan(arg) {
-    if (arg === 'off') { this.planMode = false; console.log(c.green('\n✓ Plan OFF\n')); return }
-    this.planMode = !this.planMode
-    console.log(`\n${this.planMode ? c.yellow('Plan ON') : c.green('Plan OFF')}${c.gray(' — ')}${this.planMode ? 'Analyze only' : 'Normal'}\n`)
+    if (arg === 'off') { this.cmdMode('build'); return }
+    this.cmdMode(this.currentMode === 'plan' ? 'build' : 'plan')
   }
 
   cmdThink(arg) {
@@ -590,6 +612,24 @@ export class REPL {
     this.engine.customSystemPrompt = arg
     this.engine._systemPrompt = null // 强制重建
     console.log(c.green(`\n✓ ${arg}\n`))
+  }
+
+  cmdMode(arg) {
+    const name = (arg || '').trim()
+    if (!name) {
+      console.log(c.yellow(`\nMode: ${c.cyan(this.currentMode)}`))
+      for (const mode of this.modeRegistry.listPrimary()) {
+        const marker = mode.name === this.currentMode ? '*' : ' '
+        console.log(`  ${marker} ${c.cyan(mode.name.padEnd(8))} ${mode.description}`)
+      }
+      console.log(c.gray(`\n  Tools: ${this.engine.tools.length}\n`))
+      return
+    }
+    if (!this.applyMode(name)) {
+      console.log(c.red(`\nUnknown mode: ${name}\n`))
+      return
+    }
+    console.log(c.green(`\nMode: ${this.currentMode} (${this.engine.tools.length} tools)\n`))
   }
 
   async cmdReview(path) {

@@ -10,8 +10,15 @@ import { loadAgentMemoryPrompt } from './memory/agentMemory.mjs'
 import { PermissionContext } from '../services/permission.mjs'
 import { buildAgentPrompt } from '../system-prompt/builder.mjs'
 import { QueryEngine } from '../query/QueryEngine.mjs'
-import { getAllTools } from '../tools/index.mjs'
+import { assembleToolPool, getAllTools } from '../tools/index.mjs'
 import { findConfiguredProvider, PROVIDERS } from '../services/providers.mjs'
+
+function getAgentWorkMode(agentDef) {
+  if (agentDef.workMode) return agentDef.workMode
+  if (agentDef.agentType === 'Explore') return 'explore'
+  if (agentDef.agentType === 'Plan') return 'plan'
+  return 'general'
+}
 
 function createAgentId() {
   return uuidv4().slice(0, 8)
@@ -62,9 +69,11 @@ export async function* runAgent({
   const finalProviderKey = providerKey || configured?.providerKey || 'anthropic'
 
   const allTools = getAllTools()
+  const workMode = getAgentWorkMode(agentDef)
+  const modeTools = assembleToolPool({ baseTools: allTools, mode: workMode })
   const isCustom = agentDef.source !== 'built-in'
   const isAsync = agentDef.background === true
-  const agentTools = resolveAgentTools(allTools, agentDef, {
+  const agentTools = resolveAgentTools(modeTools, agentDef, {
     isCustomAgent: isCustom,
     isAsync,
   })
@@ -81,6 +90,7 @@ export async function* runAgent({
     model,
     providerKey: finalProviderKey,
     provider: finalProvider,
+    workMode,
     permissionCtx,
     maxTurns: agentMaxTurns,
     overrideSystemPrompt: systemPrompt, // Layer 0: fully override the system prompt

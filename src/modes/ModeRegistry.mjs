@@ -1,46 +1,50 @@
-// ============================================================
-// ModeRegistry �?工作模式注册�?// 定义 Build/Plan/Compose 模式的权限和工具限制
-// ============================================================
+// Chovy work mode registry.
+// The registry keeps mode policy separate from tool implementation so CLI,
+// REPL, sub-agents, and tests can assemble the same tool pool consistently.
 
-/**
- * 工具权限级别
- * @enum {string}
- */
-export const ToolPermission = {
-  ALLOW: 'allow',     // 允许执行
-  DENY: 'deny',       // 禁止执行
-  ASK: 'ask',         // 需要确�?
-  READONLY: 'readonly', // 只读（特殊：plan 模式下允许编辑计划文件）
-}
+import { normalizePermissionRules, normalizeToolNames, removeTools, selectTools } from '../tools/ToolCatalog.mjs'
 
-/**
- * 工作模式定义
- * @typedef {Object} ModeDefinition
- * @property {string} name - 模式名称
- * @property {string} description - 模式描述
- * @property {string} color - 显示颜色
- * @property {string} icon - 显示图标
- * @property {Object} toolPermissions - 工具权限规则
- * @property {Object} permissionOverrides - 权限模式覆盖
- * @property {string[]} disabledTools - 禁用的工具列
-   * @property {string[]} enabledTools - 启用的工具列表（白名单模式）
- * @property {boolean} isPrimary - 是否为初级模式（可被用户直接选择
-   * @property {boolean} isSubagent - 是否为子代理模式
- * @property {string[]} skills - Compose 模式下的可用技�? */
+export const ToolPermission = Object.freeze({
+  ALLOW: 'allow',
+  DENY: 'deny',
+  ASK: 'ask',
+  READONLY: 'readonly',
+})
 
-/**
- * 内置模式定义
- */
-const BUILTIN_MODES = {
+export const ModeKind = Object.freeze({
+  PRIMARY: 'primary',
+  SUBAGENT: 'subagent',
+})
+
+export const COMPOSE_SKILLS = Object.freeze([
+  'compose:tdd',
+  'compose:debug',
+  'compose:verify',
+  'compose:brainstorm',
+  'compose:plan',
+  'compose:execute',
+  'compose:parallel',
+  'compose:review',
+  'compose:feedback',
+  'compose:worktree',
+  'compose:merge',
+  'compose:subagent',
+  'compose:new-skill',
+])
+
+const BUILTIN_MODES = Object.freeze({
   build: {
     name: 'build',
-    description: '默认模式，拥有完整工具权限，用于通用开发工作',
+    label: 'Build',
+    description: 'Default development mode with the full Chovy tool surface.',
     color: '#fb8147',
-    icon: '🔨',
+    icon: 'build',
+    kind: ModeKind.PRIMARY,
     toolPermissions: {},
     permissionOverrides: { question: 'allow', plan_enter: 'allow' },
     disabledTools: [],
     enabledTools: [],
+    allowedGroups: [],
     isPrimary: true,
     isSubagent: false,
     skills: [],
@@ -48,18 +52,21 @@ const BUILTIN_MODES = {
 
   plan: {
     name: 'plan',
-    description: '规划模式，只读分析并禁止写入',
+    label: 'Plan',
+    description: 'Read-only analysis mode. It can inspect code and write planning state, but not edit the project.',
     color: '#c7e2a8',
-    icon: '📋',
+    icon: 'plan',
+    kind: ModeKind.PRIMARY,
     toolPermissions: {
-      FileWrite: ToolPermission.DENY,
-      FileEdit: ToolPermission.DENY,
-      NotebookEdit: ToolPermission.DENY,
-      Bash: ToolPermission.DENY,
+      edit: ToolPermission.DENY,
+      bash: ToolPermission.DENY,
+      Compose: ToolPermission.DENY,
+      Coordinator: ToolPermission.DENY,
     },
     permissionOverrides: { question: 'allow', plan_exit: 'allow' },
-    disabledTools: ['FileWrite', 'FileEdit', 'NotebookEdit', 'Bash'],
+    disabledTools: ['edit', 'bash', 'Compose', 'Coordinator'],
     enabledTools: [],
+    allowedGroups: [],
     isPrimary: true,
     isSubagent: false,
     skills: [],
@@ -67,41 +74,33 @@ const BUILTIN_MODES = {
 
   compose: {
     name: 'compose',
-    description: '组合模式，面向设计、计划、执行和多代理编排工作流',
+    label: 'Compose',
+    description: 'Workflow-aware mode for spec, plan, execution, verification, review, and sub-agent coordination.',
     color: '#a7a3d8',
-    icon: '🎵',
+    icon: 'compose',
+    kind: ModeKind.PRIMARY,
     toolPermissions: {},
-    permissionOverrides: { question: 'allow', skill: 'allow' },
+    permissionOverrides: { question: 'allow', skill: 'allow', compose: 'allow' },
     disabledTools: [],
     enabledTools: [],
+    allowedGroups: [],
     isPrimary: true,
     isSubagent: false,
-    skills: [
-      'compose:tdd',
-      'compose:debug',
-      'compose:verify',
-      'compose:brainstorm',
-      'compose:plan',
-      'compose:execute',
-      'compose:parallel',
-      'compose:review',
-      'compose:feedback',
-      'compose:worktree',
-      'compose:merge',
-      'compose:subagent',
-      'compose:new-skill',
-    ],
+    skills: COMPOSE_SKILLS,
   },
 
   general: {
     name: 'general',
-    description: '通用子代理，用于研究复杂问题和执行多步任务',
+    label: 'General',
+    description: 'General-purpose sub-agent for delegated development work.',
     color: '#aac4e1',
-    icon: '🤖',
+    icon: 'agent',
+    kind: ModeKind.SUBAGENT,
     toolPermissions: {},
     permissionOverrides: { change_directory: 'deny' },
     disabledTools: [],
     enabledTools: [],
+    allowedGroups: [],
     isPrimary: false,
     isSubagent: true,
     skills: [],
@@ -109,171 +108,178 @@ const BUILTIN_MODES = {
 
   explore: {
     name: 'explore',
-    description: '探索子代理，专注于代码库探索和搜索',
+    label: 'Explore',
+    description: 'Read-mostly sub-agent for repository exploration, search, and external documentation lookup.',
     color: '#f5c9b0',
-    icon: '🔍',
+    icon: 'explore',
+    kind: ModeKind.SUBAGENT,
     toolPermissions: {
       '*': ToolPermission.DENY,
-      Grep: ToolPermission.ALLOW,
-      Glob: ToolPermission.ALLOW,
-      Bash: ToolPermission.ALLOW,
-      WebFetch: ToolPermission.ALLOW,
-      WebSearch: ToolPermission.ALLOW,
-      FileRead: ToolPermission.ALLOW,
+      read: ToolPermission.ALLOW,
+      grep: ToolPermission.ALLOW,
+      glob: ToolPermission.ALLOW,
+      webfetch: ToolPermission.ALLOW,
+      websearch: ToolPermission.ALLOW,
+      bash: ToolPermission.ALLOW,
     },
     permissionOverrides: {
       '*': 'deny',
+      read: 'allow',
       grep: 'allow',
       glob: 'allow',
-      list: 'allow',
-      bash: 'allow',
       webfetch: 'allow',
       websearch: 'allow',
-      read: 'allow',
+      bash: 'allow',
     },
     disabledTools: [],
-    enabledTools: ['Grep', 'Glob', 'Bash', 'WebFetch', 'WebSearch', 'FileRead'],
+    enabledTools: ['FileRead', 'Grep', 'Glob', 'WebFetch', 'WebSearch', 'Bash'],
+    allowedGroups: [],
     isPrimary: false,
     isSubagent: true,
     skills: [],
   },
+})
+
+function normalizeModeDefinition(name, definition) {
+  const normalizedPermissions = normalizePermissionRules(definition.toolPermissions || {}) || {}
+  const normalizedDisabled = normalizeToolNames(definition.disabledTools || [])
+  const normalizedEnabled = normalizeToolNames(definition.enabledTools || [])
+  return {
+    name,
+    label: definition.label || name,
+    description: definition.description || '',
+    color: definition.color || '#888888',
+    icon: definition.icon || 'mode',
+    kind: definition.kind || (definition.isSubagent ? ModeKind.SUBAGENT : ModeKind.PRIMARY),
+    toolPermissions: normalizedPermissions,
+    permissionOverrides: definition.permissionOverrides || {},
+    disabledTools: normalizedDisabled,
+    enabledTools: normalizedEnabled,
+    allowedGroups: definition.allowedGroups || [],
+    isPrimary: definition.isPrimary ?? definition.kind !== ModeKind.SUBAGENT,
+    isSubagent: definition.isSubagent ?? definition.kind === ModeKind.SUBAGENT,
+    skills: [...(definition.skills || [])],
+  }
 }
 
 export class ModeRegistry {
   constructor() {
-    /** @type {Map<string, ModeDefinition>} */
+    /** @type {Map<string, object>} */
     this.modes = new Map()
     this._registerBuiltin()
   }
 
-  /**
-   * 注册内置模式
-   */
   _registerBuiltin() {
     for (const [name, def] of Object.entries(BUILTIN_MODES)) {
-      this.modes.set(name, { ...def })
+      this.modes.set(name, normalizeModeDefinition(name, def))
     }
   }
 
-  /**
-   * 注册自定义模�?   */
   register(name, definition) {
-    if (this.modes.has(name)) {
-      throw new Error(`Mode "${name}" already exists`)
-    }
-    this.modes.set(name, {
-      name,
-      description: definition.description || '',
-      color: definition.color || '#888888',
-      icon: definition.icon || '⚙️',
-      toolPermissions: definition.toolPermissions || {},
-      permissionOverrides: definition.permissionOverrides || {},
-      disabledTools: definition.disabledTools || [],
-      enabledTools: definition.enabledTools || [],
-      isPrimary: definition.isPrimary ?? false,
-      isSubagent: definition.isSubagent ?? false,
-      skills: definition.skills || [],
-    })
+    if (this.modes.has(name)) throw new Error(`Mode "${name}" already exists`)
+    this.modes.set(name, normalizeModeDefinition(name, definition))
   }
 
-  /**
-   * 获取模式定义
-   */
   get(name) {
     return this.modes.get(name)
   }
 
-  /**
-   * 列出所有模�?   */
   list() {
     return Array.from(this.modes.values())
   }
 
-  /**
-   * 列出初级模式（用户可选择�?   */
   listPrimary() {
-    return this.list().filter(m => m.isPrimary)
+    return this.list().filter(mode => mode.isPrimary)
   }
 
-  /**
-   * 列出子代理模�?   */
   listSubagents() {
-    return this.list().filter(m => m.isSubagent)
+    return this.list().filter(mode => mode.isSubagent)
   }
 
-  /**
-   * 检查工具在指定模式下是否允
-   * @param {string} modeName - 模式名称
-   * @param {string} toolName - 工具名称
-   * @returns {string} 权限级别 (allow/deny/ask/readonly)
-   */
   checkToolPermission(modeName, toolName) {
     const mode = this.modes.get(modeName)
     if (!mode) return ToolPermission.DENY
-
-    // 检查工具权限规�
-    const rule = mode.toolPermissions[toolName]
-    if (rule) return rule
-
-    // 检查通配�
-    const wildcard = mode.toolPermissions['*']
-    if (wildcard) return wildcard
-
-    // 默认允许
-    return ToolPermission.ALLOW
+    const names = normalizeToolNames([toolName])
+    for (const name of names) {
+      const rule = mode.toolPermissions[name]
+      if (rule) return rule
+    }
+    return mode.toolPermissions['*'] || ToolPermission.ALLOW
   }
 
-  /**
-   * 检查工具是否被禁用
-   */
   isToolDisabled(modeName, toolName) {
     const mode = this.modes.get(modeName)
     if (!mode) return true
-    return mode.disabledTools.includes(toolName)
+    return this.assembleTools(modeName, [{ name: toolName }]).length === 0
   }
 
-  /**
-   * 检查工具是否在白名单中
-   */
   isToolAllowlisted(modeName, toolName) {
     const mode = this.modes.get(modeName)
     if (!mode) return false
-    if (mode.enabledTools.length === 0) return true  // 无白名单 = 全部允许
-    return mode.enabledTools.includes(toolName)
+    if (mode.enabledTools.length === 0 && mode.allowedGroups.length === 0) return true
+    return selectTools([{ name: toolName }], [...mode.enabledTools, ...mode.allowedGroups.map(group => `group:${group}`)]).length > 0
   }
 
-  /**
-   * 获取模式的权限覆�?   */
   getPermissionOverrides(modeName) {
     const mode = this.modes.get(modeName)
     return mode?.permissionOverrides || {}
   }
 
-  /**
-   * 获取模式的可用技�?   */
   getSkills(modeName) {
     const mode = this.modes.get(modeName)
     return mode?.skills || []
   }
 
-  /**
-   * 获取下一个初级模式（用于 Tab 切换�?   */
   getNextPrimary(currentMode) {
     const primaries = this.listPrimary()
     if (primaries.length === 0) return null
-    const idx = primaries.findIndex(m => m.name === currentMode)
+    const idx = primaries.findIndex(mode => mode.name === currentMode)
     return primaries[(idx + 1) % primaries.length]
+  }
+
+  getToolSelectors(modeName) {
+    const mode = this.modes.get(modeName)
+    if (!mode) return { allowed: [], denied: ['*'] }
+    return {
+      allowed: [...mode.enabledTools, ...mode.allowedGroups.map(group => `group:${group}`)],
+      denied: [...mode.disabledTools],
+    }
+  }
+
+  assembleTools(modeName, tools) {
+    const mode = this.modes.get(modeName)
+    if (!mode) return []
+    const allowSelectors = [...mode.enabledTools, ...mode.allowedGroups.map(group => `group:${group}`)]
+    let pool = allowSelectors.length ? selectTools(tools, allowSelectors) : [...tools]
+    pool = removeTools(pool, mode.disabledTools)
+    pool = pool.filter(tool => this.checkToolPermission(modeName, tool.name) !== ToolPermission.DENY)
+    return pool
+  }
+
+  describeMode(modeName) {
+    const mode = this.modes.get(modeName)
+    if (!mode) return null
+    return {
+      name: mode.name,
+      label: mode.label,
+      description: mode.description,
+      primary: mode.isPrimary,
+      subagent: mode.isSubagent,
+      skills: mode.skills.length,
+      deniedTools: mode.disabledTools,
+      allowedTools: mode.enabledTools,
+      allowedGroups: mode.allowedGroups,
+    }
   }
 }
 
-// 单例
 let _instance = null
 
-/**
- * 获取模式注册表单�? */
 export function getModeRegistry() {
-  if (!_instance) {
-    _instance = new ModeRegistry()
-  }
+  if (!_instance) _instance = new ModeRegistry()
   return _instance
+}
+
+export function resetModeRegistry() {
+  _instance = null
 }

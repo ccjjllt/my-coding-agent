@@ -7,23 +7,32 @@ import { resolve } from 'path'
 import { existsSync, readFileSync } from 'fs'
 import { TUIApp, Style } from '../src/tui/index.mjs'
 import { QueryEngine } from '../src/query/QueryEngine.mjs'
-import { getAllTools } from '../src/tools/index.mjs'
+import { assembleToolPool, getAllTools } from '../src/tools/index.mjs'
 import { PROVIDERS, resolveProvider, findConfiguredProvider } from '../src/services/providers.mjs'
 import { PermissionContext } from '../src/services/permission.mjs'
 import { InputProcessor } from '../src/input/index.mjs'
 import { SessionRuntimeBridge } from '../src/session/SessionRuntimeBridge.mjs'
 import { ShellExecutor } from '../src/tui/ShellExecutor.mjs'
+import { getModeRegistry } from '../src/modes/index.mjs'
 
 function parseArgs(argv) {
-  const options = { cwd: process.cwd(), continueLast: false, sessionId: null, fork: false }
+  const options = { cwd: process.cwd(), continueLast: false, sessionId: null, fork: false, mode: 'build' }
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
     if (arg === '--continue' || arg === '-c') options.continueLast = true
     else if (arg === '--fork') options.fork = true
     else if (arg === '--session' || arg === '-s') options.sessionId = argv[++i]
+    else if (arg === '--mode' || arg === '-m') options.mode = argv[++i]
     else if (!arg.startsWith('-')) options.cwd = resolve(arg)
   }
   return options
+}
+
+function resolveWorkMode(modeName = 'build') {
+  const registry = getModeRegistry()
+  if (registry.get(modeName)) return modeName
+  console.log(Style.TEXT_WARNING + `Unknown mode "${modeName}", falling back to build.` + Style.RESET)
+  return 'build'
 }
 
 function messageText(message) {
@@ -60,6 +69,9 @@ async function main() {
 
   const args = parseArgs(process.argv.slice(2))
   const cwd = args.cwd
+  const modeRegistry = getModeRegistry()
+  const baseTools = getAllTools()
+  let currentMode = resolveWorkMode(args.mode)
 
   // 解析提供商
   let resolved = findConfiguredProvider()
@@ -94,11 +106,12 @@ async function main() {
   function getEngine() {
     if (!engine) {
       engine = new QueryEngine({
-        tools: getAllTools(),
+        tools: assembleToolPool({ baseTools, mode: currentMode }),
         cwd,
         model: resolved.model,
         providerKey: resolved.providerKey,
         provider: resolved.provider,
+        workMode: currentMode,
         permissionCtx: new PermissionContext('bypass'),
       })
       const restored = sessionBridge.loadMessages(currentSession.id)
@@ -245,8 +258,32 @@ async function main() {
           app.addMessage('assistant', `Current model: ${resolved.model}`)
         }
         break
+      case 'mode': {
+        const name = (args || '').trim()
+        if (!name) {
+          const modes = modeRegistry.listPrimary()
+            .map(mode => `${mode.name === currentMode ? '*' : ' '} ${mode.name.padEnd(8)} ${mode.description}`)
+            .join('\n')
+          app.addMessage('assistant', `Mode: ${currentMode}\n${modes}`)
+          break
+        }
+        const mode = modeRegistry.get(name)
+        if (!mode) {
+          app.addMessage('assistant', `Unknown mode: ${name}`)
+          break
+        }
+        currentMode = mode.name
+        if (engine) {
+          engine.tools = assembleToolPool({ baseTools, mode: currentMode })
+          engine.workMode = currentMode
+          engine._systemPrompt = null
+        }
+        app.setStatus([`${resolved.provider.name} / ${resolved.model}`, `mode:${currentMode}`], [`${cwd}`])
+        app.addMessage('assistant', `Mode: ${currentMode}`)
+        break
+      }
       case 'help':
-        app.addMessage('assistant', `Available commands:\n  /clear - Clear messages\n  /new - Start a new session\n  /sessions - List saved sessions\n  /resume <id> - Resume a session\n  /continue - Resume the latest session\n  /model [name] - Change model\n  /help - Show this help`)
+        app.addMessage('assistant', `Available commands:\n  /clear - Clear messages\n  /new - Start a new session\n  /sessions - List saved sessions\n  /resume <id> - Resume a session\n  /continue - Resume the latest session\n  /model [name] - Change model\n  /mode [name] - Switch work mode\n  /help - Show this help`)
         break
       default:
         app.addMessage('assistant', `Unknown command: /${command}`)
@@ -277,7 +314,7 @@ async function main() {
 
   // 更新状态栏
   app.setStatus(
-    [`${resolved.provider.name} / ${resolved.model}`],
+    [`${resolved.provider.name} / ${resolved.model}`, `mode:${currentMode}`],
     [`${cwd}`]
   )
 
