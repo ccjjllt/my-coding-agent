@@ -9,6 +9,7 @@ import { existsSync, readFileSync } from 'fs'
 import { getAllTools } from '../src/tools/index.mjs'
 import { QueryEngine } from '../src/query/QueryEngine.mjs'
 import { ConversationStore } from '../src/services/conversation-store.mjs'
+import { SessionRuntimeBridge } from '../src/session/SessionRuntimeBridge.mjs'
 import { REPL } from '../src/services/repl.mjs'
 import { PROVIDERS, resolveProvider, findConfiguredProvider } from '../src/services/providers.mjs'
 import { PermissionContext } from '../src/services/permission.mjs'
@@ -115,8 +116,12 @@ async function startChat(options) {
     provider: resolved.provider,
     permissionCtx,
     customSystemPrompt: options.prompt,
-    store: new ConversationStore(),
     session: result.session,
+    sessionOptions: {
+      continueLast: !!options.continue,
+      sessionId: options.session,
+      fork: !!options.fork,
+    },
   })
 
   await repl.start()
@@ -197,6 +202,9 @@ program
   .option('-p, --permission <mode>', 'Permission mode', 'default')
   .option('-c, --cwd <dir>', 'Working directory', process.cwd())
   .option('--prompt <text>', 'Custom system prompt')
+  .option('--continue', 'Continue latest session for the working directory')
+  .option('-s, --session <id>', 'Resume a specific session')
+  .option('--fork', 'Fork the resumed session before continuing')
   .option('--no-watcher', 'Disable file watcher')
   .action(startChat)
 
@@ -218,6 +226,49 @@ program
       const h = !!process.env[p.apiKeyEnv]
       console.log(`${h ? c.green('✓') : c.red('✗')} ${c.bold(p.name)}`)
       console.log(c.gray(`  ${k}  ${p.protocol}  ${p.baseUrl}  ctx:${p.contextWindow || 120000}\n`))
+    }
+  })
+
+
+program
+  .command('sessions')
+  .description('Manage persisted sessions')
+  .option('-l, --list', 'List sessions')
+  .option('-n, --max-count <n>', 'Maximum sessions to show', '20')
+  .option('--format <format>', 'Output format: table or json', 'table')
+  .option('--export <id>', 'Export a session as JSON')
+  .option('--import <path>', 'Import a session JSON file')
+  .option('--out <path>', 'Export output path')
+  .action(async (opts) => {
+    const bridge = new SessionRuntimeBridge({ cwd: process.cwd() })
+    try {
+      if (opts.import) {
+        const session = await bridge.manager.importFromFile(opts.import)
+        console.log(session.id)
+        return
+      }
+      if (opts.export) {
+        const out = await bridge.manager.exportToFile(opts.export, opts.out)
+        if (!out) { console.log(c.red('Session not found')); process.exitCode = 1; return }
+        console.log(out)
+        return
+      }
+      if (opts.list || !opts.export) {
+        const sessions = bridge.list(Number(opts.maxCount) || 20)
+        if (opts.format === 'json') {
+          console.log(JSON.stringify(sessions, null, 2))
+        } else {
+          for (const session of sessions) {
+            console.log(
+              session.id.slice(0, 20).padEnd(22) +
+              session.title.slice(0, 40).padEnd(42) +
+              new Date(session.time.updated).toLocaleString()
+            )
+          }
+        }
+      }
+    } finally {
+      bridge.close()
     }
   })
 

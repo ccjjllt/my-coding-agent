@@ -10,13 +10,15 @@ import { c, box, cursor, color, getTerminalWidth } from '../utils/ansi.mjs'
 import { renderToolUse, renderToolResult, renderHeader } from '../utils/render.mjs'
 import { selectList, confirm } from '../utils/selector.mjs'
 import { QueryEngine } from '../query/QueryEngine.mjs'
-import { ConversationStore } from './conversation-store.mjs'
 import { PROVIDERS, resolveProvider } from './providers.mjs'
 import { recallMemories } from '../memory/MemoryRecall.mjs'
 import { createLLMClient } from './llmClient.mjs'
 import { compose } from '../compose/Compose.mjs'
 import { DreamManager } from '../dream/DreamManager.mjs'
 import { DistillManager } from '../distill/DistillManager.mjs'
+import { InputProcessor } from '../input/index.mjs'
+import { SessionRuntimeBridge } from '../session/SessionRuntimeBridge.mjs'
+import { ShellExecutor } from '../tui/ShellExecutor.mjs'
 
 export class REPL {
   constructor(options) {
@@ -37,7 +39,12 @@ export class REPL {
       scratchpadDir: options.scratchpadDir,
     })
 
-    this.store = options.store || new ConversationStore()
+    this.cwd = options.cwd || process.cwd()
+    this.sessionBridge = options.sessionBridge || new SessionRuntimeBridge({ cwd: this.cwd })
+    this.sessionOptions = options.sessionOptions || {}
+    this.currentSession = null
+    this.inputProcessor = new InputProcessor({ cwd: this.cwd })
+    this.shell = new ShellExecutor(this.cwd)
     this.currentConv = null
     this.rl = null
     this.spinnerInterval = null
@@ -52,9 +59,17 @@ export class REPL {
   }
 
   async start() {
-    await this.store.load()
-    this.currentConv = this.store.create(`${this.engine.provider.name} Session`)
+    this.currentSession = this.sessionBridge.start({
+      ...this.sessionOptions,
+      title: `${this.engine.provider.name} Session`,
+    })
+    this.sessionId = this.currentSession.id
+    const restored = this.sessionBridge.loadMessages(this.currentSession.id)
+    if (restored.compactSummary) this.engine.compactSummary = restored.compactSummary
+    if (restored.messages.length) this.engine.messages.push(...restored.messages)
+    this.currentConv = { id: this.currentSession.id, title: this.currentSession.title, messages: this.engine.getMessages() }
     process.stdout.write(renderHeader(this.engine.provider.name, this.engine.model))
+    if (restored.messages.length) console.log(c.gray(`\nResumed session ${this.currentSession.id} (${restored.messages.length} messages)\n`))
 
     this.rl = createInterface({
       input: process.stdin,
@@ -98,7 +113,19 @@ export class REPL {
       return
     }
 
-    const prompt = this.planMode ? `[PLAN MODE] Analyze only, do not implement:\n${input}` : input
+    const intent = await this.inputProcessor.parse(line)
+    if (intent.type === 'shell') {
+      await this.runShell(intent.command)
+      this.showPrompt()
+      return
+    }
+
+    const promptInput = intent.type === 'prompt' ? intent.content : input
+    const prompt = this.planMode
+      ? (Array.isArray(promptInput)
+          ? [{ type: 'text', text: '[PLAN MODE] Analyze only, do not implement:\n' }, ...promptInput]
+          : `[PLAN MODE] Analyze only, do not implement:\n${promptInput}`)
+      : promptInput
     await this.runAgent(prompt)
     this.showPrompt()
   }
@@ -169,6 +196,29 @@ export class REPL {
       contextUsed: ctx.percent,
     }))
     process.stdout.write('\n\n')
+    await this.persistSession()
+  }
+
+  async runShell(command) {
+    if (!command) { console.log(c.gray('\nUsage: !<command>\n')); return }
+    console.log(c.yellow(`\n$ ${command}`))
+    const result = await this.shell.execute(command)
+    const output = [result.stdout, result.stderr].filter(Boolean).join('\n').trim() || `(exit code ${result.exitCode})`
+    console.log(this.shell.formatOutput(result) || c.gray('  (no output)'))
+    this.engine.messages.push({
+      type: 'user',
+      role: 'user',
+      content: [{ type: 'text', text: `[Shell command]\n$ ${command}\n\n${output}` }],
+    })
+    await this.persistSession()
+  }
+
+  async persistSession() {
+    if (!this.currentSession) return
+    this.sessionBridge.saveMessages(this.engine.messages, this.currentSession.id, {
+      compactSummary: this.engine.compactSummary,
+      model: this.engine.model,
+    })
   }
 
   startSpinner() {
@@ -203,10 +253,8 @@ export class REPL {
 
   async handleClose() {
     this.stopSpinner()
-    if (this.currentConv) {
-      this.store.updateMessages(this.currentConv.id, this.engine.getMessages())
-      await this.store.save()
-    }
+    await this.persistSession()
+    this.sessionBridge.close()
     console.log(c.gray('\nGoodbye! 👋\n'))
     process.exit(0)
   }
@@ -221,7 +269,7 @@ export class REPL {
       '/quit': () => this.handleClose(),
       '/clear': () => this.cmdClear(),
       '/reset': () => this.cmdClear(),
-      '/new': () => this.cmdClear(),
+      '/new': () => this.cmdNew(),
       '/compact': (a) => this.cmdCompact(a),
       '/history': () => this.cmdHistory(),
       '/delete': () => this.cmdDelete(),
@@ -236,7 +284,9 @@ export class REPL {
       '/save': () => this.cmdSave(),
       '/export': (a) => this.cmdExport(a),
       '/rename': (a) => this.cmdRename(a),
-      '/resume': () => this.cmdResume(),
+      '/resume': (a) => this.cmdResume(a),
+      '/sessions': () => this.cmdSessions(),
+      '/continue': () => this.cmdContinue(),
       '/copy': () => this.cmdCopy(),
       '/diff': (a) => this.cmdDiff(a),
       '/plan': (a) => this.cmdPlan(a),
@@ -264,10 +314,10 @@ export class REPL {
 
   cmdHelp() {
     const s = [
-      { t: 'Core', c: [['/help','Help'],['/clear','Clear conversation','/reset, /new'],['/compact [text]','Compact context'],['/history','Show history'],['/delete','Delete turns (↑↓)'],['/exit','Exit','/quit']] },
+      { t: 'Core', c: [['/help','Help'],['/clear','Clear current context','/reset'],['/new','Start a new session'],['/compact [text]','Compact context'],['/history','Show history'],['/delete','Delete turns (↑↓)'],['/exit','Exit','/quit']] },
       { t: 'Model', c: [['/model [name]','Switch model'],['/provider','Current provider'],['/providers','List providers'],['/status','Session status']] },
       { t: 'Tokens', c: [['/context','Context bar'],['/cost','Token stats','/usage, /stats']] },
-      { t: 'Conversation', c: [['/save','Save'],['/export [path]','Export Markdown'],['/rename <n>','Rename'],['/resume','Restore'],['/copy','Copy last'],['/diff [f]','Git diff'],['/branch','Branch here'],['/rewind','Rewind to turn']] },
+      { t: 'Conversation', c: [['/save','Save'],['/sessions','List sessions'],['/resume [id]','Restore session'],['/continue','Restore latest'],['/export [path]','Export Markdown'],['/rename <n>','Rename'],['/copy','Copy last'],['/diff [f]','Git diff'],['/branch','Branch here'],['/rewind','Rewind to turn']] },
       { t: 'Workflow', c: [['/plan','Toggle plan mode'],['/think [t]','Set thinking'],['/review [p]','Review changes'],['/init','Create CLAUDE.md'],['/memory','Edit memory']] },
       { t: 'Settings', c: [['/config','Show config'],['/permissions [m]','Permission mode'],['/theme [t]','Theme'],['/vim','Toggle vim']] },
     ]
@@ -284,10 +334,22 @@ export class REPL {
     console.log(lines.join('\n'))
   }
 
-  cmdClear() {
+  async cmdClear() {
     this.engine.clear()
-    if (this.currentConv) this.currentConv.messages = []
+    this.currentConv = this.currentSession
+      ? { id: this.currentSession.id, title: this.currentSession.title, messages: [] }
+      : null
+    await this.persistSession()
     console.log(c.green('\n✓ Cleared\n'))
+  }
+
+  async cmdNew() {
+    await this.persistSession()
+    this.currentSession = this.sessionBridge.start({ title: `${this.engine.provider.name} Session` })
+    this.sessionId = this.currentSession.id
+    this.engine.clear()
+    this.currentConv = { id: this.currentSession.id, title: this.currentSession.title, messages: [] }
+    console.log(c.green(`\n✓ New session: ${this.currentSession.id}\n`))
   }
 
   async cmdCompact(instr) {
@@ -296,6 +358,7 @@ export class REPL {
     const before = u.used
     await this.engine._autoCompact(this.engine.getMessages())
     const after = this.engine.getTokenUsage()
+    await this.persistSession()
     console.log(c.green(`  ✓ ${fmtTk(before)} → ${fmtTk(after.used)} (${after.percent}%)\n`))
   }
 
@@ -415,9 +478,8 @@ export class REPL {
   }
 
   async cmdSave() {
-    if (this.currentConv) {
-      this.store.updateMessages(this.currentConv.id, this.engine.getMessages())
-      await this.store.save()
+    if (this.currentSession) {
+      await this.persistSession()
       console.log(c.green('\n✓ Saved\n'))
     }
   }
@@ -443,20 +505,56 @@ export class REPL {
 
   async cmdRename(name) {
     if (!name) { console.log(c.gray('\nUsage: /rename <name>\n')); return }
-    if (this.currentConv) { this.currentConv.title = name; console.log(c.green(`\n✓ ${name}\n`)) }
+    if (this.currentSession) {
+      this.currentSession = this.sessionBridge.rename(name, this.currentSession.id)
+      this.currentConv = { id: this.currentSession.id, title: this.currentSession.title, messages: this.engine.getMessages() }
+      console.log(c.green(`\n✓ ${name}\n`))
+    }
   }
 
-  async cmdResume() {
-    await this.store.load()
-    const convs = this.store.list()
-    if (!convs.length) { console.log(c.gray('\nNo saved\n')); return }
-    const sel = await selectList(convs.map(c => `${c.title} (${c.messages.length} msgs)`), { title: 'Resume' })
-    if (!sel) return
-    const conv = convs[sel[0]]
-    this.currentConv = conv
+  cmdSessions() {
+    const sessions = this.sessionBridge.list(50)
+    if (!sessions.length) { console.log(c.gray('\nNo saved\n')); return }
+    console.log(c.yellow('\nSessions:'))
+    for (const session of sessions) {
+      console.log(`  ${c.cyan(session.id)}  ${session.title}  ${c.gray(new Date(session.time.updated).toLocaleString())}`)
+    }
+    console.log()
+  }
+
+  async switchToSession(session) {
+    await this.persistSession()
+    this.currentSession = session
+    this.sessionBridge.session = session
+    this.sessionId = session.id
+    this.currentConv = { id: session.id, title: session.title, messages: [] }
     this.engine.clear()
-    this.engine.messages.push(...conv.messages)
-    console.log(c.green(`\n✓ ${conv.title}\n`))
+    const restored = this.sessionBridge.loadMessages(session.id)
+    this.engine.compactSummary = restored.compactSummary || null
+    this.engine.messages.push(...restored.messages)
+    this.currentConv.messages = this.engine.getMessages()
+    console.log(c.green(`\n✓ ${session.title}\n`))
+  }
+
+  async cmdResume(sessionId) {
+    if (sessionId) {
+      const session = this.sessionBridge.manager.getSession(sessionId.trim())
+      if (!session) { console.log(c.red(`\nSession not found: ${sessionId}\n`)); return }
+      await this.switchToSession(session)
+      return
+    }
+
+    const sessions = this.sessionBridge.list(50)
+    if (!sessions.length) { console.log(c.gray('\nNo saved\n')); return }
+    const sel = await selectList(sessions.map(s => `${s.title} (${new Date(s.time.updated).toLocaleString()})`), { title: 'Resume' })
+    if (!sel) return
+    await this.switchToSession(sessions[sel[0]])
+  }
+
+  async cmdContinue() {
+    const session = this.sessionBridge.manager.getLatestSession()
+    if (!session) { console.log(c.gray('\nNo session to continue\n')); return }
+    await this.switchToSession(session)
   }
 
   async cmdCopy() {

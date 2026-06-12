@@ -302,7 +302,7 @@ export class SessionStore {
     this._stmts.updateSession.run(
       title || session.title,
       now,
-      metadata ? JSON.stringify(metadata) : session.metadata,
+      metadata !== undefined ? (metadata ? JSON.stringify(metadata) : null) : (session.metadata ? JSON.stringify(session.metadata) : null),
       id,
     )
     return this.getSession(id)

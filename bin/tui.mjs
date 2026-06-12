@@ -10,6 +10,28 @@ import { QueryEngine } from '../src/query/QueryEngine.mjs'
 import { getAllTools } from '../src/tools/index.mjs'
 import { PROVIDERS, resolveProvider, findConfiguredProvider } from '../src/services/providers.mjs'
 import { PermissionContext } from '../src/services/permission.mjs'
+import { InputProcessor } from '../src/input/index.mjs'
+import { SessionRuntimeBridge } from '../src/session/SessionRuntimeBridge.mjs'
+import { ShellExecutor } from '../src/tui/ShellExecutor.mjs'
+
+function parseArgs(argv) {
+  const options = { cwd: process.cwd(), continueLast: false, sessionId: null, fork: false }
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]
+    if (arg === '--continue' || arg === '-c') options.continueLast = true
+    else if (arg === '--fork') options.fork = true
+    else if (arg === '--session' || arg === '-s') options.sessionId = argv[++i]
+    else if (!arg.startsWith('-')) options.cwd = resolve(arg)
+  }
+  return options
+}
+
+function messageText(message) {
+  return (message.content || [])
+    .filter(block => block.type === 'text')
+    .map(block => block.text || '')
+    .join('')
+}
 
 /**
  * 加载 .env 文件
@@ -36,10 +58,11 @@ function loadEnv() {
 async function main() {
   loadEnv()
 
-  const cwd = process.argv[2] ? resolve(process.argv[2]) : process.cwd()
+  const args = parseArgs(process.argv.slice(2))
+  const cwd = args.cwd
 
   // 解析提供商
-  const resolved = findConfiguredProvider()
+  let resolved = findConfiguredProvider()
   if (!resolved) {
     console.log(Style.TEXT_DANGER + 'No API key configured. Set one in .env' + Style.RESET)
     process.exit(1)
@@ -50,6 +73,16 @@ async function main() {
     cwd,
     model: resolved.model,
     provider: resolved.provider,
+  })
+
+  const inputProcessor = new InputProcessor({ cwd })
+  const shell = new ShellExecutor(cwd)
+  const sessionBridge = new SessionRuntimeBridge({ cwd })
+  let currentSession = sessionBridge.start({
+    continueLast: args.continueLast,
+    sessionId: args.sessionId,
+    fork: args.fork,
+    title: `${resolved.provider.name} TUI Session`,
   })
 
   // 创建 QueryEngine
@@ -68,8 +101,25 @@ async function main() {
         provider: resolved.provider,
         permissionCtx: new PermissionContext('bypass'),
       })
+      const restored = sessionBridge.loadMessages(currentSession.id)
+      if (restored.compactSummary) engine.compactSummary = restored.compactSummary
+      if (restored.messages.length) {
+        engine.messages.push(...restored.messages)
+        for (const message of restored.messages) {
+          const text = messageText(message)
+          if (text) app.addMessage(message.role, text, { model: resolved.model })
+        }
+      }
     }
     return engine
+  }
+
+  function persist() {
+    if (!engine) return
+    sessionBridge.saveMessages(engine.messages, currentSession.id, {
+      compactSummary: engine.compactSummary,
+      model: resolved.model,
+    })
   }
 
   // 监听提交事件
@@ -78,9 +128,26 @@ async function main() {
 
     try {
       const qe = getEngine()
+      const intent = await inputProcessor.parse(text)
+
+      if (intent.type === 'shell') {
+        const result = await shell.execute(intent.command)
+        const output = [result.stdout, result.stderr].filter(Boolean).join('\n').trim() || `(exit code ${result.exitCode})`
+        qe.messages.push({
+          type: 'user',
+          role: 'user',
+          content: [{ type: 'text', text: `[Shell command]\n$ ${intent.command}\n\n${output}` }],
+        })
+        app.hideThinking()
+        app.addMessage('assistant', shell.formatOutput(result) || '(no output)', { model: resolved.model })
+        persist()
+        return
+      }
+
       let response = ''
 
-      for await (const event of qe.submitMessage(text)) {
+      const prompt = intent.type === 'prompt' ? intent.content : text
+      for await (const event of qe.submitMessage(prompt)) {
         switch (event.type) {
           case 'text_delta':
             response += event.data.text
@@ -104,6 +171,7 @@ async function main() {
           tokens: qe.stats.totalInputTokens + qe.stats.totalOutputTokens,
         })
       }
+      persist()
     } catch (err) {
       app.hideThinking()
       app.addMessage('assistant', `Error: ${err.message}`)
@@ -116,7 +184,53 @@ async function main() {
       case 'clear':
         app.messageArea.children = []
         app._render()
+        if (engine) engine.clear()
+        persist()
         break
+      case 'new':
+        persist()
+        currentSession = sessionBridge.start({ title: `${resolved.provider.name} TUI Session` })
+        sessionBridge.session = currentSession
+        if (engine) engine.clear()
+        app.messageArea.children = []
+        app.addMessage('assistant', `New session: ${currentSession.id}`)
+        break
+      case 'sessions': {
+        const sessions = sessionBridge.list(20)
+        const content = sessions.length
+          ? sessions.map(s => `${s.id}  ${s.title}  ${new Date(s.time.updated).toLocaleString()}`).join('\n')
+          : 'No saved sessions.'
+        app.addMessage('assistant', content)
+        break
+      }
+      case 'resume':
+      case 'continue': {
+        persist()
+        const target = command === 'continue'
+          ? sessionBridge.manager.getLatestSession()
+          : (args ? sessionBridge.manager.getSession(args.trim()) : null)
+        if (!target) {
+          app.addMessage('assistant', command === 'continue' ? 'No session to continue.' : 'Usage: /resume <session-id>')
+          break
+        }
+        currentSession = target
+        sessionBridge.session = target
+        if (engine) {
+          engine.clear()
+          const restored = sessionBridge.loadMessages(target.id)
+          if (restored.compactSummary) engine.compactSummary = restored.compactSummary
+          engine.messages.push(...restored.messages)
+        }
+        app.messageArea.children = []
+        app.addMessage('assistant', `Resumed session: ${target.title}`)
+        if (engine) {
+          for (const message of engine.messages) {
+            const text = messageText(message)
+            if (text) app.addMessage(message.role, text, { model: resolved.model })
+          }
+        }
+        break
+      }
       case 'model':
         if (args) {
           const newResolved = resolveProvider(args)
@@ -132,7 +246,7 @@ async function main() {
         }
         break
       case 'help':
-        app.addMessage('assistant', `Available commands:\n  /clear - Clear messages\n  /model [name] - Change model\n  /help - Show this help`)
+        app.addMessage('assistant', `Available commands:\n  /clear - Clear messages\n  /new - Start a new session\n  /sessions - List saved sessions\n  /resume <id> - Resume a session\n  /continue - Resume the latest session\n  /model [name] - Change model\n  /help - Show this help`)
         break
       default:
         app.addMessage('assistant', `Unknown command: /${command}`)
@@ -141,6 +255,8 @@ async function main() {
 
   // 监听退出
   app.on('exit', () => {
+    persist()
+    sessionBridge.close()
     if (engine) engine.close()
     app.stop()
     process.exit(0)

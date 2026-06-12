@@ -4,7 +4,7 @@
 // ============================================================
 
 import { SessionStore } from './SessionStore.mjs'
-import { resolve, join } from 'path'
+import { resolve, join, dirname } from 'path'
 import { homedir } from 'os'
 import { readFile, writeFile, mkdir } from 'fs/promises'
 import { existsSync } from 'fs'
@@ -333,7 +333,7 @@ export class SessionManager {
     const data = await this.exportSession(sessionId)
     if (!data) return false
 
-    const dir = filePath ? require('path').dirname(filePath) : join(this.dataDir, 'exports')
+    const dir = filePath ? dirname(filePath) : join(this.dataDir, 'exports')
     if (!existsSync(dir)) {
       await mkdir(dir, { recursive: true })
     }
