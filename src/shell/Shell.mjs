@@ -1,8 +1,8 @@
 // ============================================================
-// Shell �?跨平�?Shell 集成
+// Shell �?跨平�?Shell 集成
 //
-// 功能�?// - 跨平�?shell 检测（bash, zsh, powershell, cmd�?// - 进程管理（前�?后台�?// - 交互�?stdin 支持
-// - 进程�?kill
+// 功能�?// - 跨平�?shell 检测（bash, zsh, powershell, cmd�?// - 进程管理（前�?后台�?// - 交互�?stdin 支持
+// - 进程�?kill
 // - 环境变量注入
 // ============================================================
 
@@ -14,7 +14,8 @@ import { EventEmitter } from 'events'
 
 /**
  * @typedef {Object} ShellConfig
- * @property {string} shell - shell 可执行文件路�? * @property {string} shellType - shell 类型 (bash, zsh, powershell, cmd, fish)
+ * @property {string} shell - shell 可执行文件路
+   * @property {string} shellType - shell 类型 (bash, zsh, powershell, cmd, fish)
  * @property {string[]} args - 默认参数
  * @property {Object} env - 环境变量
  */
@@ -24,7 +25,7 @@ import { EventEmitter } from 'events'
  * @property {number} pid - 进程 ID
  * @property {string} command - 命令
  * @property {number} startTime - 启动时间
- * @property {'running'|'completed'|'killed'} status - 状�? */
+ * @property {'running'|'completed'|'killed'} status - 状�? */
 
 export class Shell extends EventEmitter {
   constructor(options = {}) {
@@ -36,7 +37,7 @@ export class Shell extends EventEmitter {
   }
 
   // ================================================================
-  // Shell 检�?  // ================================================================
+  // Shell 检�?  // ================================================================
 
   /**
    * 检测可用的 shell
@@ -47,7 +48,7 @@ export class Shell extends EventEmitter {
     const plat = platform()
 
     if (plat === 'win32') {
-      // Windows: 优先 PowerShell，其�?cmd
+      // Windows: 优先 PowerShell，其�?cmd
       if (this._findExecutable('pwsh')) {
         this._shellCache = {
           shell: 'pwsh',
@@ -71,7 +72,7 @@ export class Shell extends EventEmitter {
         }
       }
     } else {
-      // Unix: 优先 bash，其�?zsh，最�?sh
+      // Unix: 优先 bash，其�?zsh，最�?sh
       const shellPath = process.env.SHELL || '/bin/sh'
       const shellName = shellPath.split('/').pop()
 
@@ -277,7 +278,7 @@ export class Shell extends EventEmitter {
   }
 
   /**
-   * 杀死所有进�?   */
+   * 杀死所有进�?   */
   killAll() {
     for (const [pid, info] of this.processes) {
       if (info.status === 'running') {
@@ -335,7 +336,7 @@ export class Shell extends EventEmitter {
   // ================================================================
 
   /**
-   * 检查命令是否只�?   */
+   * 检查命令是否只�?   */
   isReadOnlyCommand(command) {
     const readOnlyPatterns = [
       /^ls/, /^cat/, /^head/, /^tail/, /^grep/, /^find/,
@@ -348,7 +349,7 @@ export class Shell extends EventEmitter {
   }
 
   /**
-   * 检查命令是否危�?   */
+   * 检查命令是否危�?   */
   isDangerousCommand(command) {
     const dangerousPatterns = [
       /^rm\s+-rf?\s+/, /mkfs/, /^dd\s/, /chmod\s+777/,

@@ -1,6 +1,6 @@
 // ============================================================
-// Project �?项目管理
-// 项目检测、配置、模�?// ============================================================
+// Project �?项目管理
+// 项目检测、配置、模�?// ============================================================
 
 import { readFile, readdir } from 'fs/promises'
 import { join } from 'path'
@@ -28,7 +28,7 @@ export class ProjectManager {
       scripts: {},
     }
 
-    // 检�?package.json
+    // 检�?package.json
     const pkgPath = join(this.cwd, 'package.json')
     if (existsSync(pkgPath)) {
       try {
@@ -42,7 +42,7 @@ export class ProjectManager {
       } catch {}
     }
 
-    // 检�?TypeScript
+    // 检�?TypeScript
     if (existsSync(join(this.cwd, 'tsconfig.json'))) {
       info.hasTypeScript = true
       info.language = 'typescript'
@@ -50,25 +50,26 @@ export class ProjectManager {
       info.language = 'javascript'
     }
 
-    // 检�?Python
+    // 检�?Python
     if (existsSync(join(this.cwd, 'pyproject.toml')) || existsSync(join(this.cwd, 'setup.py'))) {
       info.type = 'python'
       info.language = 'python'
     }
 
-    // 检�?Go
+    // 检�?Go
     if (existsSync(join(this.cwd, 'go.mod'))) {
       info.type = 'go'
       info.language = 'go'
     }
 
-    // 检�?Rust
+    // 检�?Rust
     if (existsSync(join(this.cwd, 'Cargo.toml'))) {
       info.type = 'rust'
       info.language = 'rust'
     }
 
-    // 检测框�?    if (info.type === 'node') {
+    // 检测框�
+    if (info.type === 'node') {
       if (info.dependencies['next']) info.framework = 'nextjs'
       else if (info.dependencies['nuxt']) info.framework = 'nuxt'
       else if (info.dependencies['react']) info.framework = 'react'
@@ -77,7 +78,7 @@ export class ProjectManager {
       else if (info.dependencies['fastify']) info.framework = 'fastify'
     }
 
-    // 检�?Git
+    // 检�?Git
     info.hasGit = existsSync(join(this.cwd, '.git'))
 
     this._info = info

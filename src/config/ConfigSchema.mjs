@@ -1,8 +1,8 @@
 // ============================================================
-// ConfigSchema �?配置字段定义和验�?// ============================================================
+// ConfigSchema ?配置字段定义和验?// ============================================================
 
 /**
- * 默认配置�? */
+ * 默认配置? */
 export const DEFAULT_CONFIG = {
   $schema: 'https://mimo.xiaomi.com//config.json',
   model: undefined,
@@ -49,45 +49,45 @@ export const DEFAULT_CONFIG = {
  */
 export const CONFIG_FIELDS = {
   $schema: { type: 'string', description: 'JSON Schema URL' },
-  model: { type: 'string', description: '默认主模�?(provider_id/model_id)' },
+  model: { type: 'string', description: '默认主模?(provider_id/model_id)' },
   small_model: { type: 'string', description: '轻量任务模型' },
   default_agent: { type: 'string', description: '默认代理' },
-  provider: { type: 'object', description: '提供商配�? },
+  provider: { type: 'object', description: '提供商配' },
   disabled_providers: { type: 'array', items: 'string', description: '禁用的提供商' },
-  enabled_providers: { type: 'array', items: 'string', description: '启用的提供商白名�? },
+  enabled_providers: { type: 'array', items: 'string', description: '启用的提供商白名' },
   agent: { type: 'object', description: '代理定义' },
-  command: { type: 'object', description: '自定义命�? },
+  command: { type: 'object', description: '自定义命' },
   permission: { type: 'object', description: '权限规则' },
   tool: { type: 'object', description: '工具调用风格' },
-  mcp: { type: 'object', description: 'MCP 服务�? },
+  mcp: { type: 'object', description: 'MCP 服务' },
   plugin: { type: 'array', items: 'string', description: '插件列表' },
-  skills: { type: 'object', description: '技能配�? },
+  skills: { type: 'object', description: '技能配' },
   lsp: { type: 'object', description: 'LSP 配置' },
-  formatter: { type: 'object', description: '格式化程�? },
+  formatter: { type: 'object', description: '格式化程' },
   instructions: { type: 'array', items: 'string', description: '指令文件' },
   share: { type: 'string', enum: ['manual', 'auto', 'disabled'], description: '分享行为' },
   autoupdate: { type: ['boolean', 'string'], enum: [true, false, 'notify'], description: '自动更新' },
-  compaction: { type: 'object', description: '上下文压缩配�? },
+  compaction: { type: 'object', description: '上下文压缩配' },
   checkpoint: { type: 'object', description: 'Checkpoint 配置' },
   snapshot: { type: 'boolean', description: '启用快照' },
-  watcher: { type: 'object', description: '文件监视器配�? },
-  server: { type: 'object', description: '服务器配�? },
+  watcher: { type: 'object', description: '文件监视器配' },
+  server: { type: 'object', description: '服务器配' },
   enterprise: { type: 'object', description: '企业配置' },
   username: { type: 'string', description: '自定义用户名' },
   logLevel: { type: 'string', enum: ['debug', 'info', 'warn', 'error'], description: '日志级别' },
-  experimental: { type: 'object', description: '实验性功�? },
+  experimental: { type: 'object', description: '实验性功' },
 }
 
 /**
- * 提供商配�?Schema
+ * 提供商配?Schema
  */
 export const PROVIDER_SCHEMA = {
   apiKey: { type: 'string', description: 'API 密钥' },
-  baseURL: { type: 'string', description: '自定义端�?URL' },
-  enterpriseUrl: { type: 'string', description: '企业版端�? },
+  baseURL: { type: 'string', description: '自定义端?URL' },
+  enterpriseUrl: { type: 'string', description: '企业版端' },
   timeout: { type: ['number', 'false'], description: '请求超时 (ms)' },
-  chunkTimeout: { type: ['number', 'false'], description: '流式响应 chunk 间超�? },
-  setCacheKey: { type: 'boolean', description: '设置缓存�? },
+  chunkTimeout: { type: ['number', 'false'], description: '流式响应 chunk 间超' },
+  setCacheKey: { type: 'boolean', description: '设置缓存' },
 }
 
 /**
@@ -96,7 +96,7 @@ export const PROVIDER_SCHEMA = {
 export const AGENT_SCHEMA = {
   description: { type: 'string', description: '代理描述' },
   model: { type: 'string', description: '代理模型' },
-  prompt: { type: 'string', description: '代理提示�? },
+  prompt: { type: 'string', description: '代理提示' },
   tools: { type: 'object', description: '工具权限' },
   mode: { type: 'string', enum: ['primary', 'subagent'], description: '代理模式' },
   color: { type: 'string', description: '显示颜色' },
@@ -108,9 +108,9 @@ export const AGENT_SCHEMA = {
  */
 export const COMPACTION_SCHEMA = {
   auto: { type: 'boolean', default: true, description: '自动压缩' },
-  prune: { type: 'boolean', default: true, description: '裁剪旧工具输�? },
-  tail_turns: { type: 'number', default: 2, description: '保留的最近对话轮�? },
-  preserve_recent_tokens: { type: 'number', description: '保留的最�?Token �? },
+  prune: { type: 'boolean', default: true, description: '裁剪旧工具输' },
+  tail_turns: { type: 'number', default: 2, description: '保留的最近对话轮' },
+  preserve_recent_tokens: { type: 'number', description: '保留的最?Token ' },
   reserved: { type: 'number', default: 10000, description: 'Token 缓冲' },
 }
 
@@ -118,17 +118,17 @@ export const COMPACTION_SCHEMA = {
  * Checkpoint 配置 Schema
  */
 export const CHECKPOINT_SCHEMA = {
-  thresholds: { type: 'array', items: 'string', default: ['40%', '60%', '80%'], description: '触发阈�? },
+  thresholds: { type: 'array', items: 'string', default: ['40%', '60%', '80%'], description: '触发阈' },
   reserved: { type: 'number', default: 20000, description: 'Token 缓冲' },
-  max_writer_failures: { type: 'number', default: 3, description: '最大写入失败次�? },
+  max_writer_failures: { type: 'number', default: 3, description: '最大写入失败次' },
 }
 
 /**
- * 服务器配�?Schema
+ * 服务器配?Schema
  */
 export const SERVER_SCHEMA = {
   port: { type: 'number', description: '监听端口' },
-  hostname: { type: 'string', description: '监听主机�? },
+  hostname: { type: 'string', description: '监听主机' },
   mdns: { type: 'boolean', description: '启用 mDNS' },
   mdnsDomain: { type: 'string', default: 'opencode.local', description: 'mDNS 域名' },
   cors: { type: 'array', items: 'string', description: 'CORS 来源' },
@@ -233,7 +233,7 @@ function validateObject(name, obj, schema) {
 }
 
 /**
- * 获取默认配置（深拷贝�? */
+ * 获取默认配置（深拷贝? */
 export function getDefaultConfig() {
   return JSON.parse(JSON.stringify(DEFAULT_CONFIG))
 }

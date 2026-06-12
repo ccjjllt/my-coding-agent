@@ -21,14 +21,14 @@ describe('FormatterRegistry', () => {
     assert.ok(registry.has('test'))
   })
 
-  it('注册重复工具应抛出错�?, () => {
+  it('注册重复工具应抛出错�', () => {
     registry.register({ name: 'test', extensions: ['.js'], command: ['test'] })
     assert.throws(() => {
       registry.register({ name: 'test', extensions: ['.js'], command: ['test'] })
     })
   })
 
-  it('应批量注册工�?, () => {
+  it('应批量注册工�', () => {
     registry.registerAll([
       { name: 'a', extensions: ['.js'], command: ['a'] },
       { name: 'b', extensions: ['.ts'], command: ['b'] },
@@ -37,7 +37,7 @@ describe('FormatterRegistry', () => {
     assert.ok(registry.has('b'))
   })
 
-  it('应列出所有工�?, () => {
+  it('应列出所有工�', () => {
     registry.registerAll([
       { name: 'a', extensions: ['.js'], command: ['a'] },
       { name: 'b', extensions: ['.ts'], command: ['b'] },
@@ -77,13 +77,13 @@ describe('FormatterRegistry', () => {
     assert.strictEqual(first.name, 'a')
   })
 
-  it('无匹配时应返�?null', () => {
+  it('无匹配时应返�?null', () => {
     registry.register({ name: 'js', extensions: ['.js'], command: ['js'] })
     const result = registry.findFirstByExtension('test.py')
     assert.strictEqual(result, null)
   })
 
-  it('应搜索工�?, () => {
+  it('应搜索工�', () => {
     registry.registerAll([
       { name: 'prettier', extensions: ['.js'], command: ['prettier'] },
       { name: 'biome', extensions: ['.js'], command: ['biome'] },
@@ -101,7 +101,7 @@ describe('FormatterRegistry', () => {
     assert.strictEqual(registry.listEnabled().length, 1)
   })
 
-  it('应禁用特定工�?, () => {
+  it('应禁用特定工�', () => {
     registry.register({ name: 'test', extensions: ['.js'], command: ['test'] })
     registry.setDisabled('test', true)
     assert.strictEqual(registry.listEnabled().length, 0)
@@ -120,7 +120,7 @@ describe('FormatterRegistry', () => {
     assert.ok(extensions.includes('.rs'))
   })
 
-  it('应获取状态摘�?, () => {
+  it('应获取状态摘�', () => {
     registry.registerAll([
       { name: 'a', extensions: ['.js'], command: ['a'] },
       { name: 'b', extensions: ['.ts'], command: ['b'] },
@@ -133,28 +133,28 @@ describe('FormatterRegistry', () => {
 })
 
 describe('Built-in Formatters', () => {
-  it('应包含所有内置工�?, () => {
+  it('应包含所有内置工�', () => {
     const formatters = getBuiltinFormatters()
     assert.ok(formatters.length >= 10)
   })
 
-  it('应包�?prettier', () => {
+  it('应包�?prettier', () => {
     assert.ok(prettier)
     assert.ok(prettier.extensions.includes('.js'))
     assert.ok(prettier.extensions.includes('.ts'))
   })
 
-  it('应包�?biome', () => {
+  it('应包�?biome', () => {
     assert.ok(biome)
     assert.ok(biome.extensions.includes('.js'))
   })
 
-  it('应包�?ruff', () => {
+  it('应包�?ruff', () => {
     assert.ok(ruff)
     assert.ok(ruff.extensions.includes('.py'))
   })
 
-  it('应包�?rustfmt', () => {
+  it('应包�?rustfmt', () => {
     assert.ok(rustfmt)
     assert.ok(rustfmt.extensions.includes('.rs'))
   })
@@ -180,7 +180,7 @@ describe('FormatterExecutor', () => {
     assert.strictEqual(result.formatter, 'test')
   })
 
-  it('无匹配工具时应返回错�?, async () => {
+  it('无匹配工具时应返回错�', async () => {
     const result = await executor.format('test.py')
     assert.strictEqual(result.success, false)
     assert.ok(result.error.includes('No formatter'))
@@ -191,7 +191,7 @@ describe('FormatterExecutor', () => {
     assert.strictEqual(result.success, true)
   })
 
-  it('工具不存在时应返回错�?, async () => {
+  it('工具不存在时应返回错�', async () => {
     const result = await executor.formatWith('nonexistent', 'test.js')
     assert.strictEqual(result.success, false)
     assert.ok(result.error.includes('not found'))

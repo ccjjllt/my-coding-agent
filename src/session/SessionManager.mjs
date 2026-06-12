@@ -1,6 +1,6 @@
 // ============================================================
-// SessionManager �?会话生命周期管理
-// 创建、恢复、分叉、切换、归档、导�?导入
+// SessionManager �?会话生命周期管理
+// 创建、恢复、分叉、切换、归档、导�?导入
 // ============================================================
 
 import { SessionStore } from './SessionStore.mjs'
@@ -15,7 +15,8 @@ import { existsSync } from 'fs'
 const DEFAULT_DATA_DIR = join(homedir(), '.chovy-code')
 
 /**
- * 会话管理�? * - 创建/恢复/分叉会话
+ * 会话管理
+   * - 创建/恢复/分叉会话
  * - 列出/搜索/归档会话
  * - 导出/导入会话
  */
@@ -41,7 +42,7 @@ export class SessionManager {
   }
 
   /**
-   * 创建新会�?   */
+   * 创建新会�?   */
   createSession(options = {}) {
     return this.store.createSession({
       title: options.title,
@@ -54,7 +55,7 @@ export class SessionManager {
   }
 
   /**
-   * 获取当前目录的最新会�?   */
+   * 获取当前目录的最新会�?   */
   getLatestSession() {
     return this.store.getLatestSession(this.cwd)
   }
@@ -74,22 +75,26 @@ export class SessionManager {
 
   /**
    * 分叉会话
-   * 从现有会话创建独立副�?   * @param {string} sourceSessionId - 源会�?ID
+   * 从现有会话创建独立副
+   * @param {string} sourceSessionId - 源会�?ID
    * @param {string} [forkAtMessageId] - 在指定消息处分叉
    */
   forkSession(sourceSessionId, forkAtMessageId) {
     const sourceSession = this.store.getSession(sourceSessionId)
     if (!sourceSession) return null
 
-    // 获取源会话的所有消�?    const sourceMessages = this.store.listMessagesWithParts(sourceSessionId)
+    // 获取源会话的所有消�
+    const sourceMessages = this.store.listMessagesWithParts(sourceSessionId)
 
-    // 创建新会�?    const newSession = this.store.createSession({
+    // 创建新会�
+    const newSession = this.store.createSession({
       title: `${sourceSession.title} (fork)`,
       directory: sourceSession.directory,
       metadata: { forkedFrom: sourceSessionId },
     })
 
-    // 复制消息（可选：在指定消息处截断�?    const idMap = new Map()
+    // 复制消息（可选：在指定消息处截断�
+    const idMap = new Map()
     for (const msg of sourceMessages) {
       if (forkAtMessageId && msg.id === forkAtMessageId) break
 
@@ -163,7 +168,7 @@ export class SessionManager {
   }
 
   /**
-   * 获取会话消息（带部件�?   */
+   * 获取会话消息（带部件�?   */
   getMessages(sessionId) {
     return this.store.listMessagesWithParts(sessionId)
   }
@@ -259,7 +264,7 @@ export class SessionManager {
   }
 
   /**
-   * 导出会话�?JSON
+   * 导出会话�?JSON
    */
   async exportSession(sessionId) {
     const session = this.store.getSession(sessionId)
@@ -275,7 +280,7 @@ export class SessionManager {
   }
 
   /**
-   * �?JSON 导入会话
+   * �?JSON 导入会话
    */
   async importSession(data) {
     if (typeof data === 'string') {
@@ -286,7 +291,8 @@ export class SessionManager {
       throw new Error('Invalid session data')
     }
 
-    // 创建新会�?    const newSession = this.store.createSession({
+    // 创建新会�
+    const newSession = this.store.createSession({
       title: `${data.session.title} (imported)`,
       directory: this.cwd,
       metadata: { importedFrom: data.session.id, importedAt: Date.now() },
@@ -322,7 +328,7 @@ export class SessionManager {
   }
 
   /**
-   * 导出会话到文�?   */
+   * 导出会话到文�?   */
   async exportToFile(sessionId, filePath) {
     const data = await this.exportSession(sessionId)
     if (!data) return false
@@ -338,7 +344,7 @@ export class SessionManager {
   }
 
   /**
-   * 从文件导入会�?   */
+   * 从文件导入会�?   */
   async importFromFile(filePath) {
     const content = await readFile(filePath, 'utf-8')
     return this.importSession(JSON.parse(content))

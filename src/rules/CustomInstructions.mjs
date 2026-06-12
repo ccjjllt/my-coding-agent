@@ -1,6 +1,6 @@
 // ============================================================
-// CustomInstructions �?自定义指令加载器
-// 从配置文件加载自定义指令，支持远�?URL
+// CustomInstructions �?自定义指令加载器
+// 从配置文件加载自定义指令，支持远�?URL
 // ============================================================
 
 import { readFile, stat } from 'fs/promises'
@@ -9,8 +9,8 @@ import { homedir } from 'os'
 
 /**
  * 自定义指令加载器
- * - 从配�?instructions 字段加载
- * - 支持本地文件和远�?URL
+ * - 从配�?instructions 字段加载
+ * - 支持本地文件和远�?URL
  * - 支持 glob 模式
  */
 export class CustomInstructions {
@@ -22,7 +22,8 @@ export class CustomInstructions {
 
   /**
    * 加载所有自定义指令
-   * @param {string[]} instructions - 指令列表（路径或 URL�?   * @returns {Promise<{ content: string[], paths: string[] }>}
+   * @param {string[]} instructions - 指令列表（路径或 URL
+   * @returns {Promise<{ content: string[], paths: string[] }>}
    */
   async loadAll(instructions) {
     if (!instructions || !Array.isArray(instructions)) {
@@ -59,7 +60,7 @@ export class CustomInstructions {
 
   /**
    * 加载本地指令文件
-   * @param {string} instruction - 文件路径�?glob 模式
+   * @param {string} instruction - 文件路径�?glob 模式
    * @returns {Promise<{ content: string, path: string }|null>}
    */
   async loadLocal(instruction) {
@@ -87,7 +88,8 @@ export class CustomInstructions {
         return { content: `Instructions from: ${resolvedInstruction}\n${content}`, path: resolvedInstruction }
       }
     } catch {
-      // 文件不存�?    }
+      // 文件不存
+      }
 
     return null
   }
@@ -122,11 +124,13 @@ export class CustomInstructions {
   }
 
   /**
-   * 加载 glob 模式匹配的文�?   * @private
+   * 加载 glob 模式匹配的文
+   * @private
    */
   async _loadGlob(pattern) {
     // 简化的 glob 实现
-    // 实际项目中应使用 glob �?    const dir = dirname(pattern)
+    // 实际项目中应使用 glob �
+    const dir = dirname(pattern)
     const filePattern = basename(pattern)
 
     try {
@@ -152,7 +156,8 @@ export class CustomInstructions {
   }
 
   /**
-   * 从配置加载指�?   * @param {object} config - 配置对象
+   * 从配置加载指
+   * @param {object} config - 配置对象
    * @returns {Promise<{ content: string[], paths: string[] }>}
    */
   async loadFromConfig(config) {

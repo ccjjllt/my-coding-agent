@@ -1,5 +1,5 @@
 // ============================================================
-// ToolSchema �?工具输入 Schema 验证
+// ToolSchema �?工具输入 Schema 验证
 // 简化版 Zod-like schema，用于自定义工具输入验证
 // ============================================================
 
@@ -23,21 +23,23 @@ class SchemaBase {
   }
 
   /**
-   * 设置为可�?   */
+   * 设置为可�?   */
   optional() {
     this._optional = true
     return this
   }
 
   /**
-   * 设置默认�?   */
+   * 设置默认�?   */
   default(value) {
     this._default = value
     return this
   }
 
   /**
-   * 验证输入�?   * @param {*} value - 要验证的�?   * @returns {{ valid: boolean, error?: string, value?: * }}
+   * 验证输入
+   * @param {*} value - 要验证的
+   * @returns {{ valid: boolean, error?: string, value?: * }}
    */
   validate(value) {
     if (value === undefined || value === null) {
@@ -50,7 +52,7 @@ class SchemaBase {
   }
 
   /**
-   * 转换�?JSON Schema
+   * 转换�?JSON Schema
    */
   toJSONSchema() {
     return { type: this.type, description: this.description }
@@ -58,7 +60,7 @@ class SchemaBase {
 }
 
 /**
- * 字符�?Schema
+ * 字符�?Schema
  */
 class StringSchema extends SchemaBase {
   constructor(options = {}) {
@@ -70,21 +72,21 @@ class StringSchema extends SchemaBase {
   }
 
   /**
-   * 限制枚举�?   */
+   * 限制枚举�?   */
   enum(values) {
     this._enum = values
     return this
   }
 
   /**
-   * 限制最小长�?   */
+   * 限制最小长�?   */
   minLength(len) {
     this._minLength = len
     return this
   }
 
   /**
-   * 限制最大长�?   */
+   * 限制最大长�?   */
   maxLength(len) {
     this._maxLength = len
     return this
@@ -152,21 +154,21 @@ class NumberSchema extends SchemaBase {
   }
 
   /**
-   * 限制最小�?   */
+   * 限制最小�?   */
   min(value) {
     this._min = value
     return this
   }
 
   /**
-   * 限制最大�?   */
+   * 限制最大�?   */
   max(value) {
     this._max = value
     return this
   }
 
   /**
-   * 限制为整�?   */
+   * 限制为整�?   */
   int() {
     this._integer = true
     return this
@@ -338,7 +340,8 @@ class ObjectSchema extends SchemaBase {
       }
     }
 
-    // 验证每个属�?    for (const [key, schema] of Object.entries(this._properties)) {
+    // 验证每个属�
+    for (const [key, schema] of Object.entries(this._properties)) {
       if (value[key] !== undefined && value[key] !== null) {
         const result = schema.validate(value[key])
         if (!result.valid) {
@@ -377,7 +380,7 @@ export const schema = {
 }
 
 /**
- * �?JSON Schema 创建 Schema
+ * �?JSON Schema 创建 Schema
  * @param {object} jsonSchema - JSON Schema 定义
  * @returns {SchemaBase}
  */
@@ -433,7 +436,8 @@ export function fromJSONSchema(jsonSchema) {
 /**
  * 验证工具输入
  * @param {object} inputSchema - 输入 Schema 定义
- * @param {object} input - 输入�? * @returns {{ valid: boolean, data?: object, errors?: string[] }}
+ * @param {object} input - 输入
+   * @returns {{ valid: boolean, data?: object, errors?: string[] }}
  */
 export function validateToolInput(inputSchema, input) {
   if (!inputSchema || Object.keys(inputSchema).length === 0) {

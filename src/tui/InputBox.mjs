@@ -79,9 +79,9 @@ export class InputBox {
     // Ctrl+K: 删除到行尾
     if (name === 'k' && ctrl) { this._deleteToLineEnd(); return true }
 
-    // 普通字符输入入
-    if (name === 'char' && !ctrl && !meta) {
-      this._insertChar(key.char)
+    // 普通字符输入
+    if (!ctrl && !meta && ((name === 'char' && key.char) || (typeof name === 'string' && name.length === 1))) {
+      this._insertChar(key.char || name)
       return true
     }
 
@@ -141,7 +141,7 @@ export class InputBox {
     const line = this.lines[this.cursorRow]
     const before = line.slice(0, this.cursorCol)
     const after = line.slice(this.cursorCol)
-    const newBefore = before.replace(/\s*\S+\s*$/, '')
+    const newBefore = before.replace(/\S+$/, '')
     this.lines[this.cursorRow] = newBefore + after
     this.cursorCol = newBefore.length
     this._dirty = true
@@ -244,5 +244,35 @@ export class InputBox {
     lines.push(`${c.gray('  Enter to send · Shift+Enter for new line · / for commands')}`)
 
     return lines.join('\n')
+  }
+  /**
+   * Compute a fuzzy match score for "needle" within "haystack".
+   * - exact substring match: high score
+   * - subsequence match: lower score
+   * - no match: 0
+   */
+  _fuzzyScore(needle, haystack) {
+    if (!needle) return 0
+    const a = String(needle).toLowerCase()
+    const b = String(haystack || '').toLowerCase()
+    if (!b) return 0
+    const idx = b.indexOf(a)
+    if (idx >= 0) {
+      // exact substring -- bonus if at start
+      return 100 - idx
+    }
+    // subsequence: walk through b, advance for each matched needle char
+    let i = 0, j = 0, gaps = 0
+    let lastJ = -1
+    while (i < a.length && j < b.length) {
+      if (a[i] === b[j]) {
+        if (lastJ !== -1) gaps += j - lastJ - 1
+        lastJ = j
+        i++
+      }
+      j++
+    }
+    if (i < a.length) return 0
+    return Math.max(1, 50 - gaps)
   }
 }

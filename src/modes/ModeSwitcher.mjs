@@ -1,14 +1,15 @@
 // ============================================================
-// ModeSwitcher �?运行时模式切�?// 管理当前模式、切换历史、模式回�?// ============================================================
+// ModeSwitcher �?运行时模式切�?// 管理当前模式、切换历史、模式回�?// ============================================================
 
 import { EventEmitter } from 'events'
 import { getModeRegistry } from './ModeRegistry.mjs'
 
 /**
- * 模式切换�? * - 追踪当前模式
+ * 模式切换
+   * - 追踪当前模式
  * - 管理切换历史
  * - 触发模式变更事件
- * - 支持 Tab 键循环切�? */
+ * - 支持 Tab 键循环切�? */
 export class ModeSwitcher extends EventEmitter {
   /**
    * @param {object} options
@@ -40,7 +41,8 @@ export class ModeSwitcher extends EventEmitter {
   }
 
   /**
-   * 切换到指定模�?   * @param {string} modeName - 目标模式
+   * 切换到指定模
+   * @param {string} modeName - 目标模式
    * @param {string} [reason] - 切换原因
    * @returns {boolean} 是否切换成功
    */
@@ -66,7 +68,8 @@ export class ModeSwitcher extends EventEmitter {
   }
 
   /**
-   * 切换到下一个初级模式（Tab 循环�?   * @param {string} [reason] - 切换原因
+   * 切换到下一个初级模式（Tab 循环
+   * @param {string} [reason] - 切换原因
    * @returns {string|null} 切换后的模式名称
    */
   switchNext(reason) {
@@ -79,21 +82,21 @@ export class ModeSwitcher extends EventEmitter {
   }
 
   /**
-   * 切换�?Build 模式
+   * 切换�?Build 模式
    */
   toBuild(reason) {
     return this.switchTo('build', reason)
   }
 
   /**
-   * 切换�?Plan 模式
+   * 切换�?Plan 模式
    */
   toPlan(reason) {
     return this.switchTo('plan', reason)
   }
 
   /**
-   * 切换�?Compose 模式
+   * 切换�?Compose 模式
    */
   toCompose(reason) {
     return this.switchTo('compose', reason)
@@ -128,7 +131,7 @@ export class ModeSwitcher extends EventEmitter {
   }
 
   /**
-   * 检查当前模式是否允许指定工�?   */
+   * 检查当前模式是否允许指定工�?   */
   canUseTool(toolName) {
     const permission = this.registry.checkToolPermission(this.currentMode, toolName)
     return permission === 'allow' || permission === 'ask'
@@ -156,7 +159,7 @@ export class ModeSwitcher extends EventEmitter {
   }
 
   /**
-   * 获取状态摘�?   */
+   * 获取状态摘�?   */
   getStatus() {
     const mode = this.getCurrent()
     return {
@@ -202,7 +205,7 @@ export class ModeSwitcher extends EventEmitter {
 let _instance = null
 
 /**
- * 获取模式切换器单�? */
+ * 获取模式切换器单�? */
 export function getModeSwitcher(options) {
   if (!_instance) {
     _instance = new ModeSwitcher(options)
@@ -211,7 +214,7 @@ export function getModeSwitcher(options) {
 }
 
 /**
- * 重置模式切换器（用于测试�? */
+ * 重置模式切换器（用于测试�? */
 export function resetModeSwitcher() {
   _instance = null
 }

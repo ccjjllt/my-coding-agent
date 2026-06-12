@@ -106,6 +106,13 @@ export const PROVIDERS = {
  * 找到第一个已配置 API Key 的提供商
  */
 export function findConfiguredProvider() {
+  const preferred = ['mimo', 'mimo_anthropic', 'anthropic', 'deepseek', 'glm', 'kimi', 'minimax']
+  for (const key of preferred) {
+    const p = PROVIDERS[key]
+    if (p && process.env[p.apiKeyEnv]) {
+      return { provider: p, model: p.defaultModel, providerKey: key }
+    }
+  }
   for (const [key, p] of Object.entries(PROVIDERS)) {
     if (process.env[p.apiKeyEnv]) {
       return { provider: p, model: p.defaultModel, providerKey: key }
@@ -122,6 +129,13 @@ export function findConfiguredProvider() {
 export function resolveProvider(providerOrModel) {
   const input = providerOrModel.toLowerCase()
 
+  // MiMo model names default to the OpenAI-compatible /v1 endpoint.
+  if (input.startsWith('mimo-')) {
+    const p = PROVIDERS.mimo
+    const matchedModel = p.models.find(m => m.toLowerCase() === input) || p.defaultModel
+    return { provider: p, model: matchedModel, providerKey: 'mimo' }
+  }
+
   // 1. 直接匹配提供商名
   if (PROVIDERS[input]) {
     const p = PROVIDERS[input]
@@ -129,7 +143,12 @@ export function resolveProvider(providerOrModel) {
   }
 
   // 2. 模糊匹配（如 "deepseek-chat" → deepseek）
-  for (const [key, p] of Object.entries(PROVIDERS)) {
+  const providerEntries = Object.entries(PROVIDERS).sort(([a], [b]) => {
+    if (a === 'mimo') return -1
+    if (b === 'mimo') return 1
+    return 0
+  })
+  for (const [key, p] of providerEntries) {
     if (input.startsWith(key) || p.models.some(m => m.toLowerCase() === input)) {
       const matchedModel = p.models.find(m => m.toLowerCase() === input) || p.defaultModel
       return { provider: p, model: matchedModel, providerKey: key }

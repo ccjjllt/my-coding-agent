@@ -1,12 +1,13 @@
 // ============================================================
-// FormatterRegistry �?格式化工具注册表
-// 管理格式化工具注册、查找、按扩展名匹�?// ============================================================
+// FormatterRegistry �?格式化工具注册表
+// 管理格式化工具注册、查找、按扩展名匹�?// ============================================================
 
 import { EventEmitter } from 'events'
 import { extname } from 'path'
 
 /**
- * 格式化工具定�? * @typedef {Object} FormatterDef
+ * 格式化工具定
+   * @typedef {Object} FormatterDef
  * @property {string} name - 工具名称
  * @property {string[]} extensions - 支持的文件扩展名
  * @property {string[]} command - 执行命令
@@ -19,7 +20,7 @@ import { extname } from 'path'
  * 格式化工具注册表
  * - 管理所有格式化工具
  * - 按扩展名匹配工具
- * - 支持自定义工�? */
+ * - 支持自定义工�? */
 export class FormatterRegistry extends EventEmitter {
   constructor() {
     super()
@@ -30,7 +31,8 @@ export class FormatterRegistry extends EventEmitter {
   }
 
   /**
-   * 注册格式化工�?   * @param {FormatterDef} formatter - 工具定义
+   * 注册格式化工
+   * @param {FormatterDef} formatter - 工具定义
    */
   register(formatter) {
     if (!formatter.name) throw new Error('Formatter must have a name')
@@ -42,7 +44,8 @@ export class FormatterRegistry extends EventEmitter {
   }
 
   /**
-   * 批量注册格式化工�?   * @param {FormatterDef[]} formatters - 工具列表
+   * 批量注册格式化工
+   * @param {FormatterDef[]} formatters - 工具列表
    */
   registerAll(formatters) {
     for (const formatter of formatters) {
@@ -51,7 +54,8 @@ export class FormatterRegistry extends EventEmitter {
   }
 
   /**
-   * 获取格式化工�?   * @param {string} name - 工具名称
+   * 获取格式化工
+   * @param {string} name - 工具名称
    * @returns {FormatterDef|undefined}
    */
   get(name) {
@@ -59,7 +63,8 @@ export class FormatterRegistry extends EventEmitter {
   }
 
   /**
-   * 检查工具是否存�?   * @param {string} name - 工具名称
+   * 检查工具是否存
+   * @param {string} name - 工具名称
    * @returns {boolean}
    */
   has(name) {
@@ -67,7 +72,8 @@ export class FormatterRegistry extends EventEmitter {
   }
 
   /**
-   * 删除格式化工�?   * @param {string} name - 工具名称
+   * 删除格式化工
+   * @param {string} name - 工具名称
    */
   unregister(name) {
     this.formatters.delete(name)
@@ -83,7 +89,8 @@ export class FormatterRegistry extends EventEmitter {
   }
 
   /**
-   * 列出所有启用的格式化工�?   * @returns {FormatterDef[]}
+   * 列出所有启用的格式化工
+   * @returns {FormatterDef[]}
    */
   listEnabled() {
     if (this.globalDisabled) return []
@@ -91,8 +98,9 @@ export class FormatterRegistry extends EventEmitter {
   }
 
   /**
-   * 根据文件扩展名查找匹配的格式化工�?   * @param {string} filePath - 文件路径
-   * @returns {FormatterDef[]} 匹配的工具列�?   */
+   * 根据文件扩展名查找匹配的格式化工
+   * @param {string} filePath - 文件路径
+   * @returns {FormatterDef[]} 匹配的工具列�?   */
   findByExtension(filePath) {
     if (this.globalDisabled) return []
 
@@ -103,15 +111,18 @@ export class FormatterRegistry extends EventEmitter {
   }
 
   /**
-   * 根据文件扩展名查找第一个匹配的格式化工�?   * @param {string} filePath - 文件路径
-   * @returns {FormatterDef|null} 匹配的工�?   */
+   * 根据文件扩展名查找第一个匹配的格式化工
+   * @param {string} filePath - 文件路径
+   * @returns {FormatterDef|null} 匹配的工�?   */
   findFirstByExtension(filePath) {
     const matches = this.findByExtension(filePath)
     return matches.length > 0 ? matches[0] : null
   }
 
   /**
-   * 搜索格式化工�?   * @param {string} query - 搜索关键�?   * @returns {FormatterDef[]}
+   * 搜索格式化工
+   * @param {string} query - 搜索关键
+   * @returns {FormatterDef[]}
    */
   search(query) {
     const lower = query.toLowerCase()
@@ -158,7 +169,8 @@ export class FormatterRegistry extends EventEmitter {
   }
 
   /**
-   * 获取状态摘�?   * @returns {object}
+   * 获取状态摘
+   * @returns {object}
    */
   getStatus() {
     return {

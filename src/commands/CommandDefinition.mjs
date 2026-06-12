@@ -1,21 +1,23 @@
 // ============================================================
-// CommandDefinition �?命令定义�?Schema
-// 支持 Markdown frontmatter �?JSON 配置
+// CommandDefinition ?命令定义?Schema
+// 支持 Markdown frontmatter ?JSON 配置
 // ============================================================
 
 /**
  * 命令定义
  * @typedef {Object} CommandDef
  * @property {string} name - 命令名称
- * @property {string} template - 提示词模�? * @property {string} [description] - 命令描述
+ * @property {string} template - 提示词模
+   * @property {string} [description] - 命令描述
  * @property {string} [agent] - 执行代理
  * @property {string} [model] - 模型覆盖
- * @property {boolean} [subtask] - 是否作为子任务执�? * @property {string} [source] - 来源 (command/mcp/skill)
+ * @property {boolean} [subtask] - 是否作为子任务执
+   * @property {string} [source] - 来源 (command/mcp/skill)
  * @property {string[]} [hints] - 参数提示
  */
 
 /**
- * �?JSON 配置创建命令定义
+ * ?JSON 配置创建命令定义
  * @param {string} name - 命令名称
  * @param {object} config - 命令配置
  * @returns {CommandDef}
@@ -43,8 +45,9 @@ export function fromJSON(name, config) {
 }
 
 /**
- * �?Markdown 文件解析命令定义
- * @param {string} name - 命令名称（文件名�? * @param {string} content - Markdown 文件内容
+ * ?Markdown 文件解析命令定义
+ * @param {string} name - 命令名称（文件名
+   * @param {string} content - Markdown 文件内容
  * @returns {CommandDef}
  */
 export function fromMarkdown(name, content) {
@@ -99,7 +102,8 @@ export function parseFrontmatter(content) {
       value = value.slice(1, -1)
     }
 
-    // 解析布尔�?    if (value === 'true') value = true
+    // 解析布尔
+    if (value === 'true') value = true
     else if (value === 'false') value = false
 
     frontmatter[key] = value
@@ -116,12 +120,12 @@ export function parseFrontmatter(content) {
 export function extractHints(template) {
   const hints = []
 
-  // 检�?$ARGUMENTS
+  // 检?$ARGUMENTS
   if (template.includes('$ARGUMENTS')) {
     hints.push('$ARGUMENTS')
   }
 
-  // 检查位置参�?$1, $2, ...
+  // 检查位置参?$1, $2, ...
   const numbered = template.match(/\$\d+/g)
   if (numbered) {
     for (const match of [...new Set(numbered)].sort()) {

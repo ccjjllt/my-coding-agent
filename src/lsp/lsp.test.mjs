@@ -16,7 +16,7 @@ describe('LSPRegistry', () => {
     registry = new LSPRegistry()
   })
 
-  it('应注�?LSP 服务�?, () => {
+  it('应注�?LSP 服务�', () => {
     registry.register({ name: 'test', extensions: ['.js'], command: ['test'] })
     assert.ok(registry.has('test'))
   })
@@ -45,7 +45,7 @@ describe('LSPRegistry', () => {
     assert.strictEqual(registry.list().length, 2)
   })
 
-  it('应列出启用的服务�?, () => {
+  it('应列出启用的服务�', () => {
     registry.registerAll([
       { name: 'a', extensions: ['.js'], command: ['a'] },
       { name: 'b', extensions: ['.ts'], command: ['b'], disabled: true },
@@ -53,7 +53,7 @@ describe('LSPRegistry', () => {
     assert.strictEqual(registry.listEnabled().length, 1)
   })
 
-  it('应根据扩展名查找服务�?, () => {
+  it('应根据扩展名查找服务�', () => {
     registry.registerAll([
       { name: 'typescript', extensions: ['.ts', '.js'], command: ['tsls'] },
       { name: 'rust', extensions: ['.rs'], command: ['rust-analyzer'] },
@@ -67,7 +67,7 @@ describe('LSPRegistry', () => {
     assert.strictEqual(rsServers[0].name, 'rust')
   })
 
-  it('应查找第一个匹配的服务�?, () => {
+  it('应查找第一个匹配的服务�', () => {
     registry.registerAll([
       { name: 'a', extensions: ['.js'], command: ['a'] },
       { name: 'b', extensions: ['.js'], command: ['b'] },
@@ -77,7 +77,7 @@ describe('LSPRegistry', () => {
     assert.strictEqual(first.name, 'a')
   })
 
-  it('无匹配时应返�?null', () => {
+  it('无匹配时应返�?null', () => {
     registry.register({ name: 'js', extensions: ['.js'], command: ['js'] })
     const result = registry.findFirstByExtension('test.py')
     assert.strictEqual(result, null)
@@ -120,7 +120,7 @@ describe('LSPRegistry', () => {
     assert.ok(extensions.includes('.rs'))
   })
 
-  it('应获取状态摘�?, () => {
+  it('应获取状态摘�', () => {
     registry.registerAll([
       { name: 'a', extensions: ['.js'], command: ['a'] },
       { name: 'b', extensions: ['.ts'], command: ['b'] },
@@ -143,7 +143,7 @@ describe('LSPClient', () => {
     assert.strictEqual(client.status, LSPClientStatus.DISCONNECTED)
   })
 
-  it('应获取状�?, () => {
+  it('应获取状�', () => {
     const client = new LSPClient({
       name: 'test',
       extensions: ['.js'],
@@ -154,7 +154,7 @@ describe('LSPClient', () => {
     assert.strictEqual(status.status, LSPClientStatus.DISCONNECTED)
   })
 
-  it('应获取诊断信�?, () => {
+  it('应获取诊断信�', () => {
     const client = new LSPClient({
       name: 'test',
       extensions: ['.js'],
@@ -165,7 +165,7 @@ describe('LSPClient', () => {
     assert.strictEqual(diagnostics.length, 0)
   })
 
-  it('应清除诊断信�?, () => {
+  it('应清除诊断信�', () => {
     const client = new LSPClient({
       name: 'test',
       extensions: ['.js'],
@@ -182,23 +182,23 @@ describe('Built-in LSP Servers', () => {
     assert.ok(servers.length >= 10)
   })
 
-  it('应包�?typescript', () => {
+  it('应包�?typescript', () => {
     assert.ok(typescript)
     assert.ok(typescript.extensions.includes('.ts'))
     assert.ok(typescript.extensions.includes('.js'))
   })
 
-  it('应包�?pyright', () => {
+  it('应包�?pyright', () => {
     assert.ok(pyright)
     assert.ok(pyright.extensions.includes('.py'))
   })
 
-  it('应包�?gopls', () => {
+  it('应包�?gopls', () => {
     assert.ok(gopls)
     assert.ok(gopls.extensions.includes('.go'))
   })
 
-  it('应包�?rust-analyzer', () => {
+  it('应包�?rust-analyzer', () => {
     assert.ok(rustAnalyzer)
     assert.ok(rustAnalyzer.extensions.includes('.rs'))
   })

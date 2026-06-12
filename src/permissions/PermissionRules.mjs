@@ -1,5 +1,5 @@
 // ============================================================
-// PermissionRules �?权限规则定义和模式匹�?// 支持通配符匹配、主目录展开、细粒度规则
+// PermissionRules �?权限规则定义和模式匹�?// 支持通配符匹配、主目录展开、细粒度规则
 // ============================================================
 
 import { homedir } from 'os'
@@ -23,15 +23,18 @@ export const PermissionAction = {
  */
 
 /**
- * 规则集类�? * @typedef {PermissionRule[]} Ruleset
+ * 规则集类
+   * @typedef {PermissionRule[]} Ruleset
  */
 
 /**
- * 编辑工具组（共享 edit 权限�? */
+ * 编辑工具组（共享 edit 权限�? */
 const EDIT_TOOLS = ['edit', 'write', 'apply_patch', 'multiedit', 'FileEdit', 'FileWrite', 'NotebookEdit']
 
 /**
- * 展开主目录路�? * @param {string} pattern - 模式字符�? * @returns {string} 展开后的路径
+ * 展开主目录路
+   * @param {string} pattern - 模式字符
+   * @returns {string} 展开后的路径
  */
 export function expandHome(pattern) {
   if (pattern.startsWith('~/')) return homedir() + pattern.slice(1)
@@ -42,11 +45,18 @@ export function expandHome(pattern) {
 }
 
 /**
- * 通配符匹�? * - `*` 匹配零个或多个任意字�? * - `?` 精确匹配一个字�? * - 所有其他字符按字面值匹�? *
- * @param {string} pattern - 模式字符�? * @param {string} value - 要匹配的�? * @returns {boolean} 是否匹配
+ * 通配符匹
+   * - `*` 匹配零个或多个任意字
+   * - `?` 精确匹配一个字
+   * - 所有其他字符按字面值匹
+   * 
+ * @param {string} pattern - 模式字符
+   * @param {string} value - 要匹配的
+   * @returns {boolean} 是否匹配
  */
 export function wildcardMatch(pattern, value) {
-  // 转换通配符模式为正则表达�?  const regexStr = '^' + pattern
+  // 转换通配符模式为正则表达�
+  const regexStr = '^' + pattern
     .replace(/[.+^${}()|[\]\\]/g, '\\$&') // 转义特殊字符
     .replace(/\*/g, '.*')  // * -> .*
     .replace(/\?/g, '.')   // ? -> .
@@ -58,7 +68,7 @@ export function wildcardMatch(pattern, value) {
 /**
  * 从配置创建规则集
  * @param {object|string} permissionConfig - 权限配置
- * @returns {Ruleset} 规则�? */
+ * @returns {Ruleset} 规则�? */
 export function fromConfig(permissionConfig) {
   if (typeof permissionConfig === 'string') {
     // 全局设置：permission: "allow"
@@ -94,7 +104,9 @@ export function fromConfig(permissionConfig) {
 }
 
 /**
- * 合并多个规则�? * @param {...Ruleset} rulesets - 规则�? * @returns {Ruleset} 合并后的规则�? */
+ * 合并多个规则
+   * @param {...Ruleset} rulesets - 规则
+   * @returns {Ruleset} 合并后的规则�? */
 export function mergeRulesets(...rulesets) {
   return rulesets.flat()
 }

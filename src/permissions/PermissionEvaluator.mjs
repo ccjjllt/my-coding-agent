@@ -1,6 +1,6 @@
 // ============================================================
-// PermissionEvaluator �?权限规则评估
-// 最后匹配优先、合并规则集、工具禁用检�?// ============================================================
+// PermissionEvaluator �?权限规则评估
+// 最后匹配优先、合并规则集、工具禁用检�?// ============================================================
 
 import { wildcardMatch, isEditTool, PermissionAction } from './PermissionRules.mjs'
 
@@ -9,7 +9,9 @@ import { wildcardMatch, isEditTool, PermissionAction } from './PermissionRules.m
  * 最后匹配的规则优先
  *
  * @param {string} permission - 权限名称
- * @param {string} pattern - 要匹配的�? * @param {...Array} rulesets - 规则�? * @returns {{ action: string, permission: string, pattern: string }} 匹配的规�? */
+ * @param {string} pattern - 要匹配的
+   * @param {...Array} rulesets - 规则
+   * @returns {{ action: string, permission: string, pattern: string }} 匹配的规�? */
 export function evaluate(permission, pattern, ...rulesets) {
   const rules = rulesets.flat()
 
@@ -30,13 +32,15 @@ export function evaluate(permission, pattern, ...rulesets) {
  *
  * @param {string} toolName - 工具名称
  * @param {object} input - 工具输入
- * @param {...Array} rulesets - 规则�? * @returns {{ allowed: boolean, action: string, reason: string }}
+ * @param {...Array} rulesets - 规则
+   * @returns {{ allowed: boolean, action: string, reason: string }}
  */
 export function checkPermission(toolName, input, ...rulesets) {
   // 构建匹配模式
   const pattern = buildPattern(toolName, input)
 
-  // 规范化工具名称（小写�?  const normalizedName = toolName.toLowerCase()
+  // 规范化工具名称（小写�
+  const normalizedName = toolName.toLowerCase()
 
   // 评估规则
   const rule = evaluate(normalizedName, pattern, ...rulesets)
@@ -114,15 +118,19 @@ function buildPattern(toolName, input) {
 }
 
 /**
- * 获取禁用的工具列�? * @param {string[]} tools - 工具名称列表
- * @param {...Array} rulesets - 规则�? * @returns {Set<string>} 禁用的工具集�? */
+ * 获取禁用的工具列
+   * @param {string[]} tools - 工具名称列表
+ * @param {...Array} rulesets - 规则
+   * @returns {Set<string>} 禁用的工具集�? */
 export function getDisabledTools(tools, ...rulesets) {
   const result = new Set()
 
   for (const tool of tools) {
-    // 规范化工具名称（小写�?    const normalizedName = tool.toLowerCase()
+    // 规范化工具名称（小写�
+    const normalizedName = tool.toLowerCase()
 
-    // 检查工具自身名�?    const rule = evaluate(normalizedName, '*', ...rulesets)
+    // 检查工具自身名�
+    const rule = evaluate(normalizedName, '*', ...rulesets)
     if (rule.pattern === '*' && rule.action === PermissionAction.DENY) {
       result.add(tool)
       continue
@@ -141,8 +149,10 @@ export function getDisabledTools(tools, ...rulesets) {
 }
 
 /**
- * 过滤工具列表（移除禁用的工具�? * @param {Array} tools - 工具列表
- * @param {...Array} rulesets - 规则�? * @returns {Array} 过滤后的工具列表
+ * 过滤工具列表（移除禁用的工具
+   * @param {Array} tools - 工具列表
+ * @param {...Array} rulesets - 规则
+   * @returns {Array} 过滤后的工具列表
  */
 export function filterTools(tools, ...rulesets) {
   const disabled = getDisabledTools(tools.map(t => t.name || t), ...rulesets)
@@ -150,9 +160,11 @@ export function filterTools(tools, ...rulesets) {
 }
 
 /**
- * 检查外部目录访问权�? * @param {string} path - 要访问的路径
+ * 检查外部目录访问权
+   * @param {string} path - 要访问的路径
  * @param {string} cwd - 当前工作目录
- * @param {...Array} rulesets - 规则�? * @returns {{ allowed: boolean, action: string }}
+ * @param {...Array} rulesets - 规则
+   * @returns {{ allowed: boolean, action: string }}
  */
 export function checkExternalDirectory(path, cwd, ...rulesets) {
   // 如果路径在工作目录内，总是允许
@@ -160,7 +172,7 @@ export function checkExternalDirectory(path, cwd, ...rulesets) {
     return { allowed: true, action: PermissionAction.ALLOW }
   }
 
-  // 检�?external_directory 规则
+  // 检�?external_directory 规则
   const rule = evaluate('external_directory', path, ...rulesets)
   return {
     allowed: rule.action === PermissionAction.ALLOW,
@@ -169,11 +181,12 @@ export function checkExternalDirectory(path, cwd, ...rulesets) {
 }
 
 /**
- * 检�?doom loop（重复工具调用）
+ * 检�?doom loop（重复工具调用）
  * @param {string} toolName - 工具名称
  * @param {string} inputKey - 输入标识（如命令字符串）
  * @param {Array} recentCalls - 最近的工具调用记录
- * @param {number} threshold - 触发阈值（默认 3�? * @returns {{ detected: boolean, count: number }}
+ * @param {number} threshold - 触发阈值（默认 3
+   * @returns {{ detected: boolean, count: number }}
  */
 export function detectDoomLoop(toolName, inputKey, recentCalls, threshold = 3) {
   let count = 0

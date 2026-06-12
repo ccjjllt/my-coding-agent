@@ -1,5 +1,5 @@
 // ============================================================
-// RulesLoader �?规则文件加载�?// 加载 AGENTS.md、全局规则、Claude Code 兼容�?// ============================================================
+// RulesLoader �?规则文件加载�?// 加载 AGENTS.md、全局规则、Claude Code 兼容�?// ============================================================
 
 import { readFile, stat, access } from 'fs/promises'
 import { join, resolve, dirname } from 'path'
@@ -21,8 +21,10 @@ const GLOBAL_CONFIG_DIR = join(homedir(), '.config', 'cc')
 const CLAUDE_DIR = join(homedir(), '.claude')
 
 /**
- * 规则加载�? * - 从项目目录加载规�? * - 从全局目录加载规则
- * - 支持 Claude Code 兼容�? */
+ * 规则加载
+   * - 从项目目录加载规
+   * - 从全局目录加载规则
+ * - 支持 Claude Code 兼容�? */
 export class RulesLoader {
   constructor(options = {}) {
     this.cwd = options.cwd || process.cwd()
@@ -32,14 +34,16 @@ export class RulesLoader {
   }
 
   /**
-   * 加载所有规�?   * @returns {Promise<{ projectRules: string, globalRules: string, allRules: string }>}
+   * 加载所有规
+   * @returns {Promise<{ projectRules: string, globalRules: string, allRules: string }>}
    */
   async loadAll() {
     const projectRules = await this.loadProjectRules()
     const globalRules = await this.loadGlobalRules()
     const claudeRules = this.disableClaudeCode ? '' : await this.loadClaudeRules()
 
-    // 合并规则（项�?> 全局 > Claude Code�?    const allRules = [projectRules, globalRules, claudeRules]
+    // 合并规则（项�?> 全局 > Claude Code�
+    const allRules = [projectRules, globalRules, claudeRules]
       .filter(Boolean)
       .join('\n\n---\n\n')
 
@@ -47,7 +51,8 @@ export class RulesLoader {
   }
 
   /**
-   * 加载项目级规�?   * 从当前目录向上查�?AGENTS.md �?CLAUDE.md
+   * 加载项目级规
+   * 从当前目录向上查�?AGENTS.md �?CLAUDE.md
    * @returns {Promise<string>}
    */
   async loadProjectRules() {
@@ -87,16 +92,18 @@ export class RulesLoader {
       await access(ccPath)
       return await readFile(ccPath, 'utf-8')
     } catch {
-      // 文件不存�?    }
+      // 文件不存
+      }
 
-    // 回退�?Claude Code 全局规则
+    // 回退�?Claude Code 全局规则
     if (!this.disableClaudeCode) {
       const claudePath = join(this.claudeDir, 'CLAUDE.md')
       try {
         await access(claudePath)
         return await readFile(claudePath, 'utf-8')
       } catch {
-        // 文件不存�?      }
+        // 文件不存
+        }
     }
 
     return ''
@@ -130,13 +137,15 @@ export class RulesLoader {
         await access(filepath)
         return filepath
       } catch {
-        // 文件不存�?      }
+        // 文件不存
+        }
     }
     return null
   }
 
   /**
-   * 加载指定路径的规则文�?   * @param {string} filepath - 文件路径
+   * 加载指定路径的规则文
+   * @param {string} filepath - 文件路径
    * @returns {Promise<string>}
    */
   async loadFile(filepath) {
@@ -151,7 +160,7 @@ export class RulesLoader {
   /**
    * 创建默认 AGENTS.md
    * @param {string} dir - 目录路径
-   * @returns {Promise<string>} 创建的文件路�?   */
+   * @returns {Promise<string>} 创建的文件路�?   */
   async createDefault(dir) {
     const filepath = join(dir, 'AGENTS.md')
     const content = `# Project Rules

@@ -1,13 +1,15 @@
 // ============================================================
-// LSPRegistry �?LSP 服务器注册表
-// 管理 LSP 服务器注册、查找、按扩展名匹�?// ============================================================
+// LSPRegistry �?LSP 服务器注册表
+// 管理 LSP 服务器注册、查找、按扩展名匹�?// ============================================================
 
 import { EventEmitter } from 'events'
 import { extname } from 'path'
 
 /**
- * LSP 服务器定�? * @typedef {Object} LSPServerDef
- * @property {string} name - 服务器名�? * @property {string[]} extensions - 支持的文件扩展名
+ * LSP 服务器定
+   * @typedef {Object} LSPServerDef
+ * @property {string} name - 服务器名
+   * @property {string[]} extensions - 支持的文件扩展名
  * @property {string[]} command - 启动命令
  * @property {Object} [env] - 环境变量
  * @property {Object} [initialization] - 初始化选项
@@ -17,19 +19,22 @@ import { extname } from 'path'
 
 /**
  * LSP 服务器注册表
- * - 管理所�?LSP 服务�? * - 按扩展名匹配服务�? * - 支持自定义服务器
+ * - 管理所�?LSP 服务
+   * - 按扩展名匹配服务
+   * - 支持自定义服务器
  */
 export class LSPRegistry extends EventEmitter {
   constructor() {
     super()
-    /** @type {Map<string, LSPServerDef>} 服务器映�?*/
+    /** @type {Map<string, LSPServerDef>} 服务器映�?*/
     this.servers = new Map()
     /** @type {boolean} 全局禁用 */
     this.globalDisabled = false
   }
 
   /**
-   * 注册 LSP 服务�?   * @param {LSPServerDef} server - 服务器定�?   */
+   * 注册 LSP 服务
+   * @param {LSPServerDef} server - 服务器定�?   */
   register(server) {
     if (!server.name) throw new Error('LSP server must have a name')
     if (this.servers.has(server.name)) {
@@ -40,7 +45,8 @@ export class LSPRegistry extends EventEmitter {
   }
 
   /**
-   * 批量注册 LSP 服务�?   * @param {LSPServerDef[]} servers - 服务器列�?   */
+   * 批量注册 LSP 服务
+   * @param {LSPServerDef[]} servers - 服务器列�?   */
   registerAll(servers) {
     for (const server of servers) {
       this.register(server)
@@ -48,7 +54,9 @@ export class LSPRegistry extends EventEmitter {
   }
 
   /**
-   * 获取 LSP 服务�?   * @param {string} name - 服务器名�?   * @returns {LSPServerDef|undefined}
+   * 获取 LSP 服务
+   * @param {string} name - 服务器名
+   * @returns {LSPServerDef|undefined}
    */
   get(name) {
     return this.servers.get(name)
@@ -56,28 +64,32 @@ export class LSPRegistry extends EventEmitter {
 
   /**
    * 检查服务器是否存在
-   * @param {string} name - 服务器名�?   * @returns {boolean}
+   * @param {string} name - 服务器名
+   * @returns {boolean}
    */
   has(name) {
     return this.servers.has(name)
   }
 
   /**
-   * 删除 LSP 服务�?   * @param {string} name - 服务器名�?   */
+   * 删除 LSP 服务
+   * @param {string} name - 服务器名�?   */
   unregister(name) {
     this.servers.delete(name)
     this.emit('unregistered', { name })
   }
 
   /**
-   * 列出所�?LSP 服务�?   * @returns {LSPServerDef[]}
+   * 列出所�?LSP 服务
+   * @returns {LSPServerDef[]}
    */
   list() {
     return Array.from(this.servers.values())
   }
 
   /**
-   * 列出所有启用的 LSP 服务�?   * @returns {LSPServerDef[]}
+   * 列出所有启用的 LSP 服务
+   * @returns {LSPServerDef[]}
    */
   listEnabled() {
     if (this.globalDisabled) return []
@@ -85,7 +97,8 @@ export class LSPRegistry extends EventEmitter {
   }
 
   /**
-   * 根据文件扩展名查找匹配的 LSP 服务�?   * @param {string} filePath - 文件路径
+   * 根据文件扩展名查找匹配的 LSP 服务
+   * @param {string} filePath - 文件路径
    * @returns {LSPServerDef[]} 匹配的服务器列表
    */
   findByExtension(filePath) {
@@ -98,7 +111,8 @@ export class LSPRegistry extends EventEmitter {
   }
 
   /**
-   * 根据文件扩展名查找第一个匹配的 LSP 服务�?   * @param {string} filePath - 文件路径
+   * 根据文件扩展名查找第一个匹配的 LSP 服务
+   * @param {string} filePath - 文件路径
    * @returns {LSPServerDef|null} 匹配的服务器
    */
   findFirstByExtension(filePath) {
@@ -107,7 +121,9 @@ export class LSPRegistry extends EventEmitter {
   }
 
   /**
-   * 搜索 LSP 服务�?   * @param {string} query - 搜索关键�?   * @returns {LSPServerDef[]}
+   * 搜索 LSP 服务
+   * @param {string} query - 搜索关键
+   * @returns {LSPServerDef[]}
    */
   search(query) {
     const lower = query.toLowerCase()
@@ -127,7 +143,9 @@ export class LSPRegistry extends EventEmitter {
   }
 
   /**
-   * 禁用特定服务�?   * @param {string} name - 服务器名�?   * @param {boolean} disabled - 是否禁用
+   * 禁用特定服务
+   * @param {string} name - 服务器名
+   * @param {boolean} disabled - 是否禁用
    */
   setDisabled(name, disabled) {
     const server = this.servers.get(name)
@@ -152,7 +170,8 @@ export class LSPRegistry extends EventEmitter {
   }
 
   /**
-   * 获取状态摘�?   * @returns {object}
+   * 获取状态摘
+   * @returns {object}
    */
   getStatus() {
     return {
@@ -168,7 +187,7 @@ export class LSPRegistry extends EventEmitter {
 let _instance = null
 
 /**
- * 获取 LSP 注册表单�? */
+ * 获取 LSP 注册表单�? */
 export function getLSPRegistry() {
   if (!_instance) {
     _instance = new LSPRegistry()
@@ -177,7 +196,7 @@ export function getLSPRegistry() {
 }
 
 /**
- * 重置 LSP 注册表（用于测试�? */
+ * 重置 LSP 注册表（用于测试�? */
 export function resetLSPRegistry() {
   _instance = null
 }

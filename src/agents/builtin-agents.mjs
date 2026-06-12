@@ -6,22 +6,24 @@
 import { AgentMode } from './AgentRegistry.mjs'
 
 /**
- * Build 代理 �?默认主代�? * 启用所有工具，用于通用开发工�? */
+ * Build 代理 ?默认主代
+   * 启用所有工具，用于通用开发工? */
 export const buildAgent = {
   name: 'build',
   description: 'Default agent with full tool access for development work',
   mode: AgentMode.PRIMARY,
   color: '#fb8147',
   source: 'builtin',
-  tools: {}, // 所有工具启�?  permission: {
+  tools: {}, // 所有工具启?
+  permission: {
     question: 'allow',
     plan_enter: 'allow',
   },
 }
 
 /**
- * Plan 代理 �?规划分析代理
- * 只读模式，禁止修改文�? */
+ * Plan 代理 ?规划分析代理
+ * 只读模式，禁止修改文? */
 export const planAgent = {
   name: 'plan',
   description: 'Restricted agent for planning and analysis without code changes',
@@ -41,7 +43,8 @@ export const planAgent = {
 }
 
 /**
- * General 代理 �?通用子代�? * 用于研究复杂问题和执行多步骤任务
+ * General 代理 ?通用子代
+   * 用于研究复杂问题和执行多步骤任务
  */
 export const generalAgent = {
   name: 'general',
@@ -55,7 +58,8 @@ export const generalAgent = {
 }
 
 /**
- * Explore 代理 �?探索子代�? * 只读代理，用于代码库探索
+ * Explore 代理 ?探索子代
+   * 只读代理，用于代码库探索
  */
 export const exploreAgent = {
   name: 'explore',
@@ -79,7 +83,8 @@ Never modify files.`,
 }
 
 /**
- * Compaction 代理 �?上下文压缩代�? * 隐藏的系统代理，将长上下文压缩为摘要
+ * Compaction 代理 ?上下文压缩代
+   * 隐藏的系统代理，将长上下文压缩为摘要
  */
 export const compactionAgent = {
   name: 'compaction',
@@ -87,7 +92,8 @@ export const compactionAgent = {
   mode: AgentMode.PRIMARY,
   hidden: true,
   source: 'builtin',
-  tools: {}, // 禁用所有工�?  prompt: `You are a compaction agent. Your task is to summarize the conversation history.
+  tools: {}, // 禁用所有工?
+  prompt: `You are a compaction agent. Your task is to summarize the conversation history.
 Create a concise summary that captures:
 - What the user is trying to accomplish
 - Key decisions and discoveries
@@ -96,7 +102,7 @@ Create a concise summary that captures:
 }
 
 /**
- * Title 代理 �?标题生成代理
+ * Title 代理 ?标题生成代理
  * 隐藏的系统代理，用于生成会话标题
  */
 export const titleAgent = {
@@ -106,13 +112,14 @@ export const titleAgent = {
   hidden: true,
   source: 'builtin',
   temperature: 0.5,
-  tools: {}, // 禁用所有工�?  prompt: `Generate a short, descriptive title (3-5 words) for this conversation.
+  tools: {}, // 禁用所有工?
+  prompt: `Generate a short, descriptive title (3-5 words) for this conversation.
 Focus on the main topic or task being discussed.
 Return ONLY the title, no explanation.`,
 }
 
 /**
- * Summary 代理 �?摘要生成代理
+ * Summary 代理 ?摘要生成代理
  * 隐藏的系统代理，用于创建会话摘要
  */
 export const summaryAgent = {
@@ -121,7 +128,8 @@ export const summaryAgent = {
   mode: AgentMode.PRIMARY,
   hidden: true,
   source: 'builtin',
-  tools: {}, // 禁用所有工�?  prompt: `Create a comprehensive summary of this conversation.
+  tools: {}, // 禁用所有工?
+  prompt: `Create a comprehensive summary of this conversation.
 Include:
 - Main goals and objectives
 - Key decisions made
@@ -131,7 +139,8 @@ Include:
 }
 
 /**
- * 获取所有内置代�? * @returns {Array} 代理列表
+ * 获取所有内置代
+   * @returns {Array} 代理列表
  */
 export function getBuiltinAgents() {
   return [
@@ -146,14 +155,16 @@ export function getBuiltinAgents() {
 }
 
 /**
- * 获取可见的内置代�? * @returns {Array} 代理列表
+ * 获取可见的内置代
+   * @returns {Array} 代理列表
  */
 export function getVisibleBuiltinAgents() {
   return getBuiltinAgents().filter(a => !a.hidden)
 }
 
 /**
- * 获取主代�? * @returns {Array} 代理列表
+ * 获取主代
+   * @returns {Array} 代理列表
  */
 export function getPrimaryAgents() {
   return getBuiltinAgents().filter(a =>
@@ -162,7 +173,8 @@ export function getPrimaryAgents() {
 }
 
 /**
- * 获取子代�? * @returns {Array} 代理列表
+ * 获取子代
+   * @returns {Array} 代理列表
  */
 export function getSubagentAgents() {
   return getBuiltinAgents().filter(a => a.mode === AgentMode.SUBAGENT)

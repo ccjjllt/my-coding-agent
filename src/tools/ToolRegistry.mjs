@@ -1,5 +1,5 @@
 // ============================================================
-// ToolRegistry �?工具注册�?// 管理所有工具的注册、查找、过滤、权限集�?// ============================================================
+// ToolRegistry �?工具注册�?// 管理所有工具的注册、查找、过滤、权限集�?// ============================================================
 
 import { EventEmitter } from 'events'
 
@@ -25,14 +25,19 @@ export const ToolPermission = {
  * @property {boolean} [shouldDefer] - 是否延迟加载
  * @property {boolean} [isEnabled] - 是否启用
  * @property {Function} [isReadOnly] - 是否只读
- * @property {Function} [isDestructive] - 是否破坏�? * @property {Function} [isConcurrencySafe] - 是否可并�? * @property {Function} [checkPermission] - 权限检�? * @property {Function} [validateInput] - 输入验证
+ * @property {Function} [isDestructive] - 是否破坏
+   * @property {Function} [isConcurrencySafe] - 是否可并
+   * @property {Function} [checkPermission] - 权限检
+   * @property {Function} [validateInput] - 输入验证
  * @property {Function} [renderToolUseMessage] - 渲染调用描述
  * @property {Function} [renderToolResultMessage] - 渲染结果摘要
  * @property {Function} [renderToolUseErrorMessage] - 渲染错误信息
  */
 
 /**
- * 工具注册�? * - 管理所有工�? * - 支持权限过滤
+ * 工具注册
+   * - 管理所有工
+   * - 支持权限过滤
  * - 支持工具搜索
  */
 export class ToolRegistry extends EventEmitter {
@@ -55,7 +60,8 @@ export class ToolRegistry extends EventEmitter {
       throw new Error(`Tool "${tool.name}" already registered`)
     }
 
-    // 填充默认�?    const fullTool = {
+    // 填充默认�
+    const fullTool = {
       category: 'other',
       searchHint: '',
       shouldDefer: false,
@@ -104,14 +110,14 @@ export class ToolRegistry extends EventEmitter {
   }
 
   /**
-   * 检查工具是否存�?   */
+   * 检查工具是否存�?   */
   has(name) {
     const realName = this.aliases.get(name) || name
     return this.tools.has(realName)
   }
 
   /**
-   * 列出所有工�?   */
+   * 列出所有工�?   */
   list() {
     return Array.from(this.tools.values())
   }
@@ -124,7 +130,7 @@ export class ToolRegistry extends EventEmitter {
   }
 
   /**
-   * 按分类列出工�?   */
+   * 按分类列出工�?   */
   listByCategory() {
     const categories = {}
     for (const tool of this.tools.values()) {
@@ -165,16 +171,18 @@ export class ToolRegistry extends EventEmitter {
   }
 
   /**
-   * 检查工具权�?   */
+   * 检查工具权�?   */
   checkPermission(toolName, input) {
     const tool = this.get(toolName)
     if (!tool) return { allowed: false, reason: 'Tool not found' }
 
-    // 检查工具是否启�?    if (!tool.isEnabled()) {
+    // 检查工具是否启�
+    if (!tool.isEnabled()) {
       return { allowed: false, reason: 'Tool disabled' }
     }
 
-    // 检查权限规�?    const rule = this.permissionRules.get(toolName)
+    // 检查权限规�
+    const rule = this.permissionRules.get(toolName)
     if (rule === ToolPermission.DENY) {
       return { allowed: false, reason: 'Denied by permission rule' }
     }
@@ -182,7 +190,8 @@ export class ToolRegistry extends EventEmitter {
       return { allowed: true, reason: 'Allowed by permission rule' }
     }
 
-    // 检查通配符规�?    for (const [pattern, perm] of this.permissionRules) {
+    // 检查通配符规�
+    for (const [pattern, perm] of this.permissionRules) {
       if (pattern.includes('*') && this._matchPattern(pattern, toolName)) {
         if (perm === ToolPermission.DENY) {
           return { allowed: false, reason: `Denied by pattern: ${pattern}` }
@@ -193,7 +202,8 @@ export class ToolRegistry extends EventEmitter {
       }
     }
 
-    // 工具自身的权限检�?    return tool.checkPermission(input)
+    // 工具自身的权限检�
+    return tool.checkPermission(input)
   }
 
   /**
@@ -211,7 +221,8 @@ export class ToolRegistry extends EventEmitter {
       const rule = tempRules.get(tool.name)
       if (rule === ToolPermission.DENY) return false
 
-      // 检查通配�?      for (const [pattern, perm] of tempRules) {
+      // 检查通配�
+      for (const [pattern, perm] of tempRules) {
         if (pattern.includes('*') && this._matchPattern(pattern, tool.name)) {
           if (perm === ToolPermission.DENY) return false
         }
@@ -222,7 +233,7 @@ export class ToolRegistry extends EventEmitter {
   }
 
   /**
-   * 获取工具�?API 格式定义（用�?LLM�?   */
+   * 获取工具�?API 格式定义（用�?LLM�?   */
   toApiFormat(tools) {
     const list = tools || this.listEnabled()
     return list.map(tool => ({
@@ -243,7 +254,8 @@ export class ToolRegistry extends EventEmitter {
       throw new Error(`Tool "${toolName}" not found`)
     }
 
-    // 权限检�?    const perm = this.checkPermission(toolName, input)
+    // 权限检�
+    const perm = this.checkPermission(toolName, input)
     if (!perm.allowed) {
       throw new Error(`Permission denied: ${perm.reason || 'No reason provided'}`)
     }
@@ -267,7 +279,7 @@ export class ToolRegistry extends EventEmitter {
   }
 
   /**
-   * 通配符匹�?   */
+   * 通配符匹�?   */
   _matchPattern(pattern, name) {
     const regex = new RegExp('^' + pattern.replace(/\*/g, '.*') + '$')
     return regex.test(name)
@@ -303,7 +315,7 @@ export class ToolRegistry extends EventEmitter {
 let _instance = null
 
 /**
- * 获取工具注册表单�? */
+ * 获取工具注册表单�? */
 export function getToolRegistry() {
   if (!_instance) {
     _instance = new ToolRegistry()
@@ -312,7 +324,7 @@ export function getToolRegistry() {
 }
 
 /**
- * 重置工具注册表（用于测试�? */
+ * 重置工具注册表（用于测试�? */
 export function resetToolRegistry() {
   _instance = null
 }

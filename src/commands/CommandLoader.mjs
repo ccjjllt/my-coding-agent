@@ -1,5 +1,5 @@
 // ============================================================
-// CommandLoader �?命令加载�?// �?JSON 配置�?Markdown 文件加载命令
+// CommandLoader ?命令加载?// ?JSON 配置?Markdown 文件加载命令
 // ============================================================
 
 import { readdir, readFile, stat } from 'fs/promises'
@@ -33,7 +33,8 @@ const BUILTIN_COMMANDS = {
 }
 
 /**
- * 命令加载�? * - 加载内置命令
+ * 命令加载
+   * - 加载内置命令
  * - 加载 JSON 配置命令
  * - 加载 Markdown 文件命令
  * - 支持全局和项目级命令
@@ -46,7 +47,9 @@ export class CommandLoader {
   }
 
   /**
-   * 加载所有命�?   * @param {object} [config] - 配置对象（包�?command 字段�?   * @returns {Promise<Map<string, object>>} 命令映射
+   * 加载所有命
+   * @param {object} [config] - 配置对象（包?command 字段
+   * @returns {Promise<Map<string, object>>} 命令映射
    */
   async load(config) {
     this.commands.clear()
@@ -79,7 +82,8 @@ export class CommandLoader {
   }
 
   /**
-   * 从配置加载命�?   * @param {object} commandConfig - 命令配置对象
+   * 从配置加载命
+   * @param {object} commandConfig - 命令配置对象
    */
   _loadFromConfig(commandConfig) {
     for (const [name, config] of Object.entries(commandConfig)) {
@@ -93,14 +97,15 @@ export class CommandLoader {
   }
 
   /**
-   * 从目录加�?Markdown 命令
+   * 从目录加?Markdown 命令
    * @param {string} dir - 目录路径
    */
   async _loadFromDirectory(dir) {
     try {
       await stat(dir)
     } catch {
-      return // 目录不存�?    }
+      return // 目录不存
+      }
 
     try {
       const files = await readdir(dir)
@@ -133,7 +138,8 @@ export class CommandLoader {
   }
 
   /**
-   * 列出所有命�?   * @returns {Array}
+   * 列出所有命
+   * @returns {Array}
    */
   list() {
     return Array.from(this.commands.values())
@@ -141,7 +147,8 @@ export class CommandLoader {
 
   /**
    * 搜索命令
-   * @param {string} query - 搜索关键�?   * @returns {Array}
+   * @param {string} query - 搜索关键
+   * @returns {Array}
    */
   search(query) {
     const lower = query.toLowerCase()
@@ -152,7 +159,8 @@ export class CommandLoader {
   }
 
   /**
-   * 注册自定义命�?   * @param {string} name - 命令名称
+   * 注册自定义命
+   * @param {string} name - 命令名称
    * @param {object} definition - 命令定义
    */
   register(name, definition) {

@@ -1,5 +1,5 @@
 // ============================================================
-// 核心工具�?�?Bash, FileRead, FileWrite, FileEdit, Grep, Glob
+// 核心工具�?�?Bash, FileRead, FileWrite, FileEdit, Grep, Glob
 // ============================================================
 
 import { readFile, writeFile, stat, readdir, access } from 'fs/promises'
@@ -9,7 +9,7 @@ import { glob as globFn } from 'glob'
 import { buildTool } from '../../types/index.mjs'
 
 /**
- * Bash 工具 �?执行 shell 命令
+ * Bash 工具 �?执行 shell 命令
  */
 export const BashTool = buildTool({
   name: 'Bash',
@@ -71,7 +71,7 @@ export const BashTool = buildTool({
 })
 
 /**
- * FileRead 工具 �?读取文件
+ * FileRead 工具 �?读取文件
  */
 export const FileReadTool = buildTool({
   name: 'FileRead',
@@ -112,7 +112,7 @@ export const FileReadTool = buildTool({
 })
 
 /**
- * FileWrite 工具 �?创建/覆盖文件
+ * FileWrite 工具 �?创建/覆盖文件
  */
 export const FileWriteTool = buildTool({
   name: 'FileWrite',
@@ -140,7 +140,7 @@ export const FileWriteTool = buildTool({
 })
 
 /**
- * FileEdit 工具 �?精确字符串替�? */
+ * FileEdit 工具 �?精确字符串替�? */
 export const FileEditTool = buildTool({
   name: 'FileEdit',
   category: 'file',
@@ -180,7 +180,7 @@ export const FileEditTool = buildTool({
 })
 
 /**
- * Grep 工具 �?正则搜索文件内容
+ * Grep 工具 �?正则搜索文件内容
  */
 export const GrepTool = buildTool({
   name: 'Grep',
@@ -217,7 +217,8 @@ export const GrepTool = buildTool({
       })
       return { output: result || '(no matches)' }
     } catch {
-      // 回退到简单实�?      return { output: 'ripgrep not available, using fallback' }
+      // 回退到简单实�
+      return { output: 'ripgrep not available, using fallback' }
     }
   },
   renderToolUseMessage: (input) => `Grep "${input?.pattern || ''}" in ${input?.path || '.'}`,
@@ -229,7 +230,7 @@ export const GrepTool = buildTool({
 })
 
 /**
- * Glob 工具 �?模式匹配查找文件
+ * Glob 工具 �?模式匹配查找文件
  */
 export const GlobTool = buildTool({
   name: 'Glob',
@@ -264,7 +265,7 @@ export const GlobTool = buildTool({
 })
 
 /**
- * 获取所有核心工�? */
+ * 获取所有核心工�? */
 export function getCoreTools() {
   return [BashTool, FileReadTool, FileWriteTool, FileEditTool, GrepTool, GlobTool]
 }

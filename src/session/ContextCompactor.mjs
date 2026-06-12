@@ -1,12 +1,17 @@
 // ============================================================
-// ContextCompactor �?上下文窗口压缩管�?// 溢出检测、自�?手动压缩、工具输出裁�?// ============================================================
+// ContextCompactor �?上下文窗口压缩管�?// 溢出检测、自�?手动压缩、工具输出裁�?// ============================================================
 
 /**
  * 默认配置
  */
 const DEFAULT_CONFIG = {
   auto: true,           // 自动压缩
-  prune: true,          // 裁剪旧工具输�?  reserved: 10000,      // 压缩缓冲�?token �?  tailTurns: 2,         // 保留最�?N 轮对�?  maxPreserveTokens: 8000,  // 最大保�?token �?  minPreserveTokens: 2000,  // 最小保�?token �?}
+  prune: true,          // 裁剪旧工具输�?
+  reserved: 10000,      // 压缩缓冲�?token �?
+  tailTurns: 2,         // 保留最�?N 轮对�?
+  maxPreserveTokens: 8000,  // 最大保�?token �?
+  minPreserveTokens: 2000,  // 最小保留 token 数
+}
 
 /**
  * 压力级别
@@ -29,7 +34,8 @@ export class ContextCompactor {
   /**
    * @param {object} options
    * @param {object} [options.config] - 压缩配置
-   * @param {object} [options.sessionManager] - 会话管理�?   * @param {object} [options.queryEngine] - 查询引擎（用于生成摘要）
+   * @param {object} [options.sessionManager] - 会话管理
+   * @param {object} [options.queryEngine] - 查询引擎（用于生成摘要）
    */
   constructor(options = {}) {
     this.config = { ...DEFAULT_CONFIG, ...options.config }
@@ -40,7 +46,7 @@ export class ContextCompactor {
   /**
    * 计算可用 token 数量
    * @param {object} model - 模型信息 { contextWindow, maxOutputTokens }
-   * @returns {number} 可用 token �?   */
+   * @returns {number} 可用 token �?   */
   getUsableTokens(model) {
     const context = model.contextWindow || 128000
     const maxOutput = model.maxOutputTokens || 8192
@@ -49,15 +55,17 @@ export class ContextCompactor {
   }
 
   /**
-   * 计算当前 token 使用�?   * @param {object} tokens - { input, output, cacheRead, cacheWrite }
-   * @returns {number} �?token �?   */
+   * 计算当前 token 使用
+   * @param {object} tokens - { input, output, cacheRead, cacheWrite }
+   * @returns {number} �?token �?   */
   getTokenCount(tokens) {
     if (!tokens) return 0
     return (tokens.input || 0) + (tokens.output || 0) + (tokens.cacheRead || 0) + (tokens.cacheWrite || 0)
   }
 
   /**
-   * 检测是否溢�?   * @param {object} tokens - 当前 token 统计
+   * 检测是否溢
+   * @param {object} tokens - 当前 token 统计
    * @param {object} model - 模型信息
    * @returns {boolean} 是否溢出
    */
@@ -90,15 +98,16 @@ export class ContextCompactor {
 
   /**
    * 选择要压缩的消息范围
-   * 保留最�?N 轮对话，压缩其余部分
+   * 保留最�?N 轮对话，压缩其余部分
    * @param {Array} messages - 消息列表
    * @param {object} model - 模型信息
-   * @returns {{ head: Array, tailStartId: string|null }} 分割�?   */
+   * @returns {{ head: Array, tailStartId: string|null }} 分割�?   */
   selectMessages(messages, model) {
     const tailTurns = this.config.tailTurns
     if (tailTurns <= 0) return { head: messages, tailStartId: null }
 
-    // 找到用户消息的轮�?    const userTurns = []
+    // 找到用户消息的轮�
+    const userTurns = []
     for (let i = 0; i < messages.length; i++) {
       if (messages[i].role === 'user' && !messages[i].parts?.some(p => p.type === 'compaction')) {
         userTurns.push({ index: i, id: messages[i].id })
@@ -109,7 +118,8 @@ export class ContextCompactor {
       return { head: messages, tailStartId: null }
     }
 
-    // 保留最�?N �?    const keepFrom = userTurns[userTurns.length - tailTurns].index
+    // 保留最�?N �
+    const keepFrom = userTurns[userTurns.length - tailTurns].index
     if (keepFrom === 0) {
       return { head: messages, tailStartId: null }
     }
@@ -158,7 +168,8 @@ export class ContextCompactor {
       tailStartId,
     })
 
-    // 裁剪旧工具输�?    if (this.config.prune) {
+    // 裁剪旧工具输�
+    if (this.config.prune) {
       await this._prune(sessionId, messages)
     }
 
@@ -171,7 +182,7 @@ export class ContextCompactor {
   }
 
   /**
-   * 生成压缩摘要（使�?LLM�?   */
+   * 生成压缩摘要（使�?LLM�?   */
   async _generateSummary(messages, model) {
     const prompt = this._buildSummaryPrompt(messages)
 
@@ -194,7 +205,7 @@ export class ContextCompactor {
   }
 
   /**
-   * 生成简单摘要（�?LLM�?   */
+   * 生成简单摘要（�?LLM�?   */
   _generateSimpleSummary(messages) {
     const parts = []
     let userCount = 0
@@ -221,7 +232,7 @@ export class ContextCompactor {
   }
 
   /**
-   * 构建摘要提示�?   */
+   * 构建摘要提示�?   */
   _buildSummaryPrompt(messages) {
     const lines = []
     for (const msg of messages) {
@@ -251,7 +262,8 @@ Focus on:
    * 保留最近的工具输出，裁剪较旧的
    */
   async _prune(sessionId, messages) {
-    const PRUNE_PROTECT = 40000 // 保留最近的工具输出 token �?    const PRUNE_MINIMUM = 20000 // 至少裁剪这么�?token 才有意义
+    const PRUNE_PROTECT = 40000 // 保留最近的工具输出 token �?
+    const PRUNE_MINIMUM = 20000 // 至少裁剪这么�?token 才有意义
 
     let total = 0
     let pruned = 0
@@ -290,7 +302,7 @@ Focus on:
   }
 
   /**
-   * 简�?token 估算�? 字符 �?1 token�?   */
+   * 简�?token 估算�? 字符 �?1 token�?   */
   _estimateTokens(text) {
     if (!text) return 0
     return Math.ceil(text.length / 4)

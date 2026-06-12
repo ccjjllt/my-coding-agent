@@ -1,8 +1,9 @@
 // ============================================================
-// MCPConfig �?MCP 服务器配�?// 支持本地 (stdio) 和远�?(HTTP/SSE) 服务�?// ============================================================
+// MCPConfig �?MCP 服务器配�?// 支持本地 (stdio) 和远�?(HTTP/SSE) 服务�?// ============================================================
 
 /**
- * MCP 服务器类�? * @enum {string}
+ * MCP 服务器类
+   * @enum {string}
  */
 export const MCPServerType = {
   LOCAL: 'local',
@@ -12,17 +13,19 @@ export const MCPServerType = {
 /**
  * MCP 配置 Schema
  * @typedef {Object} MCPConfig
- * @property {string} type - 服务器类�?(local/remote)
+ * @property {string} type - 服务器类�?(local/remote)
  * @property {string[]} [command] - 本地服务器命令和参数
- * @property {string} [url] - 远程服务�?URL
+ * @property {string} [url] - 远程服务�?URL
  * @property {Object} [environment] - 环境变量
- * @property {Object} [headers] - HTTP �? * @property {boolean} [enabled] - 是否启用
+ * @property {Object} [headers] - HTTP 
+   * @property {boolean} [enabled] - 是否启用
  * @property {number} [timeout] - 超时时间 (ms)
  */
 
 /**
- * 从配置对象创�?MCP 配置
- * @param {string} name - 服务器名�? * @param {object} config - 配置对象
+ * 从配置对象创�?MCP 配置
+ * @param {string} name - 服务器名
+   * @param {object} config - 配置对象
  * @returns {MCPConfig}
  */
 export function fromConfig(name, config) {
@@ -30,7 +33,8 @@ export function fromConfig(name, config) {
     throw new Error(`Invalid MCP config for "${name}"`)
   }
 
-  // 检测类�?  const type = detectType(config)
+  // 检测类�
+  const type = detectType(config)
 
   if (type === MCPServerType.LOCAL) {
     return fromLocalConfig(name, config)
@@ -42,7 +46,9 @@ export function fromConfig(name, config) {
 }
 
 /**
- * 从本地配置创�? * @param {string} name - 服务器名�? * @param {object} config - 配置对象
+ * 从本地配置创
+   * @param {string} name - 服务器名
+   * @param {object} config - 配置对象
  * @returns {MCPConfig}
  */
 export function fromLocalConfig(name, config) {
@@ -65,7 +71,9 @@ export function fromLocalConfig(name, config) {
 }
 
 /**
- * 从远程配置创�? * @param {string} name - 服务器名�? * @param {object} config - 配置对象
+ * 从远程配置创
+   * @param {string} name - 服务器名
+   * @param {object} config - 配置对象
  * @returns {MCPConfig}
  */
 export function fromRemoteConfig(name, config) {
@@ -88,7 +96,7 @@ export function fromRemoteConfig(name, config) {
 /**
  * 检测服务器类型
  * @param {object} config - 配置对象
- * @returns {string} 服务器类�? */
+ * @returns {string} 服务器类�? */
 export function detectType(config) {
   // 显式指定类型
   if (config.type === 'local' || config.type === 'stdio') {
@@ -106,13 +114,14 @@ export function detectType(config) {
 }
 
 /**
- * �?Claude Code 配置格式转换
- * @param {string} name - 服务器名�? * @param {object} config - Claude Code 格式配置
- * @returns {MCPConfig|null} 转换后的配置，或 null 如果不支�? */
+ * �?Claude Code 配置格式转换
+ * @param {string} name - 服务器名
+   * @param {object} config - Claude Code 格式配置
+ * @returns {MCPConfig|null} 转换后的配置，或 null 如果不支�? */
 export function fromClaudeConfig(name, config) {
   if (!config || typeof config !== 'object') return null
 
-  // 不支�?SSE 传输
+  // 不支�?SSE 传输
   if (config.type === 'sse') return null
 
   const args = Array.isArray(config.args) ? config.args : []
@@ -120,7 +129,8 @@ export function fromClaudeConfig(name, config) {
   const environment = config.environment || config.env
   const timeout = typeof config.timeout === 'number' ? config.timeout : undefined
 
-  // 本地服务�?  if (typeof config.command === 'string') {
+  // 本地服务�
+  if (typeof config.command === 'string') {
     return {
       name,
       type: MCPServerType.LOCAL,
@@ -131,7 +141,8 @@ export function fromClaudeConfig(name, config) {
     }
   }
 
-  // 远程服务�?  if (typeof config.url === 'string') {
+  // 远程服务�
+  if (typeof config.url === 'string') {
     return {
       name,
       type: MCPServerType.REMOTE,

@@ -19,34 +19,34 @@ describe('ToolSchema', () => {
     assert.ok(!s.validate(null).valid)
   })
 
-  it('应验证数�?, () => {
+  it('应验证数�', () => {
     const s = schema.number()
     assert.ok(s.validate(42).valid)
     assert.ok(!s.validate('hello').valid)
     assert.ok(s.validate(3.14).valid)
   })
 
-  it('应验证整�?, () => {
+  it('应验证整�', () => {
     const s = schema.number().int()
     assert.ok(s.validate(42).valid)
     assert.ok(!s.validate(3.14).valid)
   })
 
-  it('应验证布尔�?, () => {
+  it('应验证布尔�', () => {
     const s = schema.boolean()
     assert.ok(s.validate(true).valid)
     assert.ok(s.validate(false).valid)
     assert.ok(!s.validate('true').valid)
   })
 
-  it('应验证数�?, () => {
+  it('应验证数�', () => {
     const s = schema.array(schema.string())
     assert.ok(s.validate(['a', 'b']).valid)
     assert.ok(!s.validate([1, 2]).valid)
     assert.ok(!s.validate('not array').valid)
   })
 
-  it('应验证对�?, () => {
+  it('应验证对�', () => {
     const s = schema.object({
       name: schema.string(),
       age: schema.number(),
@@ -55,7 +55,7 @@ describe('ToolSchema', () => {
     assert.ok(!s.validate({ name: 'test' }).valid) // 缺少 age
   })
 
-  it('应验证必填字�?, () => {
+  it('应验证必填字�', () => {
     const s = schema.object({
       name: schema.string(),
     }, { required: ['name'] })
@@ -69,7 +69,7 @@ describe('ToolSchema', () => {
     assert.ok(!s.validate('d').valid)
   })
 
-  it('应验证数字范�?, () => {
+  it('应验证数字范�', () => {
     const s = schema.number().min(0).max(100)
     assert.ok(s.validate(50).valid)
     assert.ok(!s.validate(-1).valid)
@@ -82,7 +82,7 @@ describe('ToolSchema', () => {
     assert.ok(s.validate('hello').valid)
   })
 
-  it('默认值应在未提供时使�?, () => {
+  it('默认值应在未提供时使�', () => {
     const s = schema.string().default('default')
     const result = s.validate(undefined)
     assert.ok(result.valid)
@@ -96,7 +96,7 @@ describe('ToolSchema', () => {
     assert.strictEqual(json.description, 'A string')
   })
 
-  it('应验证工具输�?, () => {
+  it('应验证工具输�', () => {
     const inputSchema = {
       name: schema.string(),
       count: schema.number().int(),
@@ -107,7 +107,7 @@ describe('ToolSchema', () => {
     assert.strictEqual(result.data.count, 5)
   })
 
-  it('工具输入验证应捕获错�?, () => {
+  it('工具输入验证应捕获错�', () => {
     const inputSchema = {
       name: schema.string(),
       count: schema.number(),
@@ -127,7 +127,7 @@ describe('CustomToolLoader', () => {
     loader = new CustomToolLoader({ cwd: tempDir, globalDir: join(tempDir, 'global') })
   })
 
-  it('应创建工�?, () => {
+  it('应创建工�', () => {
     const tool = createTool({
       name: 'test',
       description: 'Test tool',
@@ -138,15 +138,15 @@ describe('CustomToolLoader', () => {
     assert.strictEqual(tool.description, 'Test tool')
   })
 
-  it('缺少描述应抛出错�?, () => {
+  it('缺少描述应抛出错�', () => {
     assert.throws(() => createTool({ execute: async () => {} }), /description/)
   })
 
-  it('缺少 execute 应抛出错�?, () => {
+  it('缺少 execute 应抛出错�', () => {
     assert.throws(() => createTool({ description: 'test' }), /execute/)
   })
 
-  it('应从空目录加�?, async () => {
+  it('应从空目录加�', async () => {
     const tools = await loader.loadFromDirectory(join(tempDir, 'empty'))
     assert.strictEqual(tools.size, 0)
   })
@@ -167,7 +167,7 @@ describe('CustomToolLoader', () => {
     assert.ok(tools.has('test'))
   })
 
-  it('应验证工具输�?, () => {
+  it('应验证工具输�', () => {
     const tool = {
       name: 'test',
       inputSchema: { input: schema.string() },
@@ -179,7 +179,7 @@ describe('CustomToolLoader', () => {
     assert.ok(!invalid.valid)
   })
 
-  it('应执行工�?, async () => {
+  it('应执行工�', async () => {
     const tool = {
       name: 'test',
       inputSchema: { input: schema.string() },
@@ -190,7 +190,7 @@ describe('CustomToolLoader', () => {
     assert.strictEqual(result.isError, undefined)
   })
 
-  it('执行失败应返回错�?, async () => {
+  it('执行失败应返回错�', async () => {
     const tool = {
       name: 'test',
       inputSchema: {},
@@ -201,7 +201,7 @@ describe('CustomToolLoader', () => {
     assert.ok(result.output.includes('Test error'))
   })
 
-  it('输入验证失败应返回错�?, async () => {
+  it('输入验证失败应返回错�', async () => {
     const tool = {
       name: 'test',
       inputSchema: { input: schema.number() },
@@ -225,7 +225,7 @@ describe('ToolContext', () => {
     assert.strictEqual(ctx.directory, '/test')
   })
 
-  it('应使用默认�?, () => {
+  it('应使用默认�', () => {
     const ctx = createToolContext()
     assert.strictEqual(ctx.agent, 'build')
     assert.ok(ctx.directory)

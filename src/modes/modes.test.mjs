@@ -15,7 +15,7 @@ describe('ModeRegistry', () => {
     registry = new ModeRegistry()
   })
 
-  it('应注册内置模�?, () => {
+  it('应注册内置模�', () => {
     assert.ok(registry.get('build'))
     assert.ok(registry.get('plan'))
     assert.ok(registry.get('compose'))
@@ -23,12 +23,12 @@ describe('ModeRegistry', () => {
     assert.ok(registry.get('explore'))
   })
 
-  it('应列出所有模�?, () => {
+  it('应列出所有模�', () => {
     const modes = registry.list()
     assert.ok(modes.length >= 5)
   })
 
-  it('应列出初级模�?, () => {
+  it('应列出初级模�', () => {
     const primaries = registry.listPrimary()
     assert.ok(primaries.length >= 3)
     assert.ok(primaries.some(m => m.name === 'build'))
@@ -43,31 +43,31 @@ describe('ModeRegistry', () => {
     assert.ok(subagents.some(m => m.name === 'explore'))
   })
 
-  it('Build 模式应允许所有工�?, () => {
+  it('Build 模式应允许所有工�', () => {
     assert.strictEqual(registry.checkToolPermission('build', 'Bash'), ToolPermission.ALLOW)
     assert.strictEqual(registry.checkToolPermission('build', 'FileWrite'), ToolPermission.ALLOW)
     assert.strictEqual(registry.checkToolPermission('build', 'FileEdit'), ToolPermission.ALLOW)
   })
 
-  it('Plan 模式应禁止写入工�?, () => {
+  it('Plan 模式应禁止写入工�', () => {
     assert.strictEqual(registry.checkToolPermission('plan', 'FileWrite'), ToolPermission.DENY)
     assert.strictEqual(registry.checkToolPermission('plan', 'FileEdit'), ToolPermission.DENY)
     assert.strictEqual(registry.checkToolPermission('plan', 'NotebookEdit'), ToolPermission.DENY)
     assert.strictEqual(registry.checkToolPermission('plan', 'Bash'), ToolPermission.DENY)
   })
 
-  it('Plan 模式应允许读取工�?, () => {
+  it('Plan 模式应允许读取工�', () => {
     assert.strictEqual(registry.checkToolPermission('plan', 'FileRead'), ToolPermission.ALLOW)
     assert.strictEqual(registry.checkToolPermission('plan', 'Grep'), ToolPermission.ALLOW)
     assert.strictEqual(registry.checkToolPermission('plan', 'Glob'), ToolPermission.ALLOW)
   })
 
-  it('Compose 模式应允许所有工�?, () => {
+  it('Compose 模式应允许所有工�', () => {
     assert.strictEqual(registry.checkToolPermission('compose', 'Bash'), ToolPermission.ALLOW)
     assert.strictEqual(registry.checkToolPermission('compose', 'FileWrite'), ToolPermission.ALLOW)
   })
 
-  it('Explore 模式应只允许白名单工�?, () => {
+  it('Explore 模式应只允许白名单工�', () => {
     assert.strictEqual(registry.checkToolPermission('explore', 'Grep'), ToolPermission.ALLOW)
     assert.strictEqual(registry.checkToolPermission('explore', 'Glob'), ToolPermission.ALLOW)
     assert.strictEqual(registry.checkToolPermission('explore', 'FileRead'), ToolPermission.ALLOW)
@@ -88,14 +88,14 @@ describe('ModeRegistry', () => {
     assert.strictEqual(registry.isToolAllowlisted('build', 'AnyTool'), true)
   })
 
-  it('应获取模式的可用技�?, () => {
+  it('应获取模式的可用技�', () => {
     const skills = registry.getSkills('compose')
     assert.ok(skills.length === 13)
     assert.ok(skills.includes('compose:tdd'))
     assert.ok(skills.includes('compose:debug'))
   })
 
-  it('应获取下一个初级模�?, () => {
+  it('应获取下一个初级模�', () => {
     const next = registry.getNextPrimary('build')
     assert.ok(next)
     assert.strictEqual(next.name, 'plan')
@@ -122,7 +122,7 @@ describe('ModeRegistry', () => {
     assert.strictEqual(registry.checkToolPermission('custom', 'Bash'), ToolPermission.DENY)
   })
 
-  it('注册重复模式应抛出错�?, () => {
+  it('注册重复模式应抛出错�', () => {
     assert.throws(() => {
       registry.register('build', { description: 'Duplicate' })
     }, /already exists/)
@@ -137,7 +137,7 @@ describe('ModeSwitcher', () => {
     switcher = new ModeSwitcher()
   })
 
-  it('应初始化�?build 模式', () => {
+  it('应初始化�?build 模式', () => {
     assert.strictEqual(switcher.getCurrentName(), 'build')
   })
 
@@ -161,7 +161,7 @@ describe('ModeSwitcher', () => {
     assert.strictEqual(switcher.getCurrentName(), 'build')
   })
 
-  it('应触�?modeChange 事件', () => {
+  it('应触�?modeChange 事件', () => {
     let eventFired = false
     let eventData = null
     switcher.on('modeChange', (data) => {
@@ -176,7 +176,7 @@ describe('ModeSwitcher', () => {
     assert.strictEqual(eventData.reason, 'test')
   })
 
-  it('应切换到下一个初级模�?, () => {
+  it('应切换到下一个初级模�', () => {
     switcher.switchNext()
     assert.strictEqual(switcher.getCurrentName(), 'plan')
 
@@ -187,7 +187,7 @@ describe('ModeSwitcher', () => {
     assert.strictEqual(switcher.getCurrentName(), 'build')
   })
 
-  it('应记录切换历�?, () => {
+  it('应记录切换历�', () => {
     switcher.switchTo('plan')
     switcher.switchTo('compose')
     switcher.switchTo('build')
@@ -199,13 +199,13 @@ describe('ModeSwitcher', () => {
     assert.strictEqual(history[2].mode, 'build')
   })
 
-  it('应清空历�?, () => {
+  it('应清空历�', () => {
     switcher.switchTo('plan')
     switcher.clearHistory()
     assert.strictEqual(switcher.getHistory().length, 0)
   })
 
-  it('应检查当前模�?, () => {
+  it('应检查当前模�', () => {
     assert.strictEqual(switcher.isBuild(), true)
     assert.strictEqual(switcher.isPlan(), false)
 
@@ -214,7 +214,7 @@ describe('ModeSwitcher', () => {
     assert.strictEqual(switcher.isBuild(), false)
   })
 
-  it('应检查工具是否可�?, () => {
+  it('应检查工具是否可�', () => {
     assert.strictEqual(switcher.canUseTool('Bash'), true)
     assert.strictEqual(switcher.canUseTool('FileWrite'), true)
 
@@ -224,14 +224,14 @@ describe('ModeSwitcher', () => {
     assert.strictEqual(switcher.canUseTool('FileRead'), true)
   })
 
-  it('应检查只读模�?, () => {
+  it('应检查只读模�', () => {
     assert.strictEqual(switcher.isReadOnly(), false)
 
     switcher.switchTo('plan')
     assert.strictEqual(switcher.isReadOnly(), true)
   })
 
-  it('应获取状态摘�?, () => {
+  it('应获取状态摘�', () => {
     const status = switcher.getStatus()
     assert.strictEqual(status.currentMode, 'build')
     assert.ok(status.description)
@@ -247,19 +247,19 @@ describe('ComposeMode', () => {
     compose = new ComposeMode()
   })
 
-  it('应注册内置技�?, () => {
+  it('应注册内置技�', () => {
     const skills = compose.listSkills()
     assert.ok(skills.length >= 13)
   })
 
-  it('应获取技能定�?, () => {
+  it('应获取技能定�', () => {
     const skill = compose.getSkill('compose:tdd')
     assert.ok(skill)
     assert.strictEqual(skill.name, 'compose:tdd')
     assert.strictEqual(skill.category, 'test')
   })
 
-  it('应按类别列出技�?, () => {
+  it('应按类别列出技�', () => {
     const categories = compose.listSkillsByCategory()
     assert.ok(categories.test)
     assert.ok(categories.debug)
@@ -267,30 +267,30 @@ describe('ComposeMode', () => {
     assert.ok(categories.meta)
   })
 
-  it('应根据输入匹配技�?, () => {
-    const skill = compose.matchSkill('让我�?TDD 方式实现')
+  it('应根据输入匹配技�', () => {
+    const skill = compose.matchSkill('让我�?TDD 方式实现')
     assert.ok(skill)
     assert.strictEqual(skill.name, 'compose:tdd')
   })
 
-  it('应匹配调试技�?, () => {
+  it('应匹配调试技�', () => {
     const skill = compose.matchSkill('帮我调试这个 bug')
     assert.ok(skill)
     assert.strictEqual(skill.name, 'compose:debug')
   })
 
-  it('应匹配计划技�?, () => {
-    const skill = compose.matchSkill('帮我制定一个实施计�?)
+  it('应匹配计划技�', () => {
+    const skill = compose.matchSkill('帮我制定一个实施计')
     assert.ok(skill)
     assert.strictEqual(skill.name, 'compose:plan')
   })
 
   it('无匹配时返回 null', () => {
-    const skill = compose.matchSkill('今天天气怎么�?)
+    const skill = compose.matchSkill('今天天气怎么')
     assert.strictEqual(skill, null)
   })
 
-  it('应执行技�?, async () => {
+  it('应执行技�', async () => {
     const result = await compose.executeSkill('compose:tdd', 'test input')
     assert.ok(result)
     assert.ok(result.instructions)
@@ -306,7 +306,7 @@ describe('ComposeMode', () => {
     }
   })
 
-  it('应触发技能事�?, async () => {
+  it('应触发技能事�', async () => {
     let startFired = false
     let completeFired = false
 
@@ -318,7 +318,7 @@ describe('ComposeMode', () => {
     assert.strictEqual(completeFired, true)
   })
 
-  it('应注册自定义技�?, () => {
+  it('应注册自定义技�', () => {
     compose.registerSkill('compose:custom', {
       description: 'Custom skill',
       category: 'custom',
@@ -337,7 +337,7 @@ describe('ComposeMode', () => {
     }, /already exists/)
   })
 
-  it('应获取技能帮助信�?, () => {
+  it('应获取技能帮助信�', () => {
     const help = compose.getSkillsHelp()
     assert.ok(help.includes('Compose Skills'))
     assert.ok(help.includes('compose:tdd'))

@@ -70,6 +70,30 @@ export class FileReference {
     return files
   }
 
+  /**
+   * 模糊匹配评分，用于文件引用补全排序
+   */
+  _fuzzyScore(query, name, relativePath) {
+    if (!query) return 1
+    const needle = query.toLowerCase()
+    const fileName = name.toLowerCase()
+    const rel = relativePath.toLowerCase()
+
+    if (fileName === needle || rel === needle) return 100
+    if (fileName.startsWith(needle) || rel.startsWith(needle)) return 85
+    if (fileName.includes(needle) || rel.includes(needle)) return 60
+
+    let pos = 0
+    let score = 0
+    for (const ch of needle) {
+      const next = rel.indexOf(ch, pos)
+      if (next === -1) return 0
+      score += Math.max(1, 10 - (next - pos))
+      pos = next + 1
+    }
+    return score
+  }
+
   async _walkDir(dir, files, depth, maxDepth) {
     if (depth > maxDepth) return
     try {

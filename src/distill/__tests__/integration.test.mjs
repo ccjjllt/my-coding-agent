@@ -3,9 +3,10 @@ import assert from 'node:assert/strict'
 import { DistillManager } from '../DistillManager.mjs'
 
 describe('Distill System Integration', () => {
-  it('has run and status methods', () => {
-    const manager = new DistillManager()
-    assert.equal(typeof manager.run, 'function')
-    assert.equal(typeof manager.getStatus, 'function')
+  it('exports run/getStatus/close', () => {
+    const m = new DistillManager()
+    assert.equal(typeof m.run, 'function')
+    assert.equal(typeof m.getStatus, 'function')
+    assert.equal(typeof m.close, 'function')
   })
 })

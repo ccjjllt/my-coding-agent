@@ -31,7 +31,7 @@ describe('CommandDefinition', () => {
     assert.strictEqual(cmd.source, 'command')
   })
 
-  it('缺少 template 应抛出错�?, () => {
+  it('缺少 template 应抛出错', () => {
     assert.throws(() => fromJSON('test', { description: 'No template' }), /requires a template/)
   })
 
@@ -48,7 +48,7 @@ Review the code in $ARGUMENTS`)
     assert.ok(cmd.template.includes('$ARGUMENTS'))
   })
 
-  it('应解�?frontmatter', () => {
+  it('应解?frontmatter', () => {
     const { frontmatter, body } = parseFrontmatter(`---
 description: Test command
 agent: build
@@ -62,13 +62,13 @@ This is the template`)
     assert.ok(body.includes('This is the template'))
   })
 
-  it('�?frontmatter 应返回原始内�?, () => {
+  it('?frontmatter 应返回原始内', () => {
     const { frontmatter, body } = parseFrontmatter('Just a template')
     assert.deepStrictEqual(frontmatter, {})
     assert.strictEqual(body, 'Just a template')
   })
 
-  it('应提取参数提�?, () => {
+  it('应提取参数提', () => {
     const hints1 = extractHints('Create $ARGUMENTS component')
     assert.ok(hints1.includes('$ARGUMENTS'))
 
@@ -77,7 +77,7 @@ This is the template`)
     assert.ok(hints2.includes('$2'))
   })
 
-  it('应验证命令定�?, () => {
+  it('应验证命令定', () => {
     const valid = validateCommand({ name: 'test', template: 'Run tests' })
     assert.strictEqual(valid.valid, true)
 
@@ -96,7 +96,7 @@ describe('CommandLoader', () => {
     loader = new CommandLoader({ cwd: tempDir, globalDir: join(tempDir, 'global') })
   })
 
-  it('应加载内置命�?, async () => {
+  it('应加载内置命', async () => {
     await loader.load()
     assert.ok(loader.get('init'))
     assert.ok(loader.get('review'))
@@ -132,13 +132,13 @@ Deploy the app to $ARGUMENTS`)
     assert.strictEqual(loader.get('deploy').description, 'Deploy application')
   })
 
-  it('应列出所有命�?, async () => {
+  it('应列出所有命', async () => {
     await loader.load({ command: { test: { template: 'test' } } })
     const list = loader.list()
     assert.ok(list.length >= 4) // 3 builtin + 1 custom
   })
 
-  it('应搜索命�?, async () => {
+  it('应搜索命', async () => {
     await loader.load({ command: { deploy: { template: 'deploy', description: 'Deploy app' } } })
     const results = loader.search('deploy')
     assert.ok(results.length > 0)
@@ -150,7 +150,7 @@ Deploy the app to $ARGUMENTS`)
     assert.ok(loader.get('custom'))
   })
 
-  it('应删除命�?, async () => {
+  it('应删除命', async () => {
     await loader.load()
     loader.register('temp', { template: 'Temp' })
     loader.unregister('temp')
@@ -165,38 +165,38 @@ describe('CommandTemplate', () => {
     template = new CommandTemplate({ cwd: process.cwd(), silent: true })
   })
 
-  it('应替�?$ARGUMENTS', async () => {
+  it('应替?$ARGUMENTS', async () => {
     const result = await template.process('Create $ARGUMENTS', 'Button')
     assert.strictEqual(result, 'Create Button')
   })
 
-  it('应替换位置参�?, async () => {
+  it('应替换位置参', async () => {
     const result = await template.process('Create $1 in $2', 'Button src')
     assert.strictEqual(result, 'Create Button in src')
   })
 
-  it('应支持引号参�?, async () => {
+  it('应支持引号参', async () => {
     const result = await template.process('$1', '"hello world"')
     assert.strictEqual(result, 'hello world')
   })
 
-  it('未提供的参数应替换为�?, async () => {
+  it('未提供的参数应替换为', async () => {
     const result = await template.process('$1 and $2', 'only-first')
     assert.strictEqual(result, 'only-first and ')
   })
 
-  it('应注�?Shell 输出', async () => {
+  it('应注?Shell 输出', async () => {
     const result = await template.process('Current dir: !`pwd`')
     assert.ok(result.includes('Current dir:'))
     assert.ok(!result.includes('!`pwd`'))
   })
 
-  it('Shell 命令失败应优雅处�?, async () => {
+  it('Shell 命令失败应优雅处', async () => {
     const result = await template.process('Result: !`nonexistent-command-xyz`')
     assert.ok(result.includes('[Command failed:'))
   })
 
-  it('应注入文件引�?, async () => {
+  it('应注入文件引', async () => {
     const testFile = join(process.cwd(), 'test-inject.txt')
     writeFileSync(testFile, 'File content here')
 
@@ -209,7 +209,7 @@ describe('CommandTemplate', () => {
     }
   })
 
-  it('不存在的文件应保留原始引�?, async () => {
+  it('不存在的文件应保留原始引', async () => {
     const result = await template.process('Check @nonexistent.txt')
     assert.ok(result.includes('@nonexistent.txt'))
   })

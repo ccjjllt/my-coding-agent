@@ -1,8 +1,8 @@
 // ============================================================
-// Proactive �?主动式代理功�?//
-// 功能�?// - 自动建议（基于上下文�?// - 智能操作推荐
+// Proactive �?主动式代理功�?//
+// 功能�?// - 自动建议（基于上下文�?// - 智能操作推荐
 // - 后台任务管理
-// - 预测性操�?// ============================================================
+// - 预测性操�?// ============================================================
 
 import { EventEmitter } from 'events'
 import { join } from 'path'
@@ -13,15 +13,19 @@ import { join } from 'path'
  * @property {string} type - 建议类型
  * @property {string} title - 标题
  * @property {string} description - 描述
- * @property {string} command - 建议执行的命�? * @property {number} priority - 优先�?(1-10)
+ * @property {string} command - 建议执行的命
+   * @property {number} priority - 优先�?(1-10)
  * @property {string} reason - 推荐原因
  */
 
 /**
  * @typedef {Object} BackgroundTask
  * @property {string} id - 任务 ID
- * @property {string} name - 任务�? * @property {string} command - 命令
- * @property {'running'|'completed'|'failed'} status - 状�? * @property {number} startTime - 开始时�? * @property {number} [endTime] - 结束时间
+ * @property {string} name - 任务
+   * @property {string} command - 命令
+ * @property {'running'|'completed'|'failed'} status - 状
+   * @property {number} startTime - 开始时
+   * @property {number} [endTime] - 结束时间
  * @property {string} [output] - 输出
  */
 
@@ -97,7 +101,8 @@ export class ProactiveAgent extends EventEmitter {
       }))
     }
 
-    // 5. 类型检查建�?    if (context.hasTypeScript && !context.typesRan) {
+    // 5. 类型检查建�
+    if (context.hasTypeScript && !context.typesRan) {
       suggestions.push(this._createSuggestion({
         type: 'typecheck',
         title: 'Run type check',
@@ -216,13 +221,13 @@ export class ProactiveAgent extends EventEmitter {
   }
 
   /**
-   * 获取后台任务状�?   */
+   * 获取后台任务状�?   */
   getTaskStatus(taskId) {
     return this.backgroundTasks.get(taskId) || null
   }
 
   /**
-   * 列出所有后台任�?   */
+   * 列出所有后台任�?   */
   listBackgroundTasks() {
     return Array.from(this.backgroundTasks.values())
   }
@@ -234,7 +239,8 @@ export class ProactiveAgent extends EventEmitter {
     const task = this.backgroundTasks.get(taskId)
     if (!task || task.status !== 'running') return false
 
-    // 这里需要实际的进程句柄来杀死进�?    task.status = 'cancelled'
+    // 这里需要实际的进程句柄来杀死进�
+    task.status = 'cancelled'
     task.endTime = Date.now()
     this.emit('task:cancel', task)
 

@@ -644,7 +644,8 @@ export class SessionStore {
       cost: row.cost,
       error: row.error ? JSON.parse(row.error) : null,
       metadata: row.metadata ? JSON.parse(row.metadata) : null,
-      parts: [], // 由调用者填?    }
+      parts: [], // 由调用者填?
+        }
   }
 
   _rowToPart(row) {

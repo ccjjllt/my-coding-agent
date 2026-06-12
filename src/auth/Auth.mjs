@@ -1,5 +1,5 @@
 // ============================================================
-// Auth �?认证系统
+// Auth �?认证系统
 // OAuth + API Key 管理
 // ============================================================
 
@@ -21,16 +21,19 @@ export class Auth {
   }
 
   async getApiKey(provider) {
-    // 1. 检查内存缓�?    if (this.credentials.has(provider)) {
+    // 1. 检查内存缓�
+    if (this.credentials.has(provider)) {
       return this.credentials.get(provider)
     }
 
-    // 2. 检查环境变�?    const envKey = `${provider.toUpperCase()}_API_KEY`
+    // 2. 检查环境变�
+    const envKey = `${provider.toUpperCase()}_API_KEY`
     if (process.env[envKey]) {
       return process.env[envKey]
     }
 
-    // 3. 检查凭证文�?    const creds = await this._readCredentials()
+    // 3. 检查凭证文�
+    const creds = await this._readCredentials()
     if (creds[provider]?.apiKey) {
       return creds[provider].apiKey
     }

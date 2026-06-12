@@ -1,8 +1,8 @@
 // ============================================================
-// Worktree �?Git Worktree 隔离系统
+// Worktree �?Git Worktree 隔离系统
 //
-// 功能�?// - 创建隔离工作空间
-// - 工作树生命周期管�?// - 符号链接优化（避�?node_modules 重复�?// - 自动清理旧工作树
+// 功能�?// - 创建隔离工作空间
+// - 工作树生命周期管�?// - 符号链接优化（避�?node_modules 重复�?// - 自动清理旧工作树
 // - 会话绑定
 // ============================================================
 
@@ -15,14 +15,17 @@ import { getGit } from '../git/Git.mjs'
 /**
  * @typedef {Object} WorktreeConfig
  * @property {string} baseDir - 工作树基础目录
- * @property {string} maxAge - 最大存活时间（毫秒�? * @property {number} maxCount - 最大工作树数量
+ * @property {string} maxAge - 最大存活时间（毫秒
+   * @property {number} maxCount - 最大工作树数量
  * @property {boolean} symlinkNodeModules - 是否符号链接 node_modules
  */
 
 /**
  * @typedef {Object} WorktreeInfo
- * @property {string} id - 工作�?ID
- * @property {string} path - 工作树路�? * @property {string} branch - 分支�? * @property {string} sessionId - 关联的会�?ID
+ * @property {string} id - 工作�?ID
+ * @property {string} path - 工作树路
+   * @property {string} branch - 分支
+   * @property {string} sessionId - 关联的会�?ID
  * @property {number} createdAt - 创建时间
  * @property {string} description - 描述
  */
@@ -30,13 +33,13 @@ import { getGit } from '../git/Git.mjs'
 export class Worktree {
   constructor(options = {}) {
     this.baseDir = options.baseDir || join(process.cwd(), '.cc', 'worktrees')
-    this.maxAge = options.maxAge || 30 * 24 * 60 * 60 * 1000 // 30 �?    this.maxCount = options.maxCount || 10
+    this.maxAge = options.maxAge || 30 * 24 * 60 * 60 * 1000 // 30 �?    this.maxCount = options.maxCount || 10
     this.symlinkNodeModules = options.symlinkNodeModules !== false
     this._initialized = false
   }
 
   // ================================================================
-  // 初始�?  // ================================================================
+  // 初始�?  // ================================================================
 
   async ensureDir() {
     if (this._initialized) return
@@ -45,10 +48,10 @@ export class Worktree {
   }
 
   // ================================================================
-  // 创建工作�?  // ================================================================
+  // 创建工作�?  // ================================================================
 
   /**
-   * 创建新的工作�?   */
+   * 创建新的工作�?   */
   async create(options = {}) {
     await this.ensureDir()
 
@@ -64,9 +67,11 @@ export class Worktree {
     const description = options.description || `Worktree ${id}`
     const sessionId = options.sessionId || null
 
-    // 创建工作树目�?    const worktreePath = join(this.baseDir, id)
+    // 创建工作树目�
+    const worktreePath = join(this.baseDir, id)
 
-    // 创建 git 工作�?    const result = await git.worktreeAdd(worktreePath, branch)
+    // 创建 git 工作�
+    const result = await git.worktreeAdd(worktreePath, branch)
     if (!result.success) {
       throw new Error(`Failed to create worktree: ${result.error}`)
     }
@@ -76,7 +81,8 @@ export class Worktree {
       await this._symlinkNodeModules(root, worktreePath)
     }
 
-    // 保存元数�?    const info = {
+    // 保存元数�
+    const info = {
       id,
       path: worktreePath,
       branch,
@@ -94,14 +100,15 @@ export class Worktree {
   }
 
   /**
-   * 恢复工作树（从元数据�?   */
+   * 恢复工作树（从元数据�?   */
   async resume(id) {
     const info = await this.getMetadata(id)
     if (!info) {
       throw new Error(`Worktree not found: ${id}`)
     }
 
-    // 检查目录是否存�?    if (!existsSync(info.path)) {
+    // 检查目录是否存�
+    if (!existsSync(info.path)) {
       throw new Error(`Worktree directory not found: ${info.path}`)
     }
 
@@ -160,7 +167,7 @@ export class Worktree {
   // ================================================================
 
   /**
-   * 删除工作�?   */
+   * 删除工作�?   */
   async remove(id, force = false) {
     const info = await this.getMetadata(id)
     if (!info) {
@@ -169,9 +176,11 @@ export class Worktree {
 
     const git = getGit(info.sourceRoot)
 
-    // 删除 git 工作�?    await git.worktreeRemove(info.path, force)
+    // 删除 git 工作�
+    await git.worktreeRemove(info.path, force)
 
-    // 删除元数据目�?    const metaDir = join(this.baseDir, id)
+    // 删除元数据目�
+    const metaDir = join(this.baseDir, id)
     if (existsSync(metaDir)) {
       await this._removeDir(metaDir)
     }
@@ -203,7 +212,7 @@ export class Worktree {
   // ================================================================
 
   /**
-   * 获取工作树中的文件列�?   */
+   * 获取工作树中的文件列�?   */
   async listFiles(id) {
     const info = await this.getMetadata(id)
     if (!info || !existsSync(info.path)) return []
@@ -214,7 +223,7 @@ export class Worktree {
   }
 
   /**
-   * 读取工作树中的文�?   */
+   * 读取工作树中的文�?   */
   async readFile(id, filePath) {
     const info = await this.getMetadata(id)
     if (!info) return null
@@ -229,7 +238,7 @@ export class Worktree {
   }
 
   /**
-   * 写入工作树中的文�?   */
+   * 写入工作树中的文�?   */
   async writeFile(id, filePath, content) {
     const info = await this.getMetadata(id)
     if (!info) {
@@ -274,7 +283,8 @@ export class Worktree {
     const worktrees = await this.list()
     const now = Date.now()
 
-    // 按时间排序，删除过期�?    for (const wt of worktrees) {
+    // 按时间排序，删除过期�
+    for (const wt of worktrees) {
       if (now - wt.createdAt > this.maxAge) {
         try {
           await this.remove(wt.id, true)

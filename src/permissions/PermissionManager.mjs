@@ -1,5 +1,5 @@
 // ============================================================
-// PermissionManager �?权限管理�?// ask/allow/deny 流程、审批跟踪、代理权限覆�?// ============================================================
+// PermissionManager �?权限管理�?// ask/allow/deny 流程、审批跟踪、代理权限覆�?// ============================================================
 
 import { EventEmitter } from 'events'
 import { PermissionAction, fromConfig, mergeRulesets } from './PermissionRules.mjs'
@@ -17,29 +17,32 @@ import { checkPermission, evaluate, detectDoomLoop } from './PermissionEvaluator
  */
 
 /**
- * 权限管理�? * - 管理全局和代理权�? * - 处理 ask/allow/deny 流程
- * - 跟踪审批状�? * - 检�?doom loop
+ * 权限管理
+   * - 管理全局和代理权
+   * - 处理 ask/allow/deny 流程
+ * - 跟踪审批状
+   * - 检�?doom loop
  */
 export class PermissionManager extends EventEmitter {
   constructor(options = {}) {
     super()
 
-    /** @type {Array} 全局规则�?*/
+    /** @type {Array} 全局规则�?*/
     this.globalRuleset = []
 
-    /** @type {Map<string, Array>} 代理规则�?*/
+    /** @type {Map<string, Array>} 代理规则�?*/
     this.agentRulesets = new Map()
 
     /** @type {Array} 已批准的模式（会话级别） */
     this.approved = []
 
-    /** @type {Map<string, PermissionRequest>} 待处理请�?*/
+    /** @type {Map<string, PermissionRequest>} 待处理请�?*/
     this.pending = new Map()
 
-    /** @type {Array} 最近的工具调用记录（用�?doom loop 检测） */
+    /** @type {Array} 最近的工具调用记录（用�?doom loop 检测） */
     this.recentCalls = []
 
-    /** @type {number} doom loop 阈�?*/
+    /** @type {number} doom loop 阈�?*/
     this.doomLoopThreshold = options.doomLoopThreshold || 3
 
     /** @type {number} 最大调用记录数 */
@@ -47,7 +50,8 @@ export class PermissionManager extends EventEmitter {
   }
 
   /**
-   * 从配置加载权限规�?   * @param {object|string} permissionConfig - 权限配置
+   * 从配置加载权限规
+   * @param {object|string} permissionConfig - 权限配置
    */
   loadConfig(permissionConfig) {
     this.globalRuleset = fromConfig(permissionConfig)
@@ -66,7 +70,7 @@ export class PermissionManager extends EventEmitter {
   /**
    * 获取代理的合并规则集
    * @param {string} agentName - 代理名称
-   * @returns {Array} 合并后的规则�?   */
+   * @returns {Array} 合并后的规则�?   */
   getAgentRuleset(agentName) {
     const agentRules = this.agentRulesets.get(agentName) || []
     return mergeRulesets(this.globalRuleset, agentRules)
@@ -100,7 +104,8 @@ export class PermissionManager extends EventEmitter {
    * @returns {Promise<{ allowed: boolean, action: string }>}
    */
   async request(toolName, input, agentName) {
-    // 检查权�?    const check = this.check(toolName, input, agentName)
+    // 检查权�
+    const check = this.check(toolName, input, agentName)
 
     // 直接允许
     if (check.allowed) {
@@ -112,7 +117,8 @@ export class PermissionManager extends EventEmitter {
       return { allowed: false, action: PermissionAction.DENY }
     }
 
-    // 需要确�?    if (check.needsConfirm) {
+    // 需要确�
+    if (check.needsConfirm) {
       return this._ask(toolName, input, agentName)
     }
 
@@ -120,7 +126,8 @@ export class PermissionManager extends EventEmitter {
   }
 
   /**
-   * 向用户请求确�?   * @private
+   * 向用户请求确
+   * @private
    */
   _ask(toolName, input, agentName) {
     return new Promise((resolve) => {
@@ -183,7 +190,7 @@ export class PermissionManager extends EventEmitter {
   }
 
   /**
-   * 记录工具调用（用�?doom loop 检测）
+   * 记录工具调用（用�?doom loop 检测）
    * @param {string} toolName - 工具名称
    * @param {object} input - 工具输入
    */
@@ -191,13 +198,14 @@ export class PermissionManager extends EventEmitter {
     const inputKey = this._buildPattern(toolName, input)
     this.recentCalls.push({ tool: toolName, inputKey, timestamp: Date.now() })
 
-    // 限制记录�?    if (this.recentCalls.length > this.maxRecentCalls) {
+    // 限制记录�
+    if (this.recentCalls.length > this.maxRecentCalls) {
       this.recentCalls = this.recentCalls.slice(-this.maxRecentCalls)
     }
   }
 
   /**
-   * 检�?doom loop
+   * 检�?doom loop
    * @param {string} toolName - 工具名称
    * @param {object} input - 工具输入
    * @returns {{ detected: boolean, count: number }}
@@ -208,13 +216,13 @@ export class PermissionManager extends EventEmitter {
   }
 
   /**
-   * 清空已批准列�?   */
+   * 清空已批准列�?   */
   clearApproved() {
     this.approved = []
   }
 
   /**
-   * 获取状态摘�?   */
+   * 获取状态摘�?   */
   getStatus() {
     return {
       globalRules: this.globalRuleset.length,

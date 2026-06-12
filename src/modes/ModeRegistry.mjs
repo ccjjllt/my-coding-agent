@@ -1,5 +1,5 @@
 // ============================================================
-// ModeRegistry �?工作模式注册�?// 定义 Build/Plan/Compose 模式的权限和工具限制
+// ModeRegistry �?工作模式注册�?// 定义 Build/Plan/Compose 模式的权限和工具限制
 // ============================================================
 
 /**
@@ -9,7 +9,8 @@
 export const ToolPermission = {
   ALLOW: 'allow',     // 允许执行
   DENY: 'deny',       // 禁止执行
-  ASK: 'ask',         // 需要确�?  READONLY: 'readonly', // 只读（特殊：plan 模式下允许编辑计划文件）
+  ASK: 'ask',         // 需要确�?
+  READONLY: 'readonly', // 只读（特殊：plan 模式下允许编辑计划文件）
 }
 
 /**
@@ -21,9 +22,11 @@ export const ToolPermission = {
  * @property {string} icon - 显示图标
  * @property {Object} toolPermissions - 工具权限规则
  * @property {Object} permissionOverrides - 权限模式覆盖
- * @property {string[]} disabledTools - 禁用的工具列�? * @property {string[]} enabledTools - 启用的工具列表（白名单模式）
- * @property {boolean} isPrimary - 是否为初级模式（可被用户直接选择�? * @property {boolean} isSubagent - 是否为子代理模式
- * @property {string[]} skills - Compose 模式下的可用技�? */
+ * @property {string[]} disabledTools - 禁用的工具列
+   * @property {string[]} enabledTools - 启用的工具列表（白名单模式）
+ * @property {boolean} isPrimary - 是否为初级模式（可被用户直接选择
+   * @property {boolean} isSubagent - 是否为子代理模式
+ * @property {string[]} skills - Compose 模式下的可用技�? */
 
 /**
  * 内置模式定义
@@ -31,14 +34,11 @@ export const ToolPermission = {
 const BUILTIN_MODES = {
   build: {
     name: 'build',
-    description: '默认模式，拥有完整工具权限，用于通用开发工�?,
-    color: '#fb8147',  // 橙色
+    description: '默认模式，拥有完整工具权限，用于通用开发工作',
+    color: '#fb8147',
     icon: '🔨',
     toolPermissions: {},
-    permissionOverrides: {
-      question: 'allow',
-      plan_enter: 'allow',
-    },
+    permissionOverrides: { question: 'allow', plan_enter: 'allow' },
     disabledTools: [],
     enabledTools: [],
     isPrimary: true,
@@ -48,22 +48,16 @@ const BUILTIN_MODES = {
 
   plan: {
     name: 'plan',
-    description: '规划模式，只读分析，禁止修改文件',
-    color: '#c7e2a8',  // 浅绿�?    icon: '📋',
+    description: '规划模式，只读分析并禁止写入',
+    color: '#c7e2a8',
+    icon: '📋',
     toolPermissions: {
       FileWrite: ToolPermission.DENY,
       FileEdit: ToolPermission.DENY,
       NotebookEdit: ToolPermission.DENY,
       Bash: ToolPermission.DENY,
     },
-    permissionOverrides: {
-      question: 'allow',
-      plan_exit: 'allow',
-      edit: {
-        '*': 'deny',
-        '*.md': ToolPermission.READONLY,  // 允许编辑计划文件
-      },
-    },
+    permissionOverrides: { question: 'allow', plan_exit: 'allow' },
     disabledTools: ['FileWrite', 'FileEdit', 'NotebookEdit', 'Bash'],
     enabledTools: [],
     isPrimary: true,
@@ -73,38 +67,39 @@ const BUILTIN_MODES = {
 
   compose: {
     name: 'compose',
-    description: '组合模式，通过内置技能编排工作流',
-    color: '#a7a3d8',  // 紫色
+    description: '组合模式，面向设计、计划、执行和多代理编排工作流',
+    color: '#a7a3d8',
     icon: '🎵',
     toolPermissions: {},
-    permissionOverrides: {
-      question: 'allow',
-      skill: 'allow',
-    },
+    permissionOverrides: { question: 'allow', skill: 'allow' },
     disabledTools: [],
     enabledTools: [],
     isPrimary: true,
     isSubagent: false,
     skills: [
-      'compose:tdd',        // 测试驱动开�?      'compose:debug',      // 系统化调�?      'compose:verify',     // 完成前验�?      'compose:brainstorm', // 头脑风暴
-      'compose:plan',       // 撰写计划
-      'compose:execute',    // 执行计划
-      'compose:parallel',   // 并行代理
-      'compose:review',     // 代码审查
-      'compose:feedback',   // 审查反馈
-      'compose:worktree',   // git worktree
-      'compose:merge',      // 合并分支
-      'compose:subagent',   // 子代理开�?      'compose:new-skill',  // 编写新技�?    ],
+      'compose:tdd',
+      'compose:debug',
+      'compose:verify',
+      'compose:brainstorm',
+      'compose:plan',
+      'compose:execute',
+      'compose:parallel',
+      'compose:review',
+      'compose:feedback',
+      'compose:worktree',
+      'compose:merge',
+      'compose:subagent',
+      'compose:new-skill',
+    ],
   },
 
-  // 子代理模�?  general: {
+  general: {
     name: 'general',
-    description: '通用子代理，用于研究复杂问题和执行多步任�?,
-    color: '#aac4e1',  // 浅蓝�?    icon: '🤖',
+    description: '通用子代理，用于研究复杂问题和执行多步任务',
+    color: '#aac4e1',
+    icon: '🤖',
     toolPermissions: {},
-    permissionOverrides: {
-      change_directory: 'deny',
-    },
+    permissionOverrides: { change_directory: 'deny' },
     disabledTools: [],
     enabledTools: [],
     isPrimary: false,
@@ -114,10 +109,10 @@ const BUILTIN_MODES = {
 
   explore: {
     name: 'explore',
-    description: '探索子代理，专注于代码库探索和搜�?,
-    color: '#f5c9b0',  // 浅橙�?    icon: '🔍',
+    description: '探索子代理，专注于代码库探索和搜索',
+    color: '#f5c9b0',
+    icon: '🔍',
     toolPermissions: {
-      // 默认全部禁止，白名单模式
       '*': ToolPermission.DENY,
       Grep: ToolPermission.ALLOW,
       Glob: ToolPermission.ALLOW,
@@ -144,8 +139,6 @@ const BUILTIN_MODES = {
   },
 }
 
-/**
- * 模式注册�? * - 管理所有工作模�? * - 提供模式查询和切�? * - 支持自定义模�? */
 export class ModeRegistry {
   constructor() {
     /** @type {Map<string, ModeDefinition>} */
@@ -163,7 +156,7 @@ export class ModeRegistry {
   }
 
   /**
-   * 注册自定义模�?   */
+   * 注册自定义模�?   */
   register(name, definition) {
     if (this.modes.has(name)) {
       throw new Error(`Mode "${name}" already exists`)
@@ -191,25 +184,26 @@ export class ModeRegistry {
   }
 
   /**
-   * 列出所有模�?   */
+   * 列出所有模�?   */
   list() {
     return Array.from(this.modes.values())
   }
 
   /**
-   * 列出初级模式（用户可选择�?   */
+   * 列出初级模式（用户可选择�?   */
   listPrimary() {
     return this.list().filter(m => m.isPrimary)
   }
 
   /**
-   * 列出子代理模�?   */
+   * 列出子代理模�?   */
   listSubagents() {
     return this.list().filter(m => m.isSubagent)
   }
 
   /**
-   * 检查工具在指定模式下是否允�?   * @param {string} modeName - 模式名称
+   * 检查工具在指定模式下是否允
+   * @param {string} modeName - 模式名称
    * @param {string} toolName - 工具名称
    * @returns {string} 权限级别 (allow/deny/ask/readonly)
    */
@@ -217,10 +211,12 @@ export class ModeRegistry {
     const mode = this.modes.get(modeName)
     if (!mode) return ToolPermission.DENY
 
-    // 检查工具权限规�?    const rule = mode.toolPermissions[toolName]
+    // 检查工具权限规�
+    const rule = mode.toolPermissions[toolName]
     if (rule) return rule
 
-    // 检查通配�?    const wildcard = mode.toolPermissions['*']
+    // 检查通配�
+    const wildcard = mode.toolPermissions['*']
     if (wildcard) return wildcard
 
     // 默认允许
@@ -247,21 +243,21 @@ export class ModeRegistry {
   }
 
   /**
-   * 获取模式的权限覆�?   */
+   * 获取模式的权限覆�?   */
   getPermissionOverrides(modeName) {
     const mode = this.modes.get(modeName)
     return mode?.permissionOverrides || {}
   }
 
   /**
-   * 获取模式的可用技�?   */
+   * 获取模式的可用技�?   */
   getSkills(modeName) {
     const mode = this.modes.get(modeName)
     return mode?.skills || []
   }
 
   /**
-   * 获取下一个初级模式（用于 Tab 切换�?   */
+   * 获取下一个初级模式（用于 Tab 切换�?   */
   getNextPrimary(currentMode) {
     const primaries = this.listPrimary()
     if (primaries.length === 0) return null
@@ -274,7 +270,7 @@ export class ModeRegistry {
 let _instance = null
 
 /**
- * 获取模式注册表单�? */
+ * 获取模式注册表单�? */
 export function getModeRegistry() {
   if (!_instance) {
     _instance = new ModeRegistry()

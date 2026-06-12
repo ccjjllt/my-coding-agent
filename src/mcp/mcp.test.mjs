@@ -43,7 +43,7 @@ describe('MCPConfig', () => {
     assert.strictEqual(config.enabled, true)
   })
 
-  it('缺少必要字段应抛出错�?, () => {
+  it('缺少必要字段应抛出错�', () => {
     assert.throws(() => fromConfig('test', {}), /requires a command/)
   })
 
@@ -65,7 +65,7 @@ describe('MCPConfig', () => {
     assert.deepStrictEqual(config.command, ['node', 'server.js'])
   })
 
-  it('Claude 配置不支�?SSE 应返�?null', () => {
+  it('Claude 配置不支�?SSE 应返�?null', () => {
     const config = fromClaudeConfig('test', {
       type: 'sse',
       url: 'http://localhost',
@@ -73,7 +73,7 @@ describe('MCPConfig', () => {
     assert.strictEqual(config, null)
   })
 
-  it('应验证配�?, () => {
+  it('应验证配�', () => {
     const valid = validateConfig({
       name: 'test',
       type: MCPServerType.LOCAL,
@@ -97,7 +97,7 @@ describe('MCPClient', () => {
     assert.strictEqual(client.status, MCPClientStatus.DISCONNECTED)
   })
 
-  it('应获取状�?, () => {
+  it('应获取状�', () => {
     const client = new MCPClient({
       name: 'test',
       type: MCPServerType.LOCAL,
@@ -108,7 +108,7 @@ describe('MCPClient', () => {
     assert.strictEqual(status.status, MCPClientStatus.DISCONNECTED)
   })
 
-  it('未连接时调用工具应抛出错�?, async () => {
+  it('未连接时调用工具应抛出错�', async () => {
     const client = new MCPClient({
       name: 'test',
       type: MCPServerType.LOCAL,
@@ -126,7 +126,7 @@ describe('MCPManager', () => {
     manager = new MCPManager()
   })
 
-  it('应加载配�?, async () => {
+  it('应加载配�', async () => {
     await manager.loadConfig({
       test: {
         command: ['echo', 'hello'],
@@ -136,18 +136,20 @@ describe('MCPManager', () => {
   })
 
   it('应添加服务器', async () => {
-    // 只测试配置加载，不实际连�?    await manager.add('test', {
+    // 只测试配置加载，不实际连�
+    await manager.add('test', {
       command: ['echo', 'hello'],
-      enabled: false, // 禁用以避免实际连�?    })
+      enabled: false, // 禁用以避免实际连
+      })
     assert.ok(manager.configs.has('test'))
     assert.strictEqual(manager.statuses.get('test')?.status, 'disabled')
   })
 
-  it('无效配置应抛出错�?, async () => {
+  it('无效配置应抛出错�', async () => {
     await assert.rejects(() => manager.add('test', {}), /requires a command/)
   })
 
-  it('应获取状�?, () => {
+  it('应获取状�', () => {
     manager.configs.set('test', {
       name: 'test',
       type: MCPServerType.LOCAL,
@@ -161,15 +163,16 @@ describe('MCPManager', () => {
     assert.strictEqual(status.test.status, 'connected')
   })
 
-  it('应获取工具数�?, () => {
+  it('应获取工具数�', () => {
     assert.strictEqual(manager.getToolCount(), 0)
   })
 
-  it('应触发状态变更事�?, async () => {
+  it('应触发状态变更事�', async () => {
     let eventFired = false
     manager.on('statusChange', () => { eventFired = true })
 
-    // 这里不会真正连接，但会触发状态变�?    manager.statuses.set('test', { status: 'connecting' })
+    // 这里不会真正连接，但会触发状态变�
+    manager.statuses.set('test', { status: 'connecting' })
     manager.emit('statusChange', { name: 'test', status: 'connecting' })
 
     assert.strictEqual(eventFired, true)

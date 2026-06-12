@@ -1,6 +1,6 @@
 // ============================================================
-// ConfigLoader �?多源配置加载
-// 全局、项目、环境变量配置加�?// ============================================================
+// ConfigLoader ?多源配置加载
+// 全局、项目、环境变量配置加?// ============================================================
 
 import { readFile, access, readdir } from 'fs/promises'
 import { join, resolve, dirname } from 'path'
@@ -22,7 +22,8 @@ const CONFIG_FILENAMES = [
 const GLOBAL_CONFIG_DIR = join(homedir(), '.config', 'cc')
 
 /**
- * 配置加载�? * - 加载全局配置
+ * 配置加载
+   * - 加载全局配置
  * - 加载项目配置
  * - 加载环境变量配置
  * - 多层合并
@@ -36,7 +37,7 @@ export class ConfigLoader {
 
   /**
    * 加载完整配置
-   * 合并顺序：默�?�?全局 �?项目 �?环境变量
+   * 合并顺序：默??全局 ?项目 ?环境变量
    * @returns {Promise<object>} 合并后的配置
    */
   async load() {
@@ -54,7 +55,8 @@ export class ConfigLoader {
     const envConfig = this.loadFromEnv()
     config = this.merge(config, envConfig)
 
-    // 4. 设置默认用户�?    if (!config.username) {
+    // 4. 设置默认用户
+    if (!config.username) {
       try {
         const os = await import('os')
         config.username = os.default.userInfo().username
@@ -103,7 +105,7 @@ export class ConfigLoader {
         }
       }
 
-      // 检�?.cc 目录
+      // 检?.cc 目录
       const ccDir = join(dir, '.cc')
       try {
         await access(ccDir)
@@ -129,7 +131,7 @@ export class ConfigLoader {
   }
 
   /**
-   * 从环境变量加载配�?   */
+   * 从环境变量加载配?   */
   loadFromEnv() {
     const config = {}
 
@@ -148,7 +150,8 @@ export class ConfigLoader {
       try {
         config.permission = JSON.parse(process.env.cc_PERMISSION)
       } catch {
-        // 解析失败，跳�?      }
+        // 解析失败，跳
+        }
     }
 
     // cc_LOG_LEVEL
@@ -188,7 +191,8 @@ export class ConfigLoader {
 
   /**
    * 解析配置文件内容
-   * 支持 JSON �?JSONC（带注释�?JSON�?   * @param {string} content - 文件内容
+   * 支持 JSON ?JSONC（带注释?JSON
+   * @param {string} content - 文件内容
    * @param {string} filepath - 文件路径
    * @returns {object} 配置对象
    */
@@ -234,8 +238,9 @@ export class ConfigLoader {
 
   /**
    * 替换单个变量
-   * @param {string} str - 字符�?   * @param {string} filepath - 文件路径
-   * @returns {string} 替换后的字符�?   */
+   * @param {string} str - 字符
+   * @param {string} filepath - 文件路径
+   * @returns {string} 替换后的字符?   */
   replaceVariable(str, filepath) {
     if (typeof str !== 'string') return str
 
@@ -268,7 +273,8 @@ export class ConfigLoader {
   /**
    * 深度合并配置
    * @param {object} target - 目标配置
-   * @param {object} source - 源配�?   * @returns {object} 合并后的配置
+   * @param {object} source - 源配
+   * @returns {object} 合并后的配置
    */
   merge(target, source) {
     if (!source || typeof source !== 'object') return target
@@ -280,7 +286,8 @@ export class ConfigLoader {
       if (value === undefined) continue
 
       if (Array.isArray(value)) {
-        // 数组字段：合并去�?        if (key === 'instructions' || key === 'plugin') {
+        // 数组字段：合并去
+        if (key === 'instructions' || key === 'plugin') {
           result[key] = [...new Set([...(result[key] || []), ...value])]
         } else {
           result[key] = value
@@ -289,7 +296,8 @@ export class ConfigLoader {
         // 对象字段：递归合并
         result[key] = this.merge(result[key] || {}, value)
       } else {
-        // 其他字段：直接覆�?        result[key] = value
+        // 其他字段：直接覆盖
+        result[key] = value
       }
     }
 
@@ -297,8 +305,11 @@ export class ConfigLoader {
   }
 
   /**
-   * 获取配置值（支持点号路径�?   * @param {object} config - 配置对象
-   * @param {string} path - 点号分隔的路�?   * @param {*} defaultValue - 默认�?   * @returns {*} 配置�?   */
+   * 获取配置值（支持点号路径
+   * @param {object} config - 配置对象
+   * @param {string} path - 点号分隔的路
+   * @param {*} defaultValue - 默认
+   * @returns {*} 配置?   */
   static get(config, path, defaultValue) {
     const parts = path.split('.')
     let current = config
@@ -314,8 +325,10 @@ export class ConfigLoader {
   }
 
   /**
-   * 设置配置值（支持点号路径�?   * @param {object} config - 配置对象
-   * @param {string} path - 点号分隔的路�?   * @param {*} value - 配置�?   */
+   * 设置配置值（支持点号路径
+   * @param {object} config - 配置对象
+   * @param {string} path - 点号分隔的路
+   * @param {*} value - 配置?   */
   static set(config, path, value) {
     const parts = path.split('.')
     let current = config

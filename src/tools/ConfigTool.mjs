@@ -1,7 +1,7 @@
 // ============================================================
-// ConfigTool �?配置管理工具
+// ConfigTool �?配置管理工具
 //
-// 功能�?// - 读取/写入/列出配置�?// - 支持全局和项目级配置
+// 功能�?// - 读取/写入/列出配置�?// - 支持全局和项目级配置
 // - 配置验证
 // ============================================================
 
@@ -67,7 +67,8 @@ export const ConfigTool = buildTool({
         const raw = await readFile(configPath, 'utf-8')
         config = JSON.parse(raw)
       } catch {
-        // 配置文件不存在，使用空对�?      }
+        // 配置文件不存在，使用空对
+        }
 
       switch (action) {
         case 'get': {
@@ -85,7 +86,8 @@ export const ConfigTool = buildTool({
           if (!key || value === undefined) {
             return { output: 'Error: key and value are required for set action', isError: true }
           }
-          // 支持嵌套�?          const keys = key.split('.')
+          // 支持嵌套�
+          const keys = key.split('.')
           let obj = config
           for (let i = 0; i < keys.length - 1; i++) {
             if (!obj[keys[i]] || typeof obj[keys[i]] !== 'object') {
@@ -94,11 +96,13 @@ export const ConfigTool = buildTool({
             obj = obj[keys[i]]
           }
           
-          // 尝试解析 JSON �?          let parsedValue = value
+          // 尝试解析 JSON �
+          let parsedValue = value
           try {
             parsedValue = JSON.parse(value)
           } catch {
-            // 保持字符串�?          }
+            // 保持字符串
+            }
           
           obj[keys[keys.length - 1]] = parsedValue
           await writeFile(configPath, JSON.stringify(config, null, 2), 'utf-8')

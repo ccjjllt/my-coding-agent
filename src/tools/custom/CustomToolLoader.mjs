@@ -1,6 +1,6 @@
 // ============================================================
-// CustomToolLoader �?自定义工具加载器
-// �?.cc/tools/ 目录加载自定义工�?// ============================================================
+// CustomToolLoader �?自定义工具加载器
+// �?.cc/tools/ 目录加载自定义工�?// ============================================================
 
 import { readdir, readFile, stat } from 'fs/promises'
 import { join, extname, basename, resolve } from 'path'
@@ -8,7 +8,8 @@ import { homedir } from 'os'
 import { schema, fromJSONSchema, validateToolInput } from './ToolSchema.mjs'
 
 /**
- * 自定义工具定�? * @typedef {Object} CustomToolDef
+ * 自定义工具定
+   * @typedef {Object} CustomToolDef
  * @property {string} name - 工具名称
  * @property {string} description - 工具描述
  * @property {object} inputSchema - 输入 Schema
@@ -18,7 +19,8 @@ import { schema, fromJSONSchema, validateToolInput } from './ToolSchema.mjs'
  */
 
 /**
- * 创建自定义工�? * @param {object} def - 工具定义
+ * 创建自定义工
+   * @param {object} def - 工具定义
  * @returns {CustomToolDef}
  */
 export function createTool(def) {
@@ -37,13 +39,15 @@ export function createTool(def) {
 
 /**
  * 自定义工具加载器
- * - 从目录加载工具文�? * - 解析工具定义
+ * - 从目录加载工具文
+   * - 解析工具定义
  * - 验证工具输入
  */
 export class CustomToolLoader {
   constructor(options = {}) {
     this.cwd = options.cwd || process.cwd()
     this.globalDir = options.globalDir || join(homedir(), '.config', 'cc')
+    this.tools = new Map()
   }
 
   /**
@@ -65,13 +69,73 @@ export class CustomToolLoader {
       tools.set(name, tool) // 项目工具覆盖全局工具
     }
 
+    // 3. 合并运行期注册的工具
+    for (const [name, tool] of this.tools) {
+      tools.set(name, tool)
+    }
+
     return tools
   }
 
   /**
-   * 从目录加载工�?   * @param {string} dir - 目录路径
+   * 从目录加载工
+   * @param {string} dir - 目录路径
    * @returns {Promise<Map<string, CustomToolDef>>} 工具映射
    */
+  /**
+   * 注册运行期自定义工具
+   */
+  register(name, handler, options = {}) {
+    if (this.tools.has(name)) {
+      throw new Error(`Tool "${name}" already registered`)
+    }
+    const tool = {
+      name,
+      description: options.description || `Custom tool: ${name}`,
+      inputSchema: options.inputSchema || options.args || {},
+      handler,
+      source: options.source || 'runtime',
+      category: options.category || 'custom',
+    }
+    this.tools.set(name, tool)
+    return tool
+  }
+
+  unregister(name) {
+    return this.tools.delete(name)
+  }
+
+  has(name) {
+    return this.tools.has(name)
+  }
+
+  toToolDefs() {
+    return Array.from(this.tools.values()).map(tool => ({
+      name: tool.name,
+      description: tool.description,
+      inputSchema: tool.inputSchema || {},
+      category: tool.category || 'custom',
+      searchHint: tool.searchHint || tool.description || tool.name,
+      isReadOnly: () => false,
+      isDestructive: () => false,
+      isConcurrencySafe: () => false,
+      call: async (input, context = {}) => {
+        const result = await tool.handler(input, context)
+        return typeof result === 'object' && result && 'output' in result
+          ? result
+          : { output: String(result) }
+      },
+    }))
+  }
+
+  loadFromConfig(config = []) {
+    for (const item of config) {
+      if (!item || item.type !== 'custom') continue
+      this.register(item.name, item.handler, item)
+    }
+    return this
+  }
+
   async loadFromDirectory(dir) {
     const tools = new Map()
 
@@ -114,17 +178,19 @@ export class CustomToolLoader {
    */
   async loadTool(filepath, defaultName) {
     try {
-      // 转换�?file:// URL 以兼�?Windows
+      // 转换�?file:// URL 以兼�?Windows
       const fileUrl = new URL('file:///' + resolve(filepath)).href
 
-      // 动态导入模�?      const mod = await import(fileUrl)
+      // 动态导入模�
+      const mod = await import(fileUrl)
 
       // 默认导出
       if (mod.default) {
         return this._processToolExport(mod.default, defaultName, filepath)
       }
 
-      // 命名导出（多工具�?      const tools = []
+      // 命名导出（多工具�
+      const tools = []
       for (const [exportName, exportValue] of Object.entries(mod)) {
         if (exportName.startsWith('_')) continue // 跳过私有导出
         if (typeof exportValue !== 'object' && typeof exportValue !== 'function') continue
@@ -148,7 +214,8 @@ export class CustomToolLoader {
    */
   _processToolExport(exportValue, name, source) {
     if (typeof exportValue === 'function') {
-      // 简单函数导�?      return {
+      // 简单函数导�
+      return {
         name,
         description: exportValue.description || `Custom tool: ${name}`,
         inputSchema: {},
@@ -176,7 +243,8 @@ export class CustomToolLoader {
   /**
    * 验证工具输入
    * @param {CustomToolDef} tool - 工具定义
-   * @param {object} input - 输入�?   * @returns {{ valid: boolean, data?: object, errors?: string[] }}
+   * @param {object} input - 输入
+   * @returns {{ valid: boolean, data?: object, errors?: string[] }}
    */
   validateInput(tool, input) {
     return validateToolInput(tool.inputSchema, input)
@@ -185,7 +253,9 @@ export class CustomToolLoader {
   /**
    * 执行工具
    * @param {CustomToolDef} tool - 工具定义
-   * @param {object} input - 输入�?   * @param {object} context - 上下�?   * @returns {Promise<{ output: string, isError?: boolean }>}
+   * @param {object} input - 输入
+   * @param {object} context - 上下
+   * @returns {Promise<{ output: string, isError?: boolean }>}
    */
   async execute(tool, input, context = {}) {
     // 验证输入

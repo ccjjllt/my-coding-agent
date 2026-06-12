@@ -17,27 +17,27 @@ describe('InputBox', () => {
     assert.deepStrictEqual(input.lines, [''])
   })
 
-  it('setText 应正确设置文?, () => {
+  it('setText 应正确设置文', () => {
     const input = new InputBox()
     input.setText('hello\nworld')
     assert.strictEqual(input.getText(), 'hello\nworld')
     assert.deepStrictEqual(input.lines, ['hello', 'world'])
   })
 
-  it('clear 应清空输入?, () => {
+  it('clear 应清空输入', () => {
     const input = new InputBox()
     input.setText('hello')
     input.clear()
     assert.strictEqual(input.getText(), '')
   })
 
-  it('handleKey 应处理普通字?, () => {
+  it('handleKey 应处理普通字', () => {
     const input = new InputBox()
     input.handleKey({ name: 'a', ctrl: false, meta: false, shift: false })
     assert.strictEqual(input.getText(), 'a')
   })
 
-  it('handleKey 应处理退?, () => {
+  it('handleKey 应处理退', () => {
     const input = new InputBox()
     input.setText('abc')
     input.cursorCol = 3
@@ -53,7 +53,7 @@ describe('InputBox', () => {
     assert.strictEqual(input.getText(), 'ac')
   })
 
-  it('handleKey 应处理光标移?, () => {
+  it('handleKey 应处理光标移', () => {
     const input = new InputBox()
     input.setText('abc')
     input.cursorCol = 1
@@ -158,7 +158,7 @@ describe('FileReference', () => {
     assert.strictEqual(result, null)
   })
 
-  it('_fuzzyScore 应正确评?, () => {
+  it('_fuzzyScore 应正确评', () => {
     const ref = new FileReference('/tmp')
     // 完全匹配
     assert.ok(ref._fuzzyScore('test', 'test', 'test') >= 90)
@@ -166,7 +166,8 @@ describe('FileReference', () => {
     assert.ok(ref._fuzzyScore('tes', 'test.ts', 'test.ts') >= 80)
     // 部分匹配
     assert.ok(ref._fuzzyScore('ts', 'test.ts', 'test.ts') > 0)
-    // 不匹?    assert.strictEqual(ref._fuzzyScore('xyz', 'test.ts', 'test.ts'), 0)
+    // 不匹
+    assert.strictEqual(ref._fuzzyScore('xyz', 'test.ts', 'test.ts'), 0)
   })
 })
 
@@ -178,13 +179,13 @@ describe('ShellExecutor', () => {
     assert.strictEqual(shell.isShellCommand('  !ls'), true)
   })
 
-  it('extractCommand 应提取命?, () => {
+  it('extractCommand 应提取命', () => {
     const shell = new ShellExecutor('/tmp')
     assert.strictEqual(shell.extractCommand('!ls -la'), 'ls -la')
     assert.strictEqual(shell.extractCommand('  !echo hello'), 'echo hello')
   })
 
-  it('execute 应执行命?, async () => {
+  it('execute 应执行命', async () => {
     const shell = new ShellExecutor('/tmp')
     const result = await shell.execute('echo hello')
     assert.strictEqual(result.stdout.trim(), 'hello')
@@ -193,7 +194,7 @@ describe('ShellExecutor', () => {
 })
 
 describe('SlashCommands', () => {
-  it('parse 应解析斜杠命?, () => {
+  it('parse 应解析斜杠命', () => {
     const slash = new SlashCommands()
     const result = slash.parse('/help')
     assert.strictEqual(result.isCommand, true)
@@ -202,7 +203,7 @@ describe('SlashCommands', () => {
     assert.strictEqual(result.found, true)
   })
 
-  it('parse 应解析带参数的命?, () => {
+  it('parse 应解析带参数的命', () => {
     const slash = new SlashCommands()
     const result = slash.parse('/model deepseek')
     assert.strictEqual(result.isCommand, true)
@@ -233,19 +234,19 @@ describe('SlashCommands', () => {
 })
 
 describe('TUIConfig', () => {
-  it('get 应返回默认?, () => {
+  it('get 应返回默认', () => {
     const config = new TUIConfig()
     assert.strictEqual(config.get('tui.scroll_speed', 3), 3)
     assert.strictEqual(config.get('nonexistent', 'default'), 'default')
   })
 
-  it('set 应设置配置?, () => {
+  it('set 应设置配置', () => {
     const config = new TUIConfig()
     config.set('tui.scroll_speed', 5)
     assert.strictEqual(config.get('tui.scroll_speed'), 5)
   })
 
-  it('set 应创建嵌套路?, () => {
+  it('set 应创建嵌套路', () => {
     const config = new TUIConfig()
     config.set('a.b.c', 'value')
     assert.strictEqual(config.get('a.b.c'), 'value')

@@ -28,19 +28,19 @@ describe('AgentRegistry', () => {
     registry = new AgentRegistry()
   })
 
-  it('应注册代�?, () => {
+  it('应注册代', () => {
     registry.register({ name: 'test', description: 'Test agent', mode: 'primary' })
     assert.ok(registry.has('test'))
   })
 
-  it('注册重复代理应抛出错�?, () => {
+  it('注册重复代理应抛出错', () => {
     registry.register({ name: 'test', description: 'Test', mode: 'primary' })
     assert.throws(() => {
       registry.register({ name: 'test', description: 'Test', mode: 'primary' })
     })
   })
 
-  it('应批量注册代�?, () => {
+  it('应批量注册代', () => {
     registry.registerAll([
       { name: 'a', description: 'A', mode: 'primary' },
       { name: 'b', description: 'B', mode: 'subagent' },
@@ -49,14 +49,15 @@ describe('AgentRegistry', () => {
     assert.ok(registry.has('b'))
   })
 
-  it('应列出所有代�?, () => {
+  it('应列出所有代', () => {
     registry.registerAll([
       { name: 'a', description: 'A', mode: 'primary' },
       { name: 'b', description: 'B', mode: 'subagent' },
       { name: 'c', description: 'C', mode: 'primary', hidden: true },
     ])
     const list = registry.list()
-    assert.strictEqual(list.length, 2) // hidden 默认不显�?  })
+    assert.strictEqual(list.length, 2) // hidden 默认不显
+    })
 
   it('应列出主代理', () => {
     registry.registerAll([
@@ -78,7 +79,7 @@ describe('AgentRegistry', () => {
     assert.strictEqual(subagents[0].name, 'b')
   })
 
-  it('应搜索代�?, () => {
+  it('应搜索代', () => {
     registry.registerAll([
       { name: 'build', description: 'Build agent', mode: 'primary' },
       { name: 'plan', description: 'Plan agent', mode: 'primary' },
@@ -88,19 +89,19 @@ describe('AgentRegistry', () => {
     assert.strictEqual(results[0].name, 'build')
   })
 
-  it('应设置当前代�?, () => {
+  it('应设置当前代', () => {
     registry.register({ name: 'test', description: 'Test', mode: 'primary' })
     const result = registry.setCurrent('test')
     assert.strictEqual(result, true)
     assert.strictEqual(registry.getCurrentName(), 'test')
   })
 
-  it('设置不存在的代理应返�?false', () => {
+  it('设置不存在的代理应返?false', () => {
     const result = registry.setCurrent('nonexistent')
     assert.strictEqual(result, false)
   })
 
-  it('应触�?agentChange 事件', () => {
+  it('应触?agentChange 事件', () => {
     let eventFired = false
     registry.on('agentChange', () => { eventFired = true })
 
@@ -123,7 +124,7 @@ describe('AgentRegistry', () => {
     assert.strictEqual(next2, 'build')
   })
 
-  it('应获取默认代�?, () => {
+  it('应获取默认代', () => {
     registry.registerAll([
       { name: 'plan', description: 'Plan', mode: 'primary' },
       { name: 'build', description: 'Build', mode: 'primary' },
@@ -132,7 +133,7 @@ describe('AgentRegistry', () => {
     assert.strictEqual(defaultAgent.name, 'build')
   })
 
-  it('应获取状态摘�?, () => {
+  it('应获取状态摘', () => {
     registry.registerAll([
       { name: 'build', description: 'Build', mode: 'primary' },
       { name: 'plan', description: 'Plan', mode: 'primary' },
@@ -168,7 +169,7 @@ describe('AgentLoader', () => {
     assert.strictEqual(agent.temperature, 0.5)
   })
 
-  it('缺少名称应抛出错�?, () => {
+  it('缺少名称应抛出错', () => {
     assert.throws(() => fromJSON('', {}))
   })
 
@@ -207,7 +208,7 @@ You are a code reviewer. Focus on quality and best practices.`)
     assert.strictEqual(list[0].name, 'test')
   })
 
-  it('禁用的代理应被跳�?, async () => {
+  it('禁用的代理应被跳', async () => {
     const list = loader._loadFromConfig({
       test: { description: 'Test', disable: true },
     })
@@ -232,34 +233,34 @@ Review the code.`)
 })
 
 describe('Built-in Agents', () => {
-  it('应包含所有内置代�?, () => {
+  it('应包含所有内置代', () => {
     const agents = getBuiltinAgents()
     assert.ok(agents.length >= 7)
   })
 
-  it('应包�?Build 代理', () => {
+  it('应包?Build 代理', () => {
     assert.strictEqual(buildAgent.name, 'build')
     assert.strictEqual(buildAgent.mode, AgentMode.PRIMARY)
   })
 
-  it('应包�?Plan 代理', () => {
+  it('应包?Plan 代理', () => {
     assert.strictEqual(planAgent.name, 'plan')
     assert.strictEqual(planAgent.mode, AgentMode.PRIMARY)
     assert.strictEqual(planAgent.tools.FileWrite, false)
   })
 
-  it('应包�?General 代理', () => {
+  it('应包?General 代理', () => {
     assert.strictEqual(generalAgent.name, 'general')
     assert.strictEqual(generalAgent.mode, AgentMode.SUBAGENT)
   })
 
-  it('应包�?Explore 代理', () => {
+  it('应包?Explore 代理', () => {
     assert.strictEqual(exploreAgent.name, 'explore')
     assert.strictEqual(exploreAgent.mode, AgentMode.SUBAGENT)
     assert.strictEqual(exploreAgent.tools.FileWrite, false)
   })
 
-  it('应过滤可见代�?, () => {
+  it('应过滤可见代', () => {
     const visible = getVisibleBuiltinAgents()
     assert.ok(visible.every(a => !a.hidden))
   })

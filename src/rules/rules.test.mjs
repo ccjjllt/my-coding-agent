@@ -26,7 +26,7 @@ describe('RulesLoader', () => {
     assert.ok(rules.includes('Project Rules'))
   })
 
-  it('应从父目录加�?AGENTS.md', async () => {
+  it('应从父目录加�?AGENTS.md', async () => {
     const subDir = join(tempDir, 'sub')
     mkdirSync(subDir, { recursive: true })
     writeFileSync(join(tempDir, 'AGENTS.md'), '# Parent Rules')
@@ -36,7 +36,7 @@ describe('RulesLoader', () => {
     assert.ok(rules.includes('Parent Rules'))
   })
 
-  it('无规则文件时应返回空字符�?, async () => {
+  it('无规则文件时应返回空字符�', async () => {
     const rules = await loader.loadProjectRules()
     assert.strictEqual(rules, '')
   })
@@ -49,7 +49,7 @@ describe('RulesLoader', () => {
     assert.ok(rules.includes('Global Rules'))
   })
 
-  it('应加载所有规�?, async () => {
+  it('应加载所有规�', async () => {
     writeFileSync(join(tempDir, 'AGENTS.md'), '# Project Rules')
     const globalDir = join(tempDir, 'global')
     mkdirSync(globalDir, { recursive: true })
@@ -60,7 +60,7 @@ describe('RulesLoader', () => {
     assert.ok(allRules.includes('Global Rules'))
   })
 
-  it('应创建默�?AGENTS.md', async () => {
+  it('应创建默�?AGENTS.md', async () => {
     const filepath = await loader.createDefault(tempDir)
     assert.ok(filepath.includes('AGENTS.md'))
   })
@@ -75,7 +75,7 @@ describe('CustomInstructions', () => {
     instructions = new CustomInstructions({ cwd: tempDir })
   })
 
-  it('应加载本地指令文�?, async () => {
+  it('应加载本地指令文�', async () => {
     writeFileSync(join(tempDir, 'CONTRIBUTING.md'), '# Contributing Guidelines')
     const { content, paths } = await instructions.loadAll(['CONTRIBUTING.md'])
     assert.ok(content.length > 0)
@@ -117,20 +117,20 @@ describe('RulesManager', () => {
     })
   })
 
-  it('应加载规�?, async () => {
+  it('应加载规�', async () => {
     writeFileSync(join(tempDir, 'AGENTS.md'), '# Project Rules')
     const rules = await manager.load()
     assert.ok(rules.includes('Project Rules'))
   })
 
-  it('应获取规�?, async () => {
+  it('应获取规�', async () => {
     writeFileSync(join(tempDir, 'AGENTS.md'), '# Test Rules')
     await manager.load()
     const rules = manager.getRules()
     assert.ok(rules.includes('Test Rules'))
   })
 
-  it('应获取摘�?, async () => {
+  it('应获取摘�', async () => {
     writeFileSync(join(tempDir, 'AGENTS.md'), '# Test Rules\n\nMore content')
     await manager.load()
     const summary = manager.getSummary()
@@ -139,18 +139,18 @@ describe('RulesManager', () => {
     assert.ok(summary.paths.length > 0)
   })
 
-  it('应验证规�?, () => {
+  it('应验证规�', () => {
     const valid = manager.validate('# Valid rules')
     assert.strictEqual(valid.valid, true)
   })
 
-  it('空规则应有警�?, () => {
+  it('空规则应有警�', () => {
     const result = manager.validate('')
     assert.strictEqual(result.valid, false)
     assert.ok(result.warnings.length > 0)
   })
 
-  it('应创建规则文�?, async () => {
+  it('应创建规则文�', async () => {
     const filepath = await manager.createRulesFile()
     assert.ok(filepath.includes('AGENTS.md'))
   })

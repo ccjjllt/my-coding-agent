@@ -3,9 +3,10 @@ import assert from 'node:assert/strict'
 import { DreamManager } from '../DreamManager.mjs'
 
 describe('Dream System Integration', () => {
-  it('has run and status methods', () => {
-    const manager = new DreamManager()
-    assert.equal(typeof manager.run, 'function')
-    assert.equal(typeof manager.getStatus, 'function')
+  it('exports run/getStatus/close', () => {
+    const m = new DreamManager()
+    assert.equal(typeof m.run, 'function')
+    assert.equal(typeof m.getStatus, 'function')
+    assert.equal(typeof m.close, 'function')
   })
 })

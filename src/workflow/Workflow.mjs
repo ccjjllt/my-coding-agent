@@ -1,5 +1,5 @@
 // ============================================================
-// Workflow �?工作流编排系�?// DAG 任务编排 + Agent 集成
+// Workflow �?工作流编排系�?// DAG 任务编排 + Agent 集成
 // ============================================================
 
 import { EventEmitter } from 'events'
@@ -9,7 +9,8 @@ import { getGlobalState } from '../state/index.mjs'
 
 /**
  * @typedef {Object} WorkflowStep
- * @property {string} name - 步骤�? * @property {Function} handler - 处理函数
+ * @property {string} name - 步骤
+   * @property {Function} handler - 处理函数
  * @property {string[]} dependsOn - 依赖步骤
  * @property {number} timeout - 超时时间
  * @property {number} retries - 重试次数
@@ -84,7 +85,7 @@ export class Workflow extends EventEmitter {
   }
 
   /**
-   * 执行工作�?   */
+   * 执行工作�?   */
   async execute(context = {}) {
     this.status = 'running'
     this.startTime = Date.now()
@@ -98,12 +99,14 @@ export class Workflow extends EventEmitter {
     const pending = [...this.steps]
 
     while (pending.length > 0) {
-      // 找到可以执行的步�?      const ready = pending.filter(s =>
+      // 找到可以执行的步�
+      const ready = pending.filter(s =>
         s.status === 'pending' && s.dependsOn.every(d => executed.has(d))
       )
 
       if (ready.length === 0) {
-        // 检查是否有卡住的步�?        const stuck = pending.filter(s => s.status === 'pending')
+        // 检查是否有卡住的步�
+        const stuck = pending.filter(s => s.status === 'pending')
         if (stuck.length > 0) {
           stuck.forEach(s => { s.status = 'skipped'; s.error = 'Dependency not met' })
         }

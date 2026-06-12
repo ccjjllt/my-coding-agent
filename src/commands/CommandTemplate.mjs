@@ -1,13 +1,14 @@
 // ============================================================
-// CommandTemplate �?模板处理
-// 占位符替换、Shell 输出注入、文件引�?// ============================================================
+// CommandTemplate ?模板处理
+// 占位符替换、Shell 输出注入、文件引?// ============================================================
 
 import { readFileSync } from 'fs'
 import { execSync } from 'child_process'
 import { join, dirname, resolve } from 'path'
 
 /**
- * 模板处理�? * - $ARGUMENTS 替换
+ * 模板处理
+   * - $ARGUMENTS 替换
  * - $1, $2, ... 位置参数替换
  * - !`command` Shell 输出注入
  * - @filename 文件引用
@@ -53,12 +54,14 @@ export class CommandTemplate {
 
   /**
    * 解析参数
-   * @param {string} args - 参数字符�?   * @returns {string[]} 参数数组
+   * @param {string} args - 参数字符
+   * @returns {string[]} 参数数组
    */
   _parseParams(args) {
     if (!args) return []
 
-    // 支持引号包裹的参�?    const params = []
+    // 支持引号包裹的参
+    const params = []
     let current = ''
     let inQuote = false
     let quoteChar = ''

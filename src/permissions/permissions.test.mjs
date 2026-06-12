@@ -23,23 +23,23 @@ import {
 import { PermissionManager } from './PermissionManager.mjs'
 
 describe('PermissionRules', () => {
-  it('通配�?* 应匹配任意字符串', () => {
+  it('通配�?* 应匹配任意字符串', () => {
     assert.strictEqual(wildcardMatch('*', 'anything'), true)
     assert.strictEqual(wildcardMatch('*', ''), true)
   })
 
-  it('通配�?? 应匹配单个字�?, () => {
+  it('通配�?? 应匹配单个字�', () => {
     assert.strictEqual(wildcardMatch('?', 'a'), true)
     assert.strictEqual(wildcardMatch('?', 'ab'), false)
   })
 
-  it('应支持组合通配�?, () => {
+  it('应支持组合通配�', () => {
     assert.strictEqual(wildcardMatch('git *', 'git status'), true)
     assert.strictEqual(wildcardMatch('git *', 'git push'), true)
     assert.strictEqual(wildcardMatch('git *', 'npm install'), false)
   })
 
-  it('应支持多级通配�?, () => {
+  it('应支持多级通配�', () => {
     assert.strictEqual(wildcardMatch('*.md', 'README.md'), true)
     assert.strictEqual(wildcardMatch('*.md', 'test.js'), false)
     assert.strictEqual(wildcardMatch('packages/*/src/*.ts', 'packages/web/src/index.ts'), true)
@@ -70,9 +70,10 @@ describe('PermissionRules', () => {
     assert.strictEqual(ruleset[0].action, 'allow')
   })
 
-  it('应展开主目录路�?, () => {
+  it('应展开主目录路�', () => {
     const expanded = expandHome('~/projects/*')
-    // Windows �?homedir 可能不是 / 开�?    assert.ok(expanded.includes('projects'))
+    // Windows �?homedir 可能不是 / 开�
+    assert.ok(expanded.includes('projects'))
     assert.ok(!expanded.startsWith('~/'))
   })
 
@@ -83,7 +84,7 @@ describe('PermissionRules', () => {
     assert.strictEqual(merged.length, 2)
   })
 
-  it('应检测编辑工�?, () => {
+  it('应检测编辑工�', () => {
     assert.strictEqual(isEditTool('edit'), true)
     assert.strictEqual(isEditTool('write'), true)
     assert.strictEqual(isEditTool('FileEdit'), true)
@@ -94,7 +95,7 @@ describe('PermissionRules', () => {
 })
 
 describe('PermissionEvaluator', () => {
-  it('应评估单个规�?, () => {
+  it('应评估单个规�', () => {
     const ruleset = [
       { permission: 'bash', pattern: '*', action: 'allow' },
     ]
@@ -118,7 +119,7 @@ describe('PermissionEvaluator', () => {
     assert.strictEqual(result.action, 'ask')
   })
 
-  it('应检查工具权�?, () => {
+  it('应检查工具权�', () => {
     const ruleset = [
       { permission: 'bash', pattern: '*', action: 'allow' },
       { permission: 'edit', pattern: '*', action: 'deny' },
@@ -130,7 +131,7 @@ describe('PermissionEvaluator', () => {
     assert.strictEqual(editResult.allowed, false)
   })
 
-  it('编辑工具应共�?edit 权限', () => {
+  it('编辑工具应共�?edit 权限', () => {
     const ruleset = [
       { permission: 'edit', pattern: '*', action: 'deny' },
     ]
@@ -141,7 +142,7 @@ describe('PermissionEvaluator', () => {
     assert.strictEqual(notebookResult.allowed, false)
   })
 
-  it('应获取禁用工具列�?, () => {
+  it('应获取禁用工具列�', () => {
     const ruleset = [
       { permission: 'bash', pattern: '*', action: 'deny' },
       { permission: 'edit', pattern: '*', action: 'deny' },
@@ -153,7 +154,7 @@ describe('PermissionEvaluator', () => {
     assert.ok(!disabled.has('FileRead'))
   })
 
-  it('应检查外部目录权�?, () => {
+  it('应检查外部目录权�', () => {
     const ruleset = [
       { permission: 'external_directory', pattern: '*', action: 'allow' },
     ]
@@ -173,7 +174,7 @@ describe('PermissionEvaluator', () => {
     assert.strictEqual(result.allowed, true)
   })
 
-  it('应检�?doom loop', () => {
+  it('应检�?doom loop', () => {
     const calls = [
       { tool: 'Bash', inputKey: 'npm install' },
       { tool: 'Bash', inputKey: 'npm install' },
@@ -203,12 +204,12 @@ describe('PermissionManager', () => {
     manager = new PermissionManager()
   })
 
-  it('应加载配�?, () => {
+  it('应加载配�', () => {
     manager.loadConfig({ bash: 'allow', edit: 'deny' })
     assert.strictEqual(manager.globalRuleset.length, 2)
   })
 
-  it('应设置代理权�?, () => {
+  it('应设置代理权�', () => {
     manager.loadConfig({ bash: 'ask' })
     manager.setAgentPermission('build', { bash: 'allow' })
 
@@ -216,7 +217,7 @@ describe('PermissionManager', () => {
     assert.ok(buildRules.some(r => r.permission === 'bash' && r.action === 'allow'))
   })
 
-  it('应检查工具权�?, () => {
+  it('应检查工具权�', () => {
     manager.loadConfig({ bash: 'allow', edit: 'deny' })
 
     const bashResult = manager.check('Bash', { command: 'ls' })
@@ -237,7 +238,7 @@ describe('PermissionManager', () => {
     assert.strictEqual(buildResult.allowed, true)
   })
 
-  it('应记录工具调�?, () => {
+  it('应记录工具调�', () => {
     manager.recordCall('Bash', { command: 'npm install' })
     manager.recordCall('Bash', { command: 'npm install' })
     manager.recordCall('Bash', { command: 'npm install' })
@@ -245,7 +246,7 @@ describe('PermissionManager', () => {
     assert.strictEqual(manager.recentCalls.length, 3)
   })
 
-  it('应检�?doom loop', () => {
+  it('应检�?doom loop', () => {
     manager.recordCall('Bash', { command: 'npm install' })
     manager.recordCall('Bash', { command: 'npm install' })
     manager.recordCall('Bash', { command: 'npm install' })
@@ -260,7 +261,7 @@ describe('PermissionManager', () => {
     assert.strictEqual(manager.approved.length, 0)
   })
 
-  it('应获取状态摘�?, () => {
+  it('应获取状态摘�', () => {
     manager.loadConfig({ bash: 'allow' })
     manager.setAgentPermission('build', { edit: 'allow' })
 
@@ -269,7 +270,7 @@ describe('PermissionManager', () => {
     assert.strictEqual(status.agentRules.build, 1)
   })
 
-  it('应触�?ask 事件', async () => {
+  it('应触�?ask 事件', async () => {
     manager.loadConfig({ bash: 'ask' })
 
     let askRequest = null

@@ -1,0 +1,271 @@
+﻿// ============================================================
+// Compose - "design first, then code" orchestrator
+//
+// Pipeline:
+//   1. Spec      - extract intent, constraints, success criteria
+//   2. Plan      - DAG of atomic implementation steps
+//   3. Implement - synchronous tool-using agent per step
+//   4. Verify    - independent verifier confirms acceptance
+//
+// Each phase persists its artifact under
+//   .claude/memory/compose/<runId>/{spec,plan,verify}.md
+// so context can be reloaded across sessions and so the user can
+// inspect the design before code is touched.
+// ============================================================
+
+import { writeFile, mkdir, readFile } from 'fs/promises'
+import { join } from 'path'
+import { randomBytes } from 'crypto'
+
+import { createLLMClient } from '../services/llmClient.mjs'
+
+const SPEC_SYSTEM = `You are a senior software architect.
+You turn a user request into a precise SPEC.
+Reply with a JSON object:
+{
+  "title": "short title",
+  "intent": "one-paragraph intent",
+  "constraints": ["..."],
+  "acceptance": ["concrete, verifiable criteria"],
+  "open_questions": ["..."],
+  "risks": ["..."]
+}
+Be concrete. Quote file paths only if the user mentioned them. Do NOT invent file paths.`
+
+const PLAN_SYSTEM = `You are a senior software architect designing an implementation plan.
+You receive a SPEC and produce a small DAG of atomic engineering steps.
+Reply with JSON:
+{
+  "steps": [
+    {
+      "id": "step1",
+      "title": "...",
+      "goal": "what this step achieves",
+      "deliverables": ["..."],
+      "tools": ["FileWrite", "FileEdit", "Bash"],
+      "dependsOn": []
+    }
+  ]
+}
+Rules:
+- 1-7 steps. Prefer small, independently verifiable steps.
+- Use only these tool names if known: FileRead, FileWrite, FileEdit, Glob, Grep, Bash, AgentTool, WebFetch, WebSearch, NotebookEdit.
+- Each step's deliverables must be observable (file paths created/modified, commands to run).
+- A later step can depend on earlier step ids.`
+
+const VERIFY_SYSTEM = `You are a verifier.
+Given a SPEC and a transcript of what was implemented, decide if every acceptance criterion is satisfied.
+Reply with JSON:
+{
+  "ok": true|false,
+  "passed": ["criterion text..."],
+  "failed": [{"criterion": "...", "reason": "..."}],
+  "notes": "..."
+}`
+
+function newRunId() {
+  return 'cmp-' + Date.now().toString(36) + '-' + randomBytes(3).toString('hex')
+}
+
+async function writeArtifact(dir, name, body) {
+  await mkdir(dir, { recursive: true })
+  await writeFile(join(dir, name), body, 'utf-8')
+}
+
+function renderSpec(spec) {
+  const lines = []
+  lines.push(`# Spec: ${spec.title || '(untitled)'}`)
+  lines.push('')
+  if (spec.intent) { lines.push('## Intent'); lines.push(spec.intent); lines.push('') }
+  if (spec.constraints?.length) {
+    lines.push('## Constraints')
+    spec.constraints.forEach(c => lines.push('- ' + c))
+    lines.push('')
+  }
+  if (spec.acceptance?.length) {
+    lines.push('## Acceptance Criteria')
+    spec.acceptance.forEach(c => lines.push('- ' + c))
+    lines.push('')
+  }
+  if (spec.open_questions?.length) {
+    lines.push('## Open Questions')
+    spec.open_questions.forEach(c => lines.push('- ' + c))
+    lines.push('')
+  }
+  if (spec.risks?.length) {
+    lines.push('## Risks')
+    spec.risks.forEach(c => lines.push('- ' + c))
+    lines.push('')
+  }
+  return lines.join('\n')
+}
+
+function renderPlan(plan) {
+  const lines = ['# Plan', '']
+  for (const s of plan.steps || []) {
+    lines.push(`## ${s.id}: ${s.title || ''}`)
+    if (s.goal) lines.push(s.goal)
+    if (s.deliverables?.length) {
+      lines.push('')
+      lines.push('Deliverables:')
+      s.deliverables.forEach(d => lines.push('- ' + d))
+    }
+    if (s.tools?.length) {
+      lines.push('')
+      lines.push('Tools: ' + s.tools.join(', '))
+    }
+    if (s.dependsOn?.length) {
+      lines.push('')
+      lines.push('Depends on: ' + s.dependsOn.join(', '))
+    }
+    lines.push('')
+  }
+  return lines.join('\n')
+}
+
+/**
+ * Compose orchestrator. Drives a "design-first" run.
+ *
+ * If callerOptions.implementStep is provided, it is invoked per step and
+ * its return value (string) is collected as the step transcript. This
+ * keeps the implementation pluggable - the tool layer wires it to a
+ * sub-agent runner, but unit tests can swap in a deterministic mock.
+ */
+export class ComposeRun {
+  constructor(options = {}) {
+    this.cwd = options.cwd || process.cwd()
+    this.baseDir = options.baseDir || join(this.cwd, '.claude', 'memory', 'compose')
+    this.runId = options.runId || newRunId()
+    this.dir = join(this.baseDir, this.runId)
+    this.llm = options.llm || createLLMClient({ providerKey: options.providerKey, model: options.model })
+    this.implementStep = options.implementStep || null
+    this.events = []
+  }
+
+  _emit(type, data) {
+    const ev = { type, data, ts: Date.now() }
+    this.events.push(ev)
+    return ev
+  }
+
+  async _spec(userRequest) {
+    const prompt = `User request:\n${userRequest}\n\nProduce the SPEC JSON now.`
+    const json = await this.llm.generateJson(prompt, { system: SPEC_SYSTEM, maxTokens: 1024 })
+    if (!json) throw new Error('Compose: failed to parse SPEC JSON from model')
+    return json
+  }
+
+  async _plan(spec) {
+    const prompt = `SPEC JSON:\n${JSON.stringify(spec, null, 2)}\n\nProduce the PLAN JSON now.`
+    const json = await this.llm.generateJson(prompt, { system: PLAN_SYSTEM, maxTokens: 2048 })
+    if (!json || !Array.isArray(json.steps) || json.steps.length === 0) {
+      throw new Error('Compose: model produced no plan steps')
+    }
+    return json
+  }
+
+  async _verify(spec, transcript) {
+    const prompt = [
+      'SPEC JSON:',
+      JSON.stringify(spec, null, 2),
+      '',
+      'Implementation transcript:',
+      transcript,
+      '',
+      'Produce the VERIFY JSON now.',
+    ].join('\n')
+    const json = await this.llm.generateJson(prompt, { system: VERIFY_SYSTEM, maxTokens: 1024 })
+    return json || { ok: false, passed: [], failed: [{ criterion: '*', reason: 'verifier returned no JSON' }] }
+  }
+
+  /**
+   * Execute the full compose pipeline.
+   * @param {string} userRequest
+   * @returns {Promise<{runId, spec, plan, results, verdict, dir}>}
+   */
+  async run(userRequest) {
+    this._emit('start', { runId: this.runId, dir: this.dir })
+
+    const spec = await this._spec(userRequest)
+    await writeArtifact(this.dir, 'spec.md', renderSpec(spec))
+    await writeArtifact(this.dir, 'spec.json', JSON.stringify(spec, null, 2))
+    this._emit('spec', { spec })
+
+    const plan = await this._plan(spec)
+    await writeArtifact(this.dir, 'plan.md', renderPlan(plan))
+    await writeArtifact(this.dir, 'plan.json', JSON.stringify(plan, null, 2))
+    this._emit('plan', { plan })
+
+    const transcripts = []
+    const results = []
+    const indexById = new Map(plan.steps.map(s => [s.id, s]))
+    const done = new Set()
+
+    // simple topological execution honoring dependsOn
+    let progress = true
+    while (progress) {
+      progress = false
+      for (const step of plan.steps) {
+        if (done.has(step.id)) continue
+        const deps = step.dependsOn || []
+        if (deps.some(d => !done.has(d))) continue
+
+        this._emit('step_start', { id: step.id, title: step.title })
+        let transcript = ''
+        if (this.implementStep) {
+          try {
+            transcript = await this.implementStep({
+              step,
+              spec,
+              plan,
+              cwd: this.cwd,
+              runId: this.runId,
+              previous: transcripts.slice(),
+            })
+          } catch (err) {
+            transcript = `STEP ERROR: ${err.message}`
+          }
+        } else {
+          transcript = `(no implementer wired; step "${step.title}" recorded)`
+        }
+        transcripts.push(`## ${step.id}: ${step.title}\n${transcript}`)
+        results.push({ id: step.id, title: step.title, transcript })
+        this._emit('step_end', { id: step.id, transcript })
+
+        done.add(step.id)
+        progress = true
+      }
+    }
+
+    // unreachable steps (cyclic deps or unknown deps)
+    for (const step of plan.steps) {
+      if (!done.has(step.id)) {
+        results.push({ id: step.id, title: step.title, transcript: 'SKIPPED: unmet dependency' })
+        this._emit('step_skipped', { id: step.id })
+      }
+    }
+
+    const transcript = transcripts.join('\n\n')
+    await writeArtifact(this.dir, 'transcript.md', transcript || '(empty)')
+
+    const verdict = await this._verify(spec, transcript)
+    await writeArtifact(this.dir, 'verify.md', '# Verify\n\n' + JSON.stringify(verdict, null, 2))
+    this._emit('verify', { verdict })
+
+    this._emit('end', { ok: !!verdict.ok })
+    return { runId: this.runId, spec, plan, results, verdict, dir: this.dir }
+  }
+
+  static async loadArtifact(baseDir, runId, name) {
+    try {
+      return await readFile(join(baseDir, runId, name), 'utf-8')
+    } catch {
+      return null
+    }
+  }
+}
+
+export async function compose(userRequest, options = {}) {
+  const run = new ComposeRun(options)
+  return run.run(userRequest)
+}

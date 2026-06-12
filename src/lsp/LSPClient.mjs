@@ -1,12 +1,13 @@
 // ============================================================
-// LSPClient �?LSP 客户�?// 连接�?LSP 服务器，发送请求，接收诊断
+// LSPClient �?LSP 客户�?// 连接�?LSP 服务器，发送请求，接收诊断
 // ============================================================
 
 import { spawn } from 'child_process'
 import { EventEmitter } from 'events'
 
 /**
- * LSP 客户端状�? * @enum {string}
+ * LSP 客户端状
+   * @enum {string}
  */
 export const LSPClientStatus = {
   DISCONNECTED: 'disconnected',
@@ -16,12 +17,14 @@ export const LSPClientStatus = {
 }
 
 /**
- * LSP 客户�? * - 连接�?LSP 服务�? * - 发�?JSON-RPC 请求
+ * LSP 客户
+   * - 连接�?LSP 服务
+   * - 发�?JSON-RPC 请求
  * - 接收诊断信息
  */
 export class LSPClient extends EventEmitter {
   /**
-   * @param {object} server - LSP 服务器定�?   */
+   * @param {object} server - LSP 服务器定�?   */
   constructor(server) {
     super()
     this.server = server
@@ -36,7 +39,8 @@ export class LSPClient extends EventEmitter {
   }
 
   /**
-   * 连接�?LSP 服务�?   * @param {object} [options] - 选项
+   * 连接�?LSP 服务
+   * @param {object} [options] - 选项
    * @returns {Promise<void>}
    */
   async connect(options = {}) {
@@ -78,7 +82,8 @@ export class LSPClient extends EventEmitter {
         // LSP 服务器可能通过 stderr 输出日志
       })
 
-      // 初始化连�?      await this._initialize()
+      // 初始化连�
+      await this._initialize()
 
       this.status = LSPClientStatus.CONNECTED
       this.emit('connected', { name: this.name })
@@ -106,7 +111,8 @@ export class LSPClient extends EventEmitter {
         const message = JSON.parse(line)
         this._handleMessage(message)
       } catch {
-        // 不是有效�?JSON，忽�?      }
+        // 不是有效�?JSON，忽�
+        }
     }
   }
 
@@ -127,7 +133,8 @@ export class LSPClient extends EventEmitter {
       }
     }
 
-    // 处理通知（如诊断�?    if (message.method === 'textDocument/publishDiagnostics') {
+    // 处理通知（如诊断�
+    if (message.method === 'textDocument/publishDiagnostics') {
       this._handleDiagnostics(message.params)
     }
   }
@@ -144,7 +151,7 @@ export class LSPClient extends EventEmitter {
   }
 
   /**
-   * 发�?JSON-RPC 请求
+   * 发�?JSON-RPC 请求
    * @private
    */
   async _request(method, params = {}) {
@@ -180,7 +187,8 @@ export class LSPClient extends EventEmitter {
   }
 
   /**
-   * 发送通知（无响应�?   * @private
+   * 发送通知（无响应
+   * @private
    */
   _notify(method, params = {}) {
     const notification = {
@@ -192,7 +200,7 @@ export class LSPClient extends EventEmitter {
   }
 
   /**
-   * 初始�?LSP 连接
+   * 初始�?LSP 连接
    * @private
    */
   async _initialize() {
@@ -229,7 +237,7 @@ export class LSPClient extends EventEmitter {
       rootUri: this.cwd || null,
     })
 
-    // 发�?initialized 通知
+    // 发�?initialized 通知
     this._notify('initialized', {})
 
     return result
@@ -267,7 +275,8 @@ export class LSPClient extends EventEmitter {
   /**
    * 文件内容变更
    * @param {string} filePath - 文件路径
-   * @param {string} content - 新内�?   * @param {number} version - 版本�?   */
+   * @param {string} content - 新内
+   * @param {number} version - 版本�?   */
   didChange(filePath, content, version) {
     this._notify('textDocument/didChange', {
       textDocument: {
@@ -302,7 +311,8 @@ export class LSPClient extends EventEmitter {
   }
 
   /**
-   * 获取所有诊断信�?   * @returns {Map} 诊断映射
+   * 获取所有诊断信
+   * @returns {Map} 诊断映射
    */
   getAllDiagnostics() {
     return new Map(this._diagnostics)
@@ -317,7 +327,8 @@ export class LSPClient extends EventEmitter {
   }
 
   /**
-   * 获取服务器状�?   * @returns {object}
+   * 获取服务器状
+   * @returns {object}
    */
   getStatus() {
     return {

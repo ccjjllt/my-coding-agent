@@ -1,6 +1,6 @@
 // ============================================================
-// FormatterExecutor �?格式化工具执行器
-// 在文件写�?编辑后运行格式化工具
+// FormatterExecutor �?格式化工具执行器
+// 在文件写�?编辑后运行格式化工具
 // ============================================================
 
 import { execSync } from 'child_process'
@@ -9,7 +9,8 @@ import { extname } from 'path'
 /**
  * 格式化执行器
  * - 根据文件扩展名查找格式化工具
- * - 执行格式化命�? * - 处理 $FILE 占位�? */
+ * - 执行格式化命
+   * - 处理 $FILE 占位�? */
 export class FormatterExecutor {
   /**
    * @param {object} options
@@ -24,7 +25,8 @@ export class FormatterExecutor {
   }
 
   /**
-   * 格式化文�?   * @param {string} filePath - 文件路径
+   * 格式化文
+   * @param {string} filePath - 文件路径
    * @param {object} [options] - 选项
    * @returns {Promise<{ success: boolean, formatter: string, error?: string }>}
    */
@@ -38,7 +40,8 @@ export class FormatterExecutor {
   }
 
   /**
-   * 使用指定的格式化工具格式化文�?   * @param {string} formatterName - 工具名称
+   * 使用指定的格式化工具格式化文
+   * @param {string} formatterName - 工具名称
    * @param {string} filePath - 文件路径
    * @param {object} [options] - 选项
    * @returns {Promise<{ success: boolean, formatter: string, error?: string }>}
@@ -57,7 +60,8 @@ export class FormatterExecutor {
   }
 
   /**
-   * 批量格式化多个文�?   * @param {string[]} filePaths - 文件路径列表
+   * 批量格式化多个文
+   * @param {string[]} filePaths - 文件路径列表
    * @param {object} [options] - 选项
    * @returns {Promise<Array>} 结果列表
    */
@@ -71,7 +75,8 @@ export class FormatterExecutor {
   }
 
   /**
-   * 执行格式化工�?   * @private
+   * 执行格式化工
+   * @private
    */
   async _runFormatter(formatter, filePath, options = {}) {
     try {
@@ -108,7 +113,8 @@ export class FormatterExecutor {
    * @private
    */
   _buildCommand(formatter, filePath) {
-    // 替换 $FILE 占位�?    return formatter.command.map(arg => {
+    // 替换 $FILE 占位�
+    return formatter.command.map(arg => {
       if (arg === '$FILE') return `"${filePath}"`
       return arg
     }).join(' ')
@@ -143,7 +149,8 @@ export class FormatterExecutor {
   }
 
   /**
-   * 获取格式化建�?   * @param {string} filePath - 文件路径
+   * 获取格式化建
+   * @param {string} filePath - 文件路径
    * @returns {object[]} 建议列表
    */
   getSuggestions(filePath) {

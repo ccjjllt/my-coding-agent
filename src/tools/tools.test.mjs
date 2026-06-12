@@ -19,26 +19,26 @@ describe('ToolRegistry', () => {
     registry = new ToolRegistry()
   })
 
-  it('应注册工�?, () => {
+  it('应注册工�', () => {
     registry.register({ name: 'test', description: 'Test tool', inputSchema: {}, call: async () => ({}) })
     assert.ok(registry.has('test'))
   })
 
-  it('注册重复工具应抛出错�?, () => {
+  it('注册重复工具应抛出错�', () => {
     registry.register({ name: 'test', description: 'Test', inputSchema: {}, call: async () => ({}) })
     assert.throws(() => {
       registry.register({ name: 'test', description: 'Test', inputSchema: {}, call: async () => ({}) })
     }, /already registered/)
   })
 
-  it('应注册别�?, () => {
+  it('应注册别�', () => {
     registry.register({ name: 'bash', description: 'Bash', inputSchema: {}, call: async () => ({}) })
     registry.alias('bash', 'sh')
     assert.ok(registry.has('sh'))
     assert.strictEqual(registry.get('sh').name, 'bash')
   })
 
-  it('应批量注册工�?, () => {
+  it('应批量注册工�', () => {
     const tools = getCoreTools()
     registry.registerAll(tools)
     assert.ok(registry.has('Bash'))
@@ -49,7 +49,7 @@ describe('ToolRegistry', () => {
     assert.ok(registry.has('Glob'))
   })
 
-  it('应列出所有工�?, () => {
+  it('应列出所有工�', () => {
     registry.registerAll(getCoreTools())
     const list = registry.list()
     assert.ok(list.length >= 6)
@@ -70,21 +70,21 @@ describe('ToolRegistry', () => {
     assert.ok(byCategory.info)
   })
 
-  it('应搜索工�?, () => {
+  it('应搜索工�', () => {
     registry.registerAll(getCoreTools())
     const results = registry.search('bash')
     assert.ok(results.length > 0)
     assert.ok(results.some(t => t.name === 'Bash'))
   })
 
-  it('应设置和检查权�?, () => {
+  it('应设置和检查权�', () => {
     registry.registerAll(getCoreTools())
     registry.setPermission('Bash', ToolPermission.DENY)
     const result = registry.checkPermission('Bash')
     assert.strictEqual(result.allowed, false)
   })
 
-  it('应支持通配符权�?, () => {
+  it('应支持通配符权�', () => {
     registry.registerAll(getCoreTools())
     registry.setPermission('mcp_*', ToolPermission.DENY)
     registry.register({ name: 'mcp__server__tool', description: 'MCP', inputSchema: {}, call: async () => ({}) })
@@ -92,7 +92,7 @@ describe('ToolRegistry', () => {
     assert.strictEqual(result.allowed, false)
   })
 
-  it('应获取过滤后的工具列�?, () => {
+  it('应获取过滤后的工具列�', () => {
     registry.registerAll(getCoreTools())
     registry.setPermission('Bash', ToolPermission.DENY)
     const filtered = registry.getFiltered({ Bash: ToolPermission.DENY })
@@ -109,7 +109,7 @@ describe('ToolRegistry', () => {
     assert.ok(api[0].input_schema)
   })
 
-  it('应执行工�?, async () => {
+  it('应执行工�', async () => {
     const testTool = buildTool({
       name: 'echo',
       description: 'Echo tool',
@@ -119,16 +119,17 @@ describe('ToolRegistry', () => {
     })
     registry.register(testTool)
 
-    // 跳过权限检查直接测试执�?    const tool = registry.get('echo')
+    // 跳过权限检查直接测试执�
+    const tool = registry.get('echo')
     const result = await tool.call({ text: 'hello' })
     assert.strictEqual(result.output, 'hello')
   })
 
-  it('执行不存在的工具应抛出错�?, async () => {
+  it('执行不存在的工具应抛出错�', async () => {
     await assert.rejects(() => registry.execute('nonexistent'), /not found/)
   })
 
-  it('执行被拒绝的工具应抛出错�?, async () => {
+  it('执行被拒绝的工具应抛出错�', async () => {
     registry.register({ name: 'test', description: 'Test', inputSchema: {}, call: async () => ({}) })
     registry.setPermission('test', ToolPermission.DENY)
     await assert.rejects(() => registry.execute('test'), /Permission denied/)
@@ -154,45 +155,45 @@ describe('ToolPermissions', () => {
     assert.strictEqual(permissions.getRule('Bash'), 'deny')
   })
 
-  it('应删除规�?, () => {
+  it('应删除规�', () => {
     permissions.setRule('Bash', 'deny')
     permissions.removeRule('Bash')
     assert.strictEqual(permissions.getRule('Bash'), undefined)
   })
 
-  it('应清空所有规�?, () => {
+  it('应清空所有规�', () => {
     permissions.setRule('Bash', 'deny')
     permissions.setRule('FileRead', 'allow')
     permissions.clearRules()
     assert.strictEqual(permissions.getRule('Bash'), undefined)
   })
 
-  it('应设置默认权�?, () => {
+  it('应设置默认权�', () => {
     permissions.setDefault('deny')
     const result = permissions.check('unknown_tool')
     assert.strictEqual(result.allowed, false)
   })
 
-  it('应精确匹配工�?, () => {
+  it('应精确匹配工�', () => {
     permissions.setRule('Bash', 'deny')
     const result = permissions.check('Bash')
     assert.strictEqual(result.allowed, false)
   })
 
-  it('应支持通配符匹�?, () => {
+  it('应支持通配符匹�', () => {
     permissions.setRule('mcp_*', 'deny')
     const result = permissions.check('mcp__server__tool')
     assert.strictEqual(result.allowed, false)
   })
 
-  it('通配符最长匹配优�?, () => {
+  it('通配符最长匹配优�', () => {
     permissions.setRule('mcp_*', 'allow')
     permissions.setRule('mcp__server_*', 'deny')
     const result = permissions.check('mcp__server__tool')
     assert.strictEqual(result.allowed, false)
   })
 
-  it('应批量检查权�?, () => {
+  it('应批量检查权�', () => {
     permissions.setRule('Bash', 'deny')
     permissions.setRule('FileRead', 'allow')
     const results = permissions.checkMultiple(['Bash', 'FileRead', 'unknown'])
@@ -210,7 +211,7 @@ describe('ToolPermissions', () => {
 })
 
 describe('Core Tools', () => {
-  it('应导出所有核心工�?, () => {
+  it('应导出所有核心工�', () => {
     const tools = getCoreTools()
     assert.ok(tools.length === 6)
     const names = tools.map(t => t.name)
@@ -222,7 +223,7 @@ describe('Core Tools', () => {
     assert.ok(names.includes('Glob'))
   })
 
-  it('Bash 工具应有正确的属�?, () => {
+  it('Bash 工具应有正确的属�', () => {
     const tools = getCoreTools()
     const bash = tools.find(t => t.name === 'Bash')
     assert.strictEqual(bash.category, 'exec')
@@ -237,7 +238,7 @@ describe('Core Tools', () => {
     assert.strictEqual(read.isConcurrencySafe(), true)
   })
 
-  it('FileWrite 工具应为破坏�?, () => {
+  it('FileWrite 工具应为破坏�', () => {
     const tools = getCoreTools()
     const write = tools.find(t => t.name === 'FileWrite')
     assert.strictEqual(write.isDestructive(), true)
@@ -245,7 +246,7 @@ describe('Core Tools', () => {
 })
 
 describe('Extended Tools', () => {
-  it('应导出所有扩展工�?, () => {
+  it('应导出所有扩展工�', () => {
     const tools = getExtendedTools()
     assert.ok(tools.length === 7)
     const names = tools.map(t => t.name)
@@ -258,7 +259,7 @@ describe('Extended Tools', () => {
     assert.ok(names.includes('LSP'))
   })
 
-  it('LSP 工具应默认禁�?, () => {
+  it('LSP 工具应默认禁�', () => {
     const tools = getExtendedTools()
     const lsp = tools.find(t => t.name === 'LSP')
     assert.strictEqual(lsp.isEnabled(), false)
@@ -278,7 +279,7 @@ describe('CustomToolManager', () => {
     assert.ok(manager.has('my_tool'))
   })
 
-  it('注册重复工具应抛出错�?, () => {
+  it('注册重复工具应抛出错�', () => {
     manager.register('my_tool', async () => 'result')
     assert.throws(() => manager.register('my_tool', async () => 'result'), /already registered/)
   })

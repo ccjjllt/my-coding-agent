@@ -1,8 +1,8 @@
 // ============================================================
-// FileSnapshot �?文件级快照系�?//
-// 功能�?// - 编辑前自动备份文�?// - 支持撤销/重做
+// FileSnapshot �?文件级快照系�?//
+// 功能�?// - 编辑前自动备份文�?// - 支持撤销/重做
 // - 差异追踪
-// - 自动清理旧快�?// ============================================================
+// - 自动清理旧快�?// ============================================================
 
 import { readFile, writeFile, mkdir, readdir, unlink, stat } from 'fs/promises'
 import { join, basename, dirname, extname } from 'path'
@@ -23,17 +23,19 @@ import { createHash } from 'crypto'
 /**
  * @typedef {Object} SnapshotStats
  * @property {number} totalSnapshots - 总快照数
- * @property {number} totalSize - 总大小（字节�? * @property {number} oldestSnapshot - 最旧快照时�? * @property {number} newestSnapshot - 最新快照时�? */
+ * @property {number} totalSize - 总大小（字节
+   * @property {number} oldestSnapshot - 最旧快照时
+   * @property {number} newestSnapshot - 最新快照时�? */
 
 export class FileSnapshot {
   constructor(options = {}) {
     this.baseDir = options.baseDir || join(process.cwd(), '.cc', 'snapshots')
     this.maxSnapshots = options.maxSnapshots || 100
-    this.maxAge = options.maxAge || 7 * 24 * 60 * 60 * 1000 // 7 �?    this._initialized = false
+    this.maxAge = options.maxAge || 7 * 24 * 60 * 60 * 1000 // 7 �?    this._initialized = false
   }
 
   // ================================================================
-  // 初始�?  // ================================================================
+  // 初始�?  // ================================================================
 
   async ensureDir() {
     if (this._initialized) return
@@ -46,7 +48,7 @@ export class FileSnapshot {
   // ================================================================
 
   /**
-   * 创建文件快照（编辑前调用�?   */
+   * 创建文件快照（编辑前调用�?   */
   async snapshot(filePath, reason = 'edit') {
     await this.ensureDir()
 
@@ -74,21 +76,24 @@ export class FileSnapshot {
         size: Buffer.byteLength(content, 'utf-8'),
       }
 
-      // 保存元数�?      await this._saveMetadata(backupDir, snapshot)
+      // 保存元数�
+      await this._saveMetadata(backupDir, snapshot)
 
-      // 清理旧快�?      await this._cleanupOldSnapshots(backupDir)
+      // 清理旧快�
+      await this._cleanupOldSnapshots(backupDir)
 
       return snapshot
     } catch (err) {
       if (err.code === 'ENOENT') {
-        // 文件不存在，创建空快�?        return this._createEmptySnapshot(filePath, reason)
+        // 文件不存在，创建空快�
+        return this._createEmptySnapshot(filePath, reason)
       }
       throw err
     }
   }
 
   /**
-   * 恢复文件到快照状�?   */
+   * 恢复文件到快照状�?   */
   async restore(snapshotId) {
     await this.ensureDir()
 
@@ -104,7 +109,7 @@ export class FileSnapshot {
   }
 
   /**
-   * 获取文件的快照历�?   */
+   * 获取文件的快照历�?   */
   async history(filePath) {
     await this.ensureDir()
 
@@ -127,7 +132,7 @@ export class FileSnapshot {
   }
 
   /**
-   * 获取快照的文件内�?   */
+   * 获取快照的文件内�?   */
   async getContent(snapshotId) {
     const metadata = await this._findSnapshot(snapshotId)
     if (!metadata) return null
@@ -140,7 +145,7 @@ export class FileSnapshot {
   }
 
   /**
-   * 比较快照与当前文�?   */
+   * 比较快照与当前文�?   */
   async diff(snapshotId) {
     const metadata = await this._findSnapshot(snapshotId)
     if (!metadata) return null
@@ -153,7 +158,7 @@ export class FileSnapshot {
         return { identical: true, changes: [] }
       }
 
-      // 简单行�?diff
+      // 简单行�?diff
       const currentLines = currentContent.split('\n')
       const snapshotLines = snapshotContent.split('\n')
       const changes = []
@@ -205,7 +210,7 @@ export class FileSnapshot {
   }
 
   /**
-   * 清理所有快�?   */
+   * 清理所有快�?   */
   async clearAll() {
     await this.ensureDir()
 

@@ -67,8 +67,23 @@ export class TUIConfig {
   /**
    * 获取配置项
    */
-  get(key) {
-    return key.split('.').reduce((obj, k) => obj?.[k], this.config)
+  get(key, defaultValue = undefined) {
+    const v = key.split('.').reduce((obj, k) => (obj == null ? obj : obj[k]), this.config)
+    return v === undefined ? defaultValue : v
+  }
+
+  /**
+   * Compute scroll amount from configured speed (1=slow, 2=medium, 3=fast)
+   * and a base count (e.g. terminal rows). Returns max(1, baseCount * speed/10).
+   */
+  getScrollAmount(speed = 1, baseCount = 100) {
+    const s = Math.max(1, Number(speed) || 1)
+    const b = Math.max(1, Number(baseCount) || 100)
+    let mult = 1
+    if (b < 50) mult = 3
+    else if (b < 100) mult = 2
+    else mult = 1
+    return Math.max(1, s * mult)
   }
 
   /**

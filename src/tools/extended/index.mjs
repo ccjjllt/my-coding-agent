@@ -1,12 +1,12 @@
 // ============================================================
-// 扩展工具�?�?WebFetch, WebSearch, TodoWrite, Question, Skill, NotebookEdit, LSP, Config
+// 扩展工具�?�?WebFetch, WebSearch, TodoWrite, Question, Skill, NotebookEdit, LSP, Config
 // ============================================================
 
 import { buildTool } from '../../types/index.mjs'
 import { ConfigTool } from '../ConfigTool.mjs'
 
 /**
- * WebFetch 工具 �?获取网页内容
+ * WebFetch 工具 �?获取网页内容
  */
 export const WebFetchTool = buildTool({
   name: 'WebFetch',
@@ -39,7 +39,7 @@ export const WebFetchTool = buildTool({
 })
 
 /**
- * WebSearch 工具 �?网络搜索
+ * WebSearch 工具 �?网络搜索
  */
 export const WebSearchTool = buildTool({
   name: 'WebSearch',
@@ -58,7 +58,8 @@ export const WebSearchTool = buildTool({
   isConcurrencySafe: () => true,
   call: async (input) => {
     const { query } = input
-    // 使用 Exa AI 或其他搜索服�?    try {
+    // 使用 Exa AI 或其他搜索服�
+    try {
       const response = await fetch('https://api.exa.ai/search', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -74,7 +75,7 @@ export const WebSearchTool = buildTool({
 })
 
 /**
- * TodoWrite 工具 �?任务管理
+ * TodoWrite 工具 �?任务管理
  */
 export const TodoWriteTool = buildTool({
   name: 'TodoWrite',
@@ -106,10 +107,11 @@ export const TodoWriteTool = buildTool({
     return { output: `Updated ${todos.length} todo items` }
   },
   renderToolUseMessage: (input) => `Update ${input?.todos?.length || 0} todos`,
-  renderToolResultMessage: () => null, // Todo 显示在专用面�?})
+  renderToolResultMessage: () => null, // Todo 显示在专用面板
+})
 
 /**
- * Question 工具 �?向用户提�? */
+ * Question 工具 �?向用户提�? */
 export const QuestionTool = buildTool({
   name: 'Question',
   category: 'ai',
@@ -154,7 +156,7 @@ export const QuestionTool = buildTool({
 })
 
 /**
- * Skill 工具 �?加载技�? */
+ * Skill 工具 �?加载技�? */
 export const SkillTool = buildTool({
   name: 'Skill',
   category: 'ai',
@@ -176,7 +178,7 @@ export const SkillTool = buildTool({
 })
 
 /**
- * NotebookEdit 工具 �?编辑 Jupyter Notebook
+ * NotebookEdit 工具 �?编辑 Jupyter Notebook
  */
 export const NotebookEditTool = buildTool({
   name: 'NotebookEdit',
@@ -203,7 +205,7 @@ export const NotebookEditTool = buildTool({
 })
 
 /**
- * LSP 工具 �?语言服务器协议（实验性）
+ * LSP 工具 �?语言服务器协议（实验性）
  */
 export const LSPTool = buildTool({
   name: 'LSP',
@@ -232,14 +234,15 @@ export const LSPTool = buildTool({
   },
   isReadOnly: () => true,
   isConcurrencySafe: () => true,
-  isEnabled: () => false, // 默认禁用，需要启用实验性功�?  call: async (input) => {
+  isEnabled: () => false, // 默认禁用，需要启用实验性功�?
+  call: async (input) => {
     return { output: `LSP ${input.operation} result` }
   },
   renderToolUseMessage: (input) => `LSP ${input?.operation || ''}`,
 })
 
 /**
- * 获取所有扩展工�? */
+ * 获取所有扩展工�? */
 export function getExtendedTools() {
-  return [WebFetchTool, WebSearchTool, TodoWriteTool, QuestionTool, SkillTool, NotebookEditTool, LSPTool, ConfigTool]
+  return [WebFetchTool, WebSearchTool, TodoWriteTool, QuestionTool, SkillTool, NotebookEditTool, LSPTool]
 }

@@ -1,9 +1,10 @@
 // ============================================================
-// 内置格式化工具定�?// ============================================================
+// 内置格式化工具定?// ============================================================
 
 /**
- * 格式化工具定�? * @param {object} def - 工具定义
- * @returns {object} 完整的工具定�? */
+ * 格式化工具定
+   * @param {object} def - 工具定义
+ * @returns {object} 完整的工具定? */
 function defineFormatter(def) {
   return {
     disabled: false,
@@ -13,10 +14,10 @@ function defineFormatter(def) {
 }
 
 // ================================================================
-// JavaScript/TypeScript 格式化工�?// ================================================================
+// JavaScript/TypeScript 格式化工?// ================================================================
 
 /**
- * Prettier 格式化工�? */
+ * Prettier 格式化工? */
 export const prettier = defineFormatter({
   name: 'prettier',
   extensions: [
@@ -31,7 +32,7 @@ export const prettier = defineFormatter({
   environment: { BUN_BE_BUN: '1' },
   configFile: 'package.json',
   checkAvailable: async (cwd) => {
-    // 检�?package.json 中是否有 prettier 依赖
+    // 检?package.json 中是否有 prettier 依赖
     try {
       const pkgPath = join(cwd, 'package.json')
       if (existsSync(pkgPath)) {
@@ -46,7 +47,7 @@ export const prettier = defineFormatter({
 })
 
 /**
- * Biome 格式化工�? */
+ * Biome 格式化工? */
 export const biome = defineFormatter({
   name: 'biome',
   extensions: [
@@ -72,7 +73,7 @@ export const biome = defineFormatter({
 })
 
 /**
- * ESLint (通过 Prettier) 格式化工�? */
+ * ESLint (通过 Prettier) 格式化工? */
 export const eslint = defineFormatter({
   name: 'eslint',
   extensions: ['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs'],
@@ -90,16 +91,16 @@ export const eslint = defineFormatter({
 })
 
 // ================================================================
-// Python 格式化工�?// ================================================================
+// Python 格式化工?// ================================================================
 
 /**
- * Ruff 格式化工�? */
+ * Ruff 格式化工? */
 export const ruff = defineFormatter({
   name: 'ruff',
   extensions: ['.py', '.pyi'],
   command: ['ruff', 'format', '$FILE'],
   checkAvailable: async (cwd) => {
-    // 检�?ruff 是否可用
+    // 检?ruff 是否可用
     try {
       execSync('which ruff', { stdio: 'ignore' })
       return ['ruff', 'format', '$FILE']
@@ -109,7 +110,7 @@ export const ruff = defineFormatter({
 })
 
 /**
- * Black 格式化工�? */
+ * Black 格式化工? */
 export const black = defineFormatter({
   name: 'black',
   extensions: ['.py', '.pyi'],
@@ -124,10 +125,10 @@ export const black = defineFormatter({
 })
 
 // ================================================================
-// Go 格式化工�?// ================================================================
+// Go 格式化工?// ================================================================
 
 /**
- * gofmt 格式化工�? */
+ * gofmt 格式化工? */
 export const gofmt = defineFormatter({
   name: 'gofmt',
   extensions: ['.go'],
@@ -142,10 +143,10 @@ export const gofmt = defineFormatter({
 })
 
 // ================================================================
-// Rust 格式化工�?// ================================================================
+// Rust 格式化工?// ================================================================
 
 /**
- * rustfmt 格式化工�? */
+ * rustfmt 格式化工? */
 export const rustfmt = defineFormatter({
   name: 'rustfmt',
   extensions: ['.rs'],
@@ -160,7 +161,7 @@ export const rustfmt = defineFormatter({
 })
 
 /**
- * cargo fmt 格式化工�? */
+ * cargo fmt 格式化工? */
 export const cargofmt = defineFormatter({
   name: 'cargofmt',
   extensions: ['.rs'],
@@ -177,10 +178,10 @@ export const cargofmt = defineFormatter({
 })
 
 // ================================================================
-// 其他语言格式化工�?// ================================================================
+// 其他语言格式化工?// ================================================================
 
 /**
- * clang-format 格式化工�? */
+ * clang-format 格式化工? */
 export const clangFormat = defineFormatter({
   name: 'clang-format',
   extensions: ['.c', '.cc', '.cpp', '.cxx', '.c++', '.h', '.hh', '.hpp', '.hxx', '.h++', '.ino'],
@@ -197,7 +198,7 @@ export const clangFormat = defineFormatter({
 })
 
 /**
- * ktlint 格式化工�? */
+ * ktlint 格式化工? */
 export const ktlint = defineFormatter({
   name: 'ktlint',
   extensions: ['.kt', '.kts'],
@@ -212,7 +213,7 @@ export const ktlint = defineFormatter({
 })
 
 /**
- * dart format 格式化工�? */
+ * dart format 格式化工? */
 export const dartFormat = defineFormatter({
   name: 'dart',
   extensions: ['.dart'],
@@ -227,7 +228,7 @@ export const dartFormat = defineFormatter({
 })
 
 /**
- * zig fmt 格式化工�? */
+ * zig fmt 格式化工? */
 export const zigFmt = defineFormatter({
   name: 'zig',
   extensions: ['.zig', '.zon'],
@@ -242,7 +243,7 @@ export const zigFmt = defineFormatter({
 })
 
 /**
- * shfmt 格式化工�? */
+ * shfmt 格式化工? */
 export const shfmt = defineFormatter({
   name: 'shfmt',
   extensions: ['.sh', '.bash'],
@@ -257,7 +258,7 @@ export const shfmt = defineFormatter({
 })
 
 /**
- * gofmt 格式化工�? */
+ * gofmt 格式化工? */
 export const gofmt2 = defineFormatter({
   name: 'gofmt',
   extensions: ['.go'],

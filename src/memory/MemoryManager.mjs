@@ -1,7 +1,7 @@
 import { readFile, writeFile, mkdir } from 'fs/promises'
-import { join } from 'path'
+import { dirname, join } from 'path'
 import { MemoryStore } from './MemoryStore.mjs'
-import { projectHash } from './projectHash.mjs'
+import { memoryDir, projectHash } from './projectHash.mjs'
 
 const TOKEN_BUDGET = 2000
 
@@ -30,8 +30,13 @@ export class MemoryManager {
         `[${category}] ${content}`
       )
     } else if (projectPath) {
+      const line = `[${category}] ${content}`
       const mdPath = join(this.baseDir, 'projects', projectHash(projectPath), 'MEMORY.md')
-      await this._appendToMarkdown(mdPath, `[${category}] ${content}`)
+      await this._appendToMarkdown(mdPath, line)
+      const legacyPath = join(memoryDir(projectPath), 'MEMORY.md')
+      if (legacyPath !== mdPath) {
+        await this._appendToMarkdown(legacyPath, line)
+      }
     }
 
     return id
@@ -80,15 +85,24 @@ export class MemoryManager {
         }
       }
 
-      // Read project markdown file
-      try {
-        const mdPath = join(this.baseDir, 'projects', projectHash(projectPath), 'MEMORY.md')
-        const md = await readFile(mdPath, 'utf-8')
-        if (md.trim()) {
-          parts.push('### Detailed Notes')
-          parts.push(md)
-        }
-      } catch {}
+      // Read project markdown files (baseDir plus legacy .claude/memory path)
+      const mdPaths = [
+        join(this.baseDir, 'projects', projectHash(projectPath), 'MEMORY.md'),
+        join(memoryDir(projectPath), 'MEMORY.md'),
+      ]
+      let addedDetails = false
+      for (const mdPath of [...new Set(mdPaths)]) {
+        try {
+          const md = await readFile(mdPath, 'utf-8')
+          if (md.trim()) {
+            if (!addedDetails) {
+              parts.push('### Detailed Notes')
+              addedDetails = true
+            }
+            parts.push(md)
+          }
+        } catch {}
+      }
     }
 
     const full = parts.join('\n')
@@ -102,7 +116,7 @@ export class MemoryManager {
   }
 
   async _appendToMarkdown(filePath, line) {
-    const dir = join(filePath, '..')
+    const dir = dirname(filePath)
     await mkdir(dir, { recursive: true })
 
     let existing = ''

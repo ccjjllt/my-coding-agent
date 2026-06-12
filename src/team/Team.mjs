@@ -1,6 +1,6 @@
 // ============================================================
-// Team �?团队协作系统
-// �?Agent 协作 + 任务分配 + 结果聚合
+// Team �?团队协作系统
+// �?Agent 协作 + 任务分配 + 结果聚合
 // ============================================================
 
 import { EventEmitter } from 'events'
@@ -11,7 +11,9 @@ import { getGlobalState } from '../state/index.mjs'
 /**
  * @typedef {Object} TeamTask
  * @property {string} id - 任务 ID
- * @property {string} name - 任务�? * @property {string} prompt - 执行提示�? * @property {string} assignee - 分配给谁
+ * @property {string} name - 任务
+   * @property {string} prompt - 执行提示
+   * @property {string} assignee - 分配给谁
  * @property {'pending'|'running'|'completed'|'failed'} status
  * @property {any} result - 执行结果
  * @property {string} [error] - 错误信息
@@ -53,7 +55,7 @@ export class Team extends EventEmitter {
   }
 
   /**
-   * 分配任务给成�?   */
+   * 分配任务给成�?   */
   assignTask(task, memberName) {
     const member = this.members.get(memberName)
     if (!member) throw new Error(`Member not found: ${memberName}`)
@@ -131,7 +133,7 @@ export class Team extends EventEmitter {
   }
 
   /**
-   * 聚合所有任务结�?   */
+   * 聚合所有任务结�?   */
   aggregateResults() {
     return this.tasks.map(t => ({
       task: t.name,
@@ -143,7 +145,7 @@ export class Team extends EventEmitter {
   }
 
   /**
-   * 获取团队状态摘�?   */
+   * 获取团队状态摘�?   */
   getStatus() {
     return {
       id: this.id,

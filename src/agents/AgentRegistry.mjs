@@ -1,5 +1,5 @@
 // ============================================================
-// AgentRegistry �?代理注册�?// 管理代理注册、查找、列表、切�?// ============================================================
+// AgentRegistry ?代理注册?// 管理代理注册、查找、列表、切?// ============================================================
 
 import { EventEmitter } from 'events'
 
@@ -22,7 +22,9 @@ export const AgentMode = {
  * @property {string} [model] - 模型覆盖
  * @property {number} [temperature] - 温度
  * @property {number} [topP] - Top P
- * @property {number} [steps] - 最大步�? * @property {string} [prompt] - 系统提示�? * @property {Object} [tools] - 工具配置
+ * @property {number} [steps] - 最大步
+   * @property {string} [prompt] - 系统提示
+   * @property {Object} [tools] - 工具配置
  * @property {Object} [permission] - 权限配置
  * @property {string} [color] - 显示颜色
  * @property {boolean} [hidden] - 是否隐藏
@@ -31,7 +33,9 @@ export const AgentMode = {
  */
 
 /**
- * 代理注册�? * - 管理所有代�? * - 支持代理切换
+ * 代理注册
+   * - 管理所有代
+   * - 支持代理切换
  * - 支持代理搜索
  */
 export class AgentRegistry extends EventEmitter {
@@ -76,7 +80,8 @@ export class AgentRegistry extends EventEmitter {
   }
 
   /**
-   * 检查代理是否存�?   * @param {string} name - 代理名称
+   * 检查代理是否存
+   * @param {string} name - 代理名称
    * @returns {boolean}
    */
   has(name) {
@@ -93,8 +98,10 @@ export class AgentRegistry extends EventEmitter {
   }
 
   /**
-   * 列出所有代�?   * @param {object} [filter] - 过滤条件
-   * @param {string} [filter.mode] - 按模式过�?   * @param {boolean} [filter.includeHidden] - 是否包含隐藏代理
+   * 列出所有代
+   * @param {object} [filter] - 过滤条件
+   * @param {string} [filter.mode] - 按模式过
+   * @param {boolean} [filter.includeHidden] - 是否包含隐藏代理
    * @returns {AgentDef[]}
    */
   list(filter = {}) {
@@ -114,14 +121,16 @@ export class AgentRegistry extends EventEmitter {
   }
 
   /**
-   * 列出主代�?   * @returns {AgentDef[]}
+   * 列出主代
+   * @returns {AgentDef[]}
    */
   listPrimary() {
     return this.list({ mode: AgentMode.PRIMARY })
   }
 
   /**
-   * 列出子代�?   * @returns {AgentDef[]}
+   * 列出子代
+   * @returns {AgentDef[]}
    */
   listSubagents() {
     return this.list({ mode: AgentMode.SUBAGENT })
@@ -129,7 +138,8 @@ export class AgentRegistry extends EventEmitter {
 
   /**
    * 搜索代理
-   * @param {string} query - 搜索关键�?   * @returns {AgentDef[]}
+   * @param {string} query - 搜索关键
+   * @returns {AgentDef[]}
    */
   search(query) {
     const lower = query.toLowerCase()
@@ -211,7 +221,8 @@ export class AgentRegistry extends EventEmitter {
   }
 
   /**
-   * 获取状态摘�?   * @returns {object}
+   * 获取状态摘
+   * @returns {object}
    */
   getStatus() {
     return {
@@ -227,7 +238,7 @@ export class AgentRegistry extends EventEmitter {
 let _instance = null
 
 /**
- * 获取代理注册表单�? */
+ * 获取代理注册表单? */
 export function getAgentRegistry() {
   if (!_instance) {
     _instance = new AgentRegistry()
@@ -236,7 +247,7 @@ export function getAgentRegistry() {
 }
 
 /**
- * 重置代理注册表（用于测试�? */
+ * 重置代理注册表（用于测试? */
 export function resetAgentRegistry() {
   _instance = null
 }

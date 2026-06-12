@@ -55,7 +55,7 @@ describe('KeybindManager', () => {
     assert.strictEqual(manager.match('test', { key: 'a', ctrl: true, shift: false, alt: false, meta: false }), false)
   })
 
-  it('应匹?alt ?, () => {
+  it('应匹配 alt 键', () => {
     manager.setKeybind('test', 'alt+f')
     assert.strictEqual(manager.match('test', { key: 'f', ctrl: false, shift: false, alt: true, meta: false }), true)
   })
@@ -70,7 +70,7 @@ describe('KeybindManager', () => {
     assert.strictEqual(manager.match('test', { key: 'a', ctrl: true, shift: false, alt: false, meta: false }), false)
   })
 
-  it('应处理按键事件?, () => {
+  it('应处理按键事件', () => {
     manager.setKeybind('custom_action', 'ctrl+shift+z')
     const action = manager.handleKey({ key: 'z', ctrl: true, shift: true, alt: false, meta: false })
     assert.strictEqual(action, 'custom_action')
@@ -82,7 +82,7 @@ describe('KeybindManager', () => {
     assert.strictEqual(action, null)
   })
 
-  it('应获取帮助信?, () => {
+  it('应获取帮助信', () => {
     const help = manager.getHelp()
     assert.ok(help.includes('Keyboard Shortcuts'))
   })

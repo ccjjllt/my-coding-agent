@@ -1,12 +1,13 @@
 // ============================================================
-// MCPClient �?MCP 客户�?// 连接�?MCP 服务器，列出/调用工具
+// MCPClient �?MCP 客户�?// 连接�?MCP 服务器，列出/调用工具
 // ============================================================
 
 import { spawn } from 'child_process'
 import { MCPServerType } from './MCPConfig.mjs'
 
 /**
- * MCP 客户端状�? * @enum {string}
+ * MCP 客户端状
+   * @enum {string}
  */
 export const MCPClientStatus = {
   DISCONNECTED: 'disconnected',
@@ -16,7 +17,9 @@ export const MCPClientStatus = {
 }
 
 /**
- * MCP 客户�? * - 连接到本�?(stdio) 或远�?(HTTP) MCP 服务�? * - 列出可用工具
+ * MCP 客户
+   * - 连接到本�?(stdio) 或远�?(HTTP) MCP 服务
+   * - 列出可用工具
  * - 调用工具
  */
 export class MCPClient {
@@ -38,7 +41,8 @@ export class MCPClient {
   }
 
   /**
-   * 连接�?MCP 服务�?   * @returns {Promise<void>}
+   * 连接�?MCP 服务
+   * @returns {Promise<void>}
    */
   async connect() {
     if (this.status === MCPClientStatus.CONNECTED) return
@@ -54,7 +58,8 @@ export class MCPClient {
         await this._connectRemote()
       }
 
-      // 初始化连�?      await this._initialize()
+      // 初始化连�
+      await this._initialize()
 
       // 列出工具
       await this._listTools()
@@ -68,7 +73,7 @@ export class MCPClient {
   }
 
   /**
-   * 连接本地服务�?(stdio)
+   * 连接本地服务�?(stdio)
    * @private
    */
   async _connectLocal() {
@@ -104,12 +109,12 @@ export class MCPClient {
   }
 
   /**
-   * 连接远程服务�?(HTTP)
+   * 连接远程服务�?(HTTP)
    * @private
    */
   async _connectRemote() {
     // 简化的 HTTP 连接实现
-    // 实际实现需要使�?MCP SDK �?StreamableHTTPClientTransport
+    // 实际实现需要使�?MCP SDK �?StreamableHTTPClientTransport
     throw new Error('Remote MCP server connection not implemented in this version')
   }
 
@@ -130,7 +135,8 @@ export class MCPClient {
         const message = JSON.parse(line)
         this._handleMessage(message)
       } catch {
-        // 不是有效�?JSON，忽�?      }
+        // 不是有效�?JSON，忽
+        }
     }
   }
 
@@ -153,7 +159,7 @@ export class MCPClient {
   }
 
   /**
-   * 发�?JSON-RPC 请求
+   * 发�?JSON-RPC 请求
    * @private
    */
   async _request(method, params = {}) {
@@ -178,7 +184,8 @@ export class MCPClient {
         },
       })
 
-      // 发送请�?      const request = {
+      // 发送请�
+      const request = {
         jsonrpc: '2.0',
         id,
         method,
@@ -190,7 +197,7 @@ export class MCPClient {
   }
 
   /**
-   * 初始�?MCP 连接
+   * 初始�?MCP 连接
    * @private
    */
   async _initialize() {
@@ -203,7 +210,7 @@ export class MCPClient {
       },
     })
 
-    // 发�?initialized 通知
+    // 发�?initialized 通知
     this.process.stdin.write(JSON.stringify({
       jsonrpc: '2.0',
       method: 'notifications/initialized',
@@ -284,7 +291,8 @@ export class MCPClient {
   }
 
   /**
-   * 获取状�?   * @returns {object} 状态信�?   */
+   * 获取状
+   * @returns {object} 状态信�?   */
   getStatus() {
     return {
       name: this.name,

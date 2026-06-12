@@ -114,7 +114,7 @@ describe('SessionStore', () => {
     assert.strictEqual(part.data.text, 'Hello!')
   })
 
-  it('列出消息带部�?, () => {
+  it('列出消息带部�', () => {
     const session = store.createSession()
     const msg = store.addMessage({ sessionId: session.id, role: 'assistant' })
 
@@ -160,8 +160,9 @@ describe('SessionManager', () => {
     assert.strictEqual(session.title, 'Manager Test')
   })
 
-  it('获取最新会�?, () => {
-    // 清除之前的测试会�?    const existingSessions = manager.listSessions()
+  it('获取最新会�', () => {
+    // 清除之前的测试会�
+    const existingSessions = manager.listSessions()
     for (const s of existingSessions) {
       manager.deleteSession(s.id)
     }
@@ -170,7 +171,8 @@ describe('SessionManager', () => {
     const second = manager.createSession({ title: 'Second' })
     const latest = manager.getLatestSession()
     assert.ok(latest)
-    // 最新的会话应该�?First �?Second（因为它们可能在同一毫秒创建�?    assert.ok(latest.id === first.id || latest.id === second.id)
+    // 最新的会话应该�?First �?Second（因为它们可能在同一毫秒创建�
+    assert.ok(latest.id === first.id || latest.id === second.id)
   })
 
   it('恢复会话', () => {
@@ -265,12 +267,13 @@ describe('ContextCompactor', () => {
     assert.strictEqual(count, 1800)
   })
 
-  it('检测溢�?, () => {
+  it('检测溢�', () => {
     const compactor = new ContextCompactor({ config: { reserved: 1000 } })
     const model = { contextWindow: 10000, maxOutputTokens: 1000 }
 
     // usable = 10000 - 1000 - 1000 = 8000
-    // 未溢�?    assert.strictEqual(compactor.isOverflow({ input: 1000 }, model), false)
+    // 未溢�
+    assert.strictEqual(compactor.isOverflow({ input: 1000 }, model), false)
 
     // 溢出
     assert.strictEqual(compactor.isOverflow({ input: 9000 }, model), true)
@@ -281,13 +284,13 @@ describe('ContextCompactor', () => {
     const model = { contextWindow: 10000, maxOutputTokens: 1000 }
 
     // usable = 8000
-    // ratio: 1000/8000 = 0.125 �?LOW
+    // ratio: 1000/8000 = 0.125 �?LOW
     assert.strictEqual(compactor.getPressureLevel({ input: 1000 }, model), PressureLevel.LOW)
-    // ratio: 5000/8000 = 0.625 �?MEDIUM
+    // ratio: 5000/8000 = 0.625 �?MEDIUM
     assert.strictEqual(compactor.getPressureLevel({ input: 5000 }, model), PressureLevel.MEDIUM)
-    // ratio: 7000/8000 = 0.875 �?CRITICAL (>= 0.85)
+    // ratio: 7000/8000 = 0.875 �?CRITICAL (>= 0.85)
     assert.strictEqual(compactor.getPressureLevel({ input: 7000 }, model), PressureLevel.CRITICAL)
-    // ratio: 9000/8000 = 1.125 �?CRITICAL
+    // ratio: 9000/8000 = 1.125 �?CRITICAL
     assert.strictEqual(compactor.getPressureLevel({ input: 9000 }, model), PressureLevel.CRITICAL)
   })
 
@@ -311,7 +314,7 @@ describe('ContextCompactor', () => {
     assert.strictEqual(tailStartId, 'm3')
   })
 
-  it('简单摘要生�?, () => {
+  it('简单摘要生�', () => {
     const compactor = new ContextCompactor()
     const messages = [
       { role: 'user', parts: [{ type: 'text', data: { text: 'Hello' } }] },

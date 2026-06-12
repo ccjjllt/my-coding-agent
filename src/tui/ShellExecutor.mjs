@@ -3,6 +3,7 @@
 // ============================================================
 
 import { exec, spawn } from 'child_process'
+import { existsSync } from 'fs'
 import { c, color } from '../utils/ansi.mjs'
 
 /**
@@ -41,8 +42,9 @@ export class ShellExecutor {
   async execute(command) {
     return new Promise((resolve) => {
       const proc = exec(command, {
-        cwd: this.cwd,
-        timeout: 30000, // 30秒超?        maxBuffer: 1024 * 1024, // 1MB 缓冲
+        cwd: existsSync(this.cwd) ? this.cwd : process.cwd(),
+        timeout: 30000, // 30秒超?
+        maxBuffer: 1024 * 1024, // 1MB 缓冲
         shell: true,
       }, (error, stdout, stderr) => {
         this.currentProcess = null

@@ -1,5 +1,5 @@
 // ============================================================
-// AgentLoader �?代理加载�?// �?JSON 配置�?Markdown 文件加载代理
+// AgentLoader ?代理加载?// ?JSON 配置?Markdown 文件加载代理
 // ============================================================
 
 import { readdir, readFile, stat } from 'fs/promises'
@@ -8,7 +8,8 @@ import { homedir } from 'os'
 import { AgentMode } from './AgentRegistry.mjs'
 
 /**
- * 代理加载�? * - 加载 JSON 配置代理
+ * 代理加载
+   * - 加载 JSON 配置代理
  * - 加载 Markdown 文件代理
  * - 支持全局和项目级代理
  */
@@ -19,7 +20,9 @@ export class AgentLoader {
   }
 
   /**
-   * 加载所有代�?   * @param {object} [config] - 配置对象（包�?agent 字段�?   * @returns {Promise<Array>} 代理列表
+   * 加载所有代
+   * @param {object} [config] - 配置对象（包?agent 字段
+   * @returns {Promise<Array>} 代理列表
    */
   async load(config) {
     const agents = []
@@ -40,7 +43,8 @@ export class AgentLoader {
   }
 
   /**
-   * 从配置加载代�?   * @param {object} agentConfig - 代理配置对象
+   * 从配置加载代
+   * @param {object} agentConfig - 代理配置对象
    * @returns {Array} 代理列表
    */
   _loadFromConfig(agentConfig) {
@@ -62,7 +66,7 @@ export class AgentLoader {
   }
 
   /**
-   * 从目录加�?Markdown 代理
+   * 从目录加?Markdown 代理
    * @param {string} dir - 目录路径
    * @returns {Promise<Array>} 代理列表
    */
@@ -100,7 +104,7 @@ export class AgentLoader {
 }
 
 /**
- * �?JSON 配置创建代理定义
+ * ?JSON 配置创建代理定义
  * @param {string} name - 代理名称
  * @param {object} config - 代理配置
  * @returns {object}
@@ -130,8 +134,9 @@ export function fromJSON(name, config) {
 }
 
 /**
- * �?Markdown 文件解析代理定义
- * @param {string} name - 代理名称（文件名�? * @param {string} content - Markdown 文件内容
+ * ?Markdown 文件解析代理定义
+ * @param {string} name - 代理名称（文件名
+   * @param {string} content - Markdown 文件内容
  * @returns {object}
  */
 export function fromMarkdown(name, content) {
@@ -181,9 +186,11 @@ function parseFrontmatter(content) {
     const trimmed = line.trim()
     if (!trimmed || trimmed.startsWith('#')) continue
 
-    // 检查是否是新的顶级�?    const topLevelMatch = trimmed.match(/^(\w+):\s*(.*)$/)
+    // 检查是否是新的顶级
+    const topLevelMatch = trimmed.match(/^(\w+):\s*(.*)$/)
     if (topLevelMatch && !line.startsWith(' ') && !line.startsWith('\t')) {
-      // 保存之前的嵌套对�?      if (currentKey && inNested && Object.keys(nestedObj).length > 0) {
+      // 保存之前的嵌套对
+      if (currentKey && inNested && Object.keys(nestedObj).length > 0) {
         frontmatter[currentKey] = nestedObj
         nestedObj = {}
         inNested = false
@@ -193,7 +200,8 @@ function parseFrontmatter(content) {
       let value = topLevelMatch[2].trim()
 
       if (value === '' || value === '|' || value === '>') {
-        // 嵌套对象或多行�?        inNested = true
+        // 嵌套对象或多行
+        inNested = true
         currentValue = null
       } else {
         // 移除引号
@@ -202,7 +210,8 @@ function parseFrontmatter(content) {
           value = value.slice(1, -1)
         }
 
-        // 解析布尔�?        if (value === 'true') value = true
+        // 解析布尔
+        if (value === 'true') value = true
         else if (value === 'false') value = false
         else if (!isNaN(value) && value !== '') value = Number(value)
 

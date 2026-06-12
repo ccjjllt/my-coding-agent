@@ -12,6 +12,11 @@ import { selectList, confirm } from '../utils/selector.mjs'
 import { QueryEngine } from '../query/QueryEngine.mjs'
 import { ConversationStore } from './conversation-store.mjs'
 import { PROVIDERS, resolveProvider } from './providers.mjs'
+import { recallMemories } from '../memory/MemoryRecall.mjs'
+import { createLLMClient } from './llmClient.mjs'
+import { compose } from '../compose/Compose.mjs'
+import { DreamManager } from '../dream/DreamManager.mjs'
+import { DistillManager } from '../distill/DistillManager.mjs'
 
 export class REPL {
   constructor(options) {
@@ -246,6 +251,10 @@ export class REPL {
       '/vim': () => this.cmdVim(),
       '/branch': () => this.cmdBranch(),
       '/rewind': () => this.cmdRewind(),
+      '/dream': () => this.cmdDream(),
+      '/distill': () => this.cmdDistill(),
+      '/recall': (a) => this.cmdRecall(a),
+      '/compose': (a) => this.cmdCompose(a),
     }
   }
 
@@ -512,6 +521,54 @@ export class REPL {
     this.engine.messages = msgs.slice(0, turns[sel[0]].idx)
     console.log(c.green(`\n✓ Rewound to turn ${turns[sel[0]].num}\n`))
   }
+  async cmdRecall(query) {
+    if (!query) { console.log(c.gray('\nUsage: /recall <query>\n')); return }
+    const memoryDir = join(this.cwd || process.cwd(), '.claude', 'memory')
+    let llm = null
+    try { llm = createLLMClient() } catch {}
+    const results = await recallMemories(query, memoryDir, { llmClient: llm, limit: 5 })
+    if (!results.length) { console.log(c.gray('\n(no relevant memories)\n')); return }
+    console.log(c.yellow('\nMemory recall for "' + query + '":\n'))
+    for (const r of results) {
+      console.log(c.cyan('--- ' + r.header.filename + ' ---'))
+      const display = r.content.slice(0, 500)
+      console.log(display + (r.content.length > 500 ? '\n...' : ''))
+      console.log()
+    }
+  }
+
+  async cmdCompose(task) {
+    if (!task) { console.log(c.gray('\nUsage: /compose <task description>\n')); return }
+    console.log(c.yellow('\n[starting Compose pipeline...]\n'))
+    try {
+      const result = await compose(task, { cwd: this.cwd || process.cwd() })
+      const ok = result.verdict && result.verdict.ok
+      console.log(ok ? c.green('\nCompose PASS | ' + result.dir + '\n') : c.red('\nCompose FAIL | ' + result.dir + '\n'))
+    } catch (err) {
+      console.log(c.red('\nCompose error: ' + err.message + '\n'))
+    }
+  }
+
+  async cmdDream() {
+    console.log(c.yellow('\n[starting Dream consolidation...]\n'))
+    const mgr = new DreamManager()
+    const result = await mgr.run(this.cwd || process.cwd())
+    if (result.success) console.log(c.green('\nDream complete: ' + (result.summary || '') + '\n'))
+    else console.log(c.red('\nDream error: ' + result.error + '\n'))
+  }
+
+  async cmdDistill() {
+    console.log(c.yellow('\n[starting Distill workflow miner...]\n'))
+    const mgr = new DistillManager()
+    const result = await mgr.run(this.cwd || process.cwd())
+    if (result.success) {
+      const detail = result.added ? ' (' + result.added + ' added)' : ''
+      console.log(c.green('\nDistill complete: ' + (result.summary || '') + detail + '\n'))
+    } else {
+      console.log(c.red('\nDistill error: ' + result.error + '\n'))
+    }
+  }
+
 
   cmdConfig() {
     const u = this.engine.getTokenUsage()

@@ -1,8 +1,8 @@
 // ============================================================
-// FileWatcher �?文件监控系统
+// FileWatcher �?文件监控系统
 //
-// 功能�?// - 监控文件变化
-// - 忽略规则�?gitignore 风格�?// - 事件发布
+// 功能�?// - 监控文件变化
+// - 忽略规则�?gitignore 风格�?// - 事件发布
 // - 性能优化（防抖、批量处理）
 // ============================================================
 
@@ -16,7 +16,8 @@ import { createHash } from 'crypto'
  * @typedef {Object} WatchEvent
  * @property {'add'|'change'|'unlink'} type - 事件类型
  * @property {string} path - 文件路径
- * @property {number} timestamp - 时间�? * @property {number} [size] - 文件大小
+ * @property {number} timestamp - 时间
+   * @property {number} [size] - 文件大小
  */
 
 /**
@@ -64,7 +65,7 @@ export class FileWatcher extends EventEmitter {
   // ================================================================
 
   /**
-   * 开始监�?   */
+   * 开始监�?   */
   async start(paths) {
     if (this._running) return
 
@@ -93,7 +94,7 @@ export class FileWatcher extends EventEmitter {
   async stop() {
     this._running = false
 
-    // 关闭所�?watcher
+    // 关闭所�?watcher
     for (const [path, watcher] of this.watchers) {
       try {
         await watcher.close()
@@ -101,7 +102,8 @@ export class FileWatcher extends EventEmitter {
     }
     this.watchers.clear()
 
-    // 清除防抖定时�?    for (const timer of this._debounceTimers.values()) {
+    // 清除防抖定时�
+    for (const timer of this._debounceTimers.values()) {
       clearTimeout(timer)
     }
     this._debounceTimers.clear()
@@ -135,7 +137,7 @@ export class FileWatcher extends EventEmitter {
   }
 
   // ================================================================
-  // 内部：目录扫�?  // ================================================================
+  // 内部：目录扫�?  // ================================================================
 
   async _scanDirectory(dir) {
     try {
@@ -144,7 +146,8 @@ export class FileWatcher extends EventEmitter {
         const fullPath = join(dir, entry.name)
         const relativePath = relative(this.cwd, fullPath)
 
-        // 检查忽略规�?        if (this._shouldIgnore(relativePath)) continue
+        // 检查忽略规�
+        if (this._shouldIgnore(relativePath)) continue
 
         if (entry.isDirectory()) {
           if (this.recursive) {
@@ -179,7 +182,7 @@ export class FileWatcher extends EventEmitter {
   }
 
   // ================================================================
-  // 内部：目录监�?  // ================================================================
+  // 内部：目录监�?  // ================================================================
 
   async _watchDirectory(dir) {
     try {
@@ -191,7 +194,8 @@ export class FileWatcher extends EventEmitter {
         const fullPath = join(dir, filename)
         const relativePath = relative(this.cwd, fullPath)
 
-        // 检查忽略规�?        if (this._shouldIgnore(relativePath)) return
+        // 检查忽略规�
+        if (this._shouldIgnore(relativePath)) return
 
         // 防抖处理
         this._debouncedEvent(eventType, fullPath, relativePath)
@@ -215,7 +219,8 @@ export class FileWatcher extends EventEmitter {
       clearTimeout(this._debounceTimers.get(key))
     }
 
-    // 设置新的定时�?    const timer = setTimeout(async () => {
+    // 设置新的定时�
+    const timer = setTimeout(async () => {
       this._debounceTimers.delete(key)
       await this._processEvent(type, fullPath, relativePath)
     }, this.debounce)
@@ -240,7 +245,8 @@ export class FileWatcher extends EventEmitter {
         size: existing?.size,
       })
     } else {
-      // 文件添加或修�?      try {
+      // 文件添加或修�
+      try {
         const s = await stat(fullPath)
         const content = await this._readFileSafe(fullPath)
         const hash = content ? createHash('md5').update(content).digest('hex') : ''
@@ -248,7 +254,8 @@ export class FileWatcher extends EventEmitter {
         const existing = this.files.get(fullPath)
         const eventType = existing ? 'change' : 'add'
 
-        // 检查是否真正变�?        if (existing && existing.hash === hash) return
+        // 检查是否真正变�
+        if (existing && existing.hash === hash) return
 
         this.files.set(fullPath, {
           path: fullPath,
@@ -278,7 +285,7 @@ export class FileWatcher extends EventEmitter {
   }
 
   // ================================================================
-  // 内部：忽略规�?  // ================================================================
+  // 内部：忽略规�?  // ================================================================
 
   _shouldIgnore(relativePath) {
     const parts = relativePath.split(/[/\\]/)
@@ -295,7 +302,7 @@ export class FileWatcher extends EventEmitter {
       }
     }
 
-    // 检�?.gitignore 规则
+    // 检�?.gitignore 规则
     for (const rule of this._gitignoreRules) {
       if (this._matchGitignoreRule(relativePath, rule)) return true
     }

@@ -1,6 +1,6 @@
 // ============================================================
-// VariableSubstitution �?变量替换
-// 支持 {env:VAR} �?{file:path} 替换
+// VariableSubstitution ?变量替换
+// 支持 {env:VAR} ?{file:path} 替换
 // ============================================================
 
 import { readFileSync } from 'fs'
@@ -8,7 +8,8 @@ import { join, dirname, resolve } from 'path'
 import { homedir } from 'os'
 
 /**
- * 变量替换�? * - {env:VAR} - 环境变量替换
+ * 变量替换
+   * - {env:VAR} - 环境变量替换
  * - {file:path} - 文件内容替换
  */
 export class VariableSubstitution {
@@ -23,7 +24,8 @@ export class VariableSubstitution {
   }
 
   /**
-   * 替换配置中的所有变�?   * @param {object} config - 配置对象
+   * 替换配置中的所有变
+   * @param {object} config - 配置对象
    * @returns {object} 替换后的配置对象
    */
   substitute(config) {
@@ -31,7 +33,9 @@ export class VariableSubstitution {
   }
 
   /**
-   * 处理�?   * @param {*} value - 要处理的�?   * @returns {*} 处理后的�?   */
+   * 处理
+   * @param {*} value - 要处理的
+   * @returns {*} 处理后的?   */
   _processValue(value) {
     if (typeof value === 'string') {
       return this._replaceString(value)
@@ -53,7 +57,9 @@ export class VariableSubstitution {
   }
 
   /**
-   * 替换字符串中的变�?   * @param {string} str - 输入字符�?   * @returns {string} 替换后的字符�?   */
+   * 替换字符串中的变
+   * @param {string} str - 输入字符
+   * @returns {string} 替换后的字符?   */
   _replaceString(str) {
     if (typeof str !== 'string') return str
 
@@ -68,7 +74,8 @@ export class VariableSubstitution {
       return this._getFileContent(pureFileMatch[1])
     }
 
-    // 替换字符串中的变量引�?    return str.replace(/\{env:(\w+)\}/g, (match, varName) => {
+    // 替换字符串中的变量引
+    return str.replace(/\{env:(\w+)\}/g, (match, varName) => {
       return this._getEnvVar(varName)
     }).replace(/\{file:(.+?)\}/g, (match, filePath) => {
       return this._getFileContent(filePath)
@@ -77,7 +84,8 @@ export class VariableSubstitution {
 
   /**
    * 获取环境变量
-   * @param {string} varName - 变量�?   * @returns {string} 变量�?   */
+   * @param {string} varName - 变量
+   * @returns {string} 变量?   */
   _getEnvVar(varName) {
     const value = process.env[varName]
     if (value === undefined) {
@@ -119,7 +127,8 @@ export class VariableSubstitution {
 
   /**
    * 检查字符串是否包含变量
-   * @param {string} str - 输入字符�?   * @returns {boolean} 是否包含变量
+   * @param {string} str - 输入字符
+   * @returns {boolean} 是否包含变量
    */
   static hasVariable(str) {
     if (typeof str !== 'string') return false
@@ -127,7 +136,9 @@ export class VariableSubstitution {
   }
 
   /**
-   * 提取字符串中的所有变量引�?   * @param {string} str - 输入字符�?   * @returns {Array<{ type: string, name: string }>} 变量列表
+   * 提取字符串中的所有变量引
+   * @param {string} str - 输入字符
+   * @returns {Array<{ type: string, name: string }>} 变量列表
    */
   static extractVariables(str) {
     if (typeof str !== 'string') return []

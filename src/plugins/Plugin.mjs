@@ -1,8 +1,8 @@
 // ============================================================
-// Plugin �?插件系统
+// Plugin �?插件系统
 //
-// 功能�?// - 插件加载（本地目�?+ npm 包）
-// - Hook 系统（pre/post 执行钩子�?// - 插件生命周期管理
+// 功能�?// - 插件加载（本地目�?+ npm 包）
+// - Hook 系统（pre/post 执行钩子�?// - 插件生命周期管理
 // - 插件配置
 // ============================================================
 
@@ -13,17 +13,21 @@ import { EventEmitter } from 'events'
 
 /**
  * @typedef {Object} Plugin
- * @property {string} name - 插件�? * @property {string} version - 版本
+ * @property {string} name - 插件
+   * @property {string} version - 版本
  * @property {string} description - 描述
- * @property {string} author - 作�? * @property {Object} hooks - 钩子函数
+ * @property {string} author - 作
+   * @property {Object} hooks - 钩子函数
  * @property {Object} config - 配置
  * @property {string} path - 插件路径
  */
 
 /**
  * @typedef {Object} HookContext
- * @property {string} hookName - 钩子�? * @property {Object} data - 钩子数据
- * @property {Function} next - 调用下一个钩�? * @property {Function} abort - 中止执行
+ * @property {string} hookName - 钩子
+   * @property {Object} data - 钩子数据
+ * @property {Function} next - 调用下一个钩
+   * @property {Function} abort - 中止执行
  */
 
 /**
@@ -58,7 +62,7 @@ export const HOOK_NAMES = {
 }
 
 /**
- * 插件注册�? */
+ * 插件注册�? */
 export class PluginRegistry extends EventEmitter {
   constructor() {
     super()
@@ -76,11 +80,12 @@ export class PluginRegistry extends EventEmitter {
   }
 
   /**
-   * 加载所有插�?   */
+   * 加载所有插�?   */
   async load() {
     if (this.loaded) return
 
-    // 初始化钩子存�?    for (const hookName of Object.values(HOOK_NAMES)) {
+    // 初始化钩子存�
+    for (const hookName of Object.values(HOOK_NAMES)) {
       this.hooks.set(hookName, [])
     }
 
@@ -215,7 +220,7 @@ export class PluginRegistry extends EventEmitter {
   }
 
   // ================================================================
-  // 内部：插件加�?  // ================================================================
+  // 内部：插件加�?  // ================================================================
 
   async _loadLocalPlugins() {
     if (!this._configDir) return
