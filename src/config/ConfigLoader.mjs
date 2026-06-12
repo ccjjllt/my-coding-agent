@@ -2,15 +2,21 @@
 // ConfigLoader ?多源配置加载
 // 全局、项目、环境变量配置加?// ============================================================
 
-import { readFile, access, readdir } from 'fs/promises'
-import { join, resolve, dirname } from 'path'
+import { readFile, access } from 'fs/promises'
+import { readFileSync } from 'fs'
+import { join, resolve, dirname, isAbsolute } from 'path'
 import { homedir } from 'os'
 import { getDefaultConfig, validateConfig } from './ConfigSchema.mjs'
+import { ConfigMerger } from './ConfigMerger.mjs'
 
 /**
  * 配置文件名优先级
  */
 const CONFIG_FILENAMES = [
+  'mimocode.jsonc',
+  'mimocode.json',
+  'chovy.jsonc',
+  'chovy.json',
   'cc.jsonc',
   'cc.json',
   'config.json',
@@ -19,7 +25,63 @@ const CONFIG_FILENAMES = [
 /**
  * 全局配置目录
  */
-const GLOBAL_CONFIG_DIR = join(homedir(), '.config', 'cc')
+const GLOBAL_CONFIG_DIR = join(homedir(), '.config', 'chovy')
+const LEGACY_GLOBAL_CONFIG_DIRS = [
+  join(homedir(), '.config', 'mimocode'),
+  join(homedir(), '.config', 'cc'),
+]
+
+function stripJsonComments(content) {
+  let out = ''
+  let inString = false
+  let quote = ''
+  let escaped = false
+
+  for (let i = 0; i < content.length; i++) {
+    const ch = content[i]
+    const next = content[i + 1]
+
+    if (inString) {
+      out += ch
+      if (escaped) {
+        escaped = false
+      } else if (ch === '\\') {
+        escaped = true
+      } else if (ch === quote) {
+        inString = false
+        quote = ''
+      }
+      continue
+    }
+
+    if (ch === '"' || ch === "'") {
+      inString = true
+      quote = ch
+      out += ch
+      continue
+    }
+
+    if (ch === '/' && next === '/') {
+      while (i < content.length && content[i] !== '\n') i++
+      out += '\n'
+      continue
+    }
+
+    if (ch === '/' && next === '*') {
+      i += 2
+      while (i < content.length && !(content[i] === '*' && content[i + 1] === '/')) {
+        if (content[i] === '\n') out += '\n'
+        i++
+      }
+      i++
+      continue
+    }
+
+    out += ch
+  }
+
+  return out
+}
 
 /**
  * 配置加载
@@ -32,7 +94,12 @@ export class ConfigLoader {
   constructor(options = {}) {
     this.cwd = options.cwd || process.cwd()
     this.globalDir = options.globalDir || GLOBAL_CONFIG_DIR
+    this.globalDirs = options.globalDirs || (options.globalDir ? [this.globalDir] : [this.globalDir, ...LEGACY_GLOBAL_CONFIG_DIRS])
+    this.configPath = options.configPath || process.env.CHOVY_CONFIG || process.env.MIMOCODE_CONFIG || process.env.cc_CONFIG
+    this.disableProjectConfig = options.disableProjectConfig || process.env.CHOVY_DISABLE_PROJECT_CONFIG === '1' || process.env.MIMOCODE_DISABLE_PROJECT_CONFIG === '1'
     this.verbose = options.verbose || false
+    this.merger = options.merger || new ConfigMerger()
+    this.sources = []
   }
 
   /**
@@ -41,19 +108,32 @@ export class ConfigLoader {
    * @returns {Promise<object>} 合并后的配置
    */
   async load() {
+    this.sources = []
     let config = getDefaultConfig()
 
     // 1. 加载全局配置
     const globalConfig = await this.loadGlobal()
     config = this.merge(config, globalConfig)
 
+    if (this.configPath) {
+      config = this.merge(config, await this.loadFile(resolve(this.configPath)))
+    }
+
     // 2. 加载项目配置
-    const projectConfig = await this.loadProject()
-    config = this.merge(config, projectConfig)
+    if (!this.disableProjectConfig) {
+      const projectConfig = await this.loadProject()
+      config = this.merge(config, projectConfig)
+    }
 
     // 3. 加载环境变量配置
     const envConfig = this.loadFromEnv()
     config = this.merge(config, envConfig)
+
+    const inlineContent = process.env.CHOVY_CONFIG_CONTENT || process.env.MIMOCODE_CONFIG_CONTENT
+    if (inlineContent) {
+      config = this.merge(config, this.parseFile(inlineContent, 'CHOVY_CONFIG_CONTENT'))
+      this.sources.push('CHOVY_CONFIG_CONTENT')
+    }
 
     // 4. 设置默认用户
     if (!config.username) {
@@ -62,6 +142,17 @@ export class ConfigLoader {
         config.username = os.default.userInfo().username
       } catch {}
     }
+
+    const validation = validateConfig(config)
+    if (!validation.valid) {
+      throw new Error(`Invalid config:\n${validation.errors.map(e => `  - ${e}`).join('\n')}`)
+    }
+
+    Object.defineProperty(config, '_sources', {
+      value: [...this.sources],
+      enumerable: false,
+      configurable: true,
+    })
 
     return config
   }
@@ -72,13 +163,15 @@ export class ConfigLoader {
   async loadGlobal() {
     let config = {}
 
-    for (const filename of CONFIG_FILENAMES) {
-      const filepath = join(this.globalDir, filename)
-      try {
-        const fileConfig = await this.loadFile(filepath)
-        config = this.merge(config, fileConfig)
-      } catch {
-        // 文件不存在，跳过
+    for (const dir of this.globalDirs) {
+      for (const filename of CONFIG_FILENAMES) {
+        const filepath = join(dir, filename)
+        try {
+          const fileConfig = await this.loadFile(filepath)
+          config = this.merge(config, fileConfig)
+        } catch (err) {
+          if (err.code !== 'ENOENT') throw err
+        }
       }
     }
 
@@ -90,36 +183,38 @@ export class ConfigLoader {
    * 向上查找配置文件，直到根目录
    */
   async loadProject() {
-    let config = {}
-    let dir = this.cwd
+    const configs = []
+    let dir = resolve(this.cwd)
     const root = resolve('/')
 
     while (dir !== root) {
       for (const filename of CONFIG_FILENAMES) {
         const filepath = join(dir, filename)
         try {
-          const fileConfig = await this.loadFile(filepath)
-          config = this.merge(config, fileConfig)
-        } catch {
-          // 文件不存在，跳过
+          configs.push({ filepath, config: await this.loadFile(filepath) })
+        } catch (err) {
+          if (err.code !== 'ENOENT') throw err
         }
       }
 
       // 检?.cc 目录
-      const ccDir = join(dir, '.cc')
-      try {
-        await access(ccDir)
-        for (const filename of CONFIG_FILENAMES) {
-          const filepath = join(ccDir, filename)
-          try {
-            const fileConfig = await this.loadFile(filepath)
-            config = this.merge(config, fileConfig)
-          } catch {
-            // 文件不存在，跳过
+      for (const configDir of [join(dir, '.cc'), join(dir, '.chovy'), join(dir, '.mimocode')]) {
+        try {
+          await access(configDir)
+          for (const filename of CONFIG_FILENAMES) {
+            const filepath = join(configDir, filename)
+            try {
+              configs.push({ filepath, config: await this.loadFile(filepath) })
+            } catch (err) {
+              if (err.code !== 'ENOENT') throw err
+            }
+          }
+        } catch (err) {
+          if (err.code !== 'ENOENT') {
+            // access() may also fail with permission errors; keep those visible.
+            throw err
           }
         }
-      } catch {
-        // 目录不存在，跳过
       }
 
       const parent = dirname(dir)
@@ -127,47 +222,47 @@ export class ConfigLoader {
       dir = parent
     }
 
-    return config
+    return configs.reverse().reduce((acc, item) => this.merge(acc, item.config), {})
   }
 
   /**
    * 从环境变量加载配?   */
   loadFromEnv() {
     const config = {}
+    const env = process.env
+    const first = (...names) => names.map(name => env[name]).find(value => value !== undefined && value !== '')
 
-    // cc_MODEL
-    if (process.env.cc_MODEL) {
-      config.model = process.env.cc_MODEL
-    }
+    const model = first('CHOVY_MODEL', 'MIMOCODE_MODEL', 'cc_MODEL')
+    if (model) config.model = model
 
-    // cc_DEFAULT_AGENT
-    if (process.env.cc_DEFAULT_AGENT) {
-      config.default_agent = process.env.cc_DEFAULT_AGENT
-    }
+    const smallModel = first('CHOVY_SMALL_MODEL', 'MIMOCODE_SMALL_MODEL')
+    if (smallModel) config.small_model = smallModel
 
-    // cc_PERMISSION
-    if (process.env.cc_PERMISSION) {
+    const defaultAgent = first('CHOVY_DEFAULT_AGENT', 'MIMOCODE_DEFAULT_AGENT', 'cc_DEFAULT_AGENT')
+    if (defaultAgent) config.default_agent = defaultAgent
+
+    const permission = first('CHOVY_PERMISSION', 'MIMOCODE_PERMISSION', 'cc_PERMISSION')
+    if (permission) {
       try {
-        config.permission = JSON.parse(process.env.cc_PERMISSION)
+        config.permission = JSON.parse(permission)
       } catch {
-        // 解析失败，跳
-        }
+        config.permission = permission
+      }
     }
 
-    // cc_LOG_LEVEL
-    if (process.env.cc_LOG_LEVEL) {
-      config.logLevel = process.env.cc_LOG_LEVEL
-    }
+    const logLevel = first('CHOVY_LOG_LEVEL', 'MIMOCODE_LOG_LEVEL', 'cc_LOG_LEVEL')
+    if (logLevel) config.logLevel = logLevel
 
-    // cc_DISABLE_AUTOCOMPACT
-    if (process.env.cc_DISABLE_AUTOCOMPACT === 'true') {
+    if (env.CHOVY_DISABLE_AUTOCOMPACT === '1' || env.MIMOCODE_DISABLE_AUTOCOMPACT === '1' || env.cc_DISABLE_AUTOCOMPACT === 'true') {
       config.compaction = { auto: false }
     }
 
-    // cc_DISABLE_PRUNE
-    if (process.env.cc_DISABLE_PRUNE === 'true') {
+    if (env.CHOVY_DISABLE_PRUNE === '1' || env.MIMOCODE_DISABLE_PRUNE === '1' || env.cc_DISABLE_PRUNE === 'true') {
       config.compaction = { ...(config.compaction || {}), prune: false }
     }
+
+    const provider = first('CHOVY_PROVIDER', 'MIMOCODE_PROVIDER')
+    if (provider && !config.model) config.model = provider
 
     return config
   }
@@ -180,7 +275,9 @@ export class ConfigLoader {
   async loadFile(filepath) {
     try {
       const content = await readFile(filepath, 'utf-8')
-      return this.parseFile(content, filepath)
+      const parsed = this.parseFile(content, filepath)
+      if (Object.keys(parsed).length > 0) this.sources.push(filepath)
+      return parsed
     } catch (err) {
       if (err.code === 'ENOENT') {
         return {}
@@ -197,10 +294,8 @@ export class ConfigLoader {
    * @returns {object} 配置对象
    */
   parseFile(content, filepath) {
-    // 移除 JSONC 注释
-    const cleaned = content
-      .replace(/\/\/.*$/gm, '')  // 单行注释
-      .replace(/\/\*[\s\S]*?\*\//g, '')  // 多行注释
+    // 移除 JSONC 注释，同时保留字符串中的 URL、正则片段等内容。
+    const cleaned = stripJsonComments(content)
 
     try {
       const config = JSON.parse(cleaned)
@@ -254,11 +349,10 @@ export class ConfigLoader {
     const fileMatch = str.match(/^\{file:(.+)\}$/)
     if (fileMatch) {
       try {
-        const { readFileSync } = require('fs')
         let filePath = fileMatch[1]
         if (filePath.startsWith('~')) {
           filePath = join(homedir(), filePath.slice(1))
-        } else if (!filePath.startsWith('/')) {
+        } else if (!isAbsolute(filePath)) {
           filePath = join(dirname(filepath), filePath)
         }
         return readFileSync(filePath, 'utf-8').trim()
@@ -277,31 +371,7 @@ export class ConfigLoader {
    * @returns {object} 合并后的配置
    */
   merge(target, source) {
-    if (!source || typeof source !== 'object') return target
-    if (!target || typeof target !== 'object') return source
-
-    const result = { ...target }
-
-    for (const [key, value] of Object.entries(source)) {
-      if (value === undefined) continue
-
-      if (Array.isArray(value)) {
-        // 数组字段：合并去
-        if (key === 'instructions' || key === 'plugin') {
-          result[key] = [...new Set([...(result[key] || []), ...value])]
-        } else {
-          result[key] = value
-        }
-      } else if (value && typeof value === 'object') {
-        // 对象字段：递归合并
-        result[key] = this.merge(result[key] || {}, value)
-      } else {
-        // 其他字段：直接覆盖
-        result[key] = value
-      }
-    }
-
-    return result
+    return this.merger.merge(target, source)
   }
 
   /**

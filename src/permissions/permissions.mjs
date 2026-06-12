@@ -8,6 +8,8 @@ import { checkPathSafety } from './filesystem.mjs'
 import { isAutoModeAllowlistedTool } from './classifierDecision.mjs'
 import { findMatchingRule } from './shellRuleMatching.mjs'
 import { createDenialTrackingState, recordDenial, recordSuccess, shouldFallbackToPrompting } from './denialTracking.mjs'
+import { fromConfig, PermissionAction } from './PermissionRules.mjs'
+import { checkPermission as evaluateConfiguredPermission, checkExternalDirectory } from './PermissionEvaluator.mjs'
 
 /**
  * @typedef {Object} PermissionContextConfig
@@ -46,6 +48,9 @@ export class PermissionContext {
     /** @type {string[]} 允许的目录 */
     this.allowedDirectories = options.allowedDirectories || []
 
+    /** @type {Array} 从 mimocode/chovy 配置解析出的规则 */
+    this.configRuleset = options.configRuleset || fromConfig(options.permission || options.permissionConfig || {})
+
     /** @type {Map<string, boolean>} 缓存的权限决策 */
     this.decisions = new Map()
 
@@ -75,6 +80,14 @@ export class PermissionContext {
    */
   getAskRules() {
     return this.askRules
+  }
+
+  getConfigRuleset() {
+    return this.configRuleset
+  }
+
+  loadPermissionConfig(permissionConfig) {
+    this.configRuleset = fromConfig(permissionConfig)
   }
 
   /**
@@ -125,6 +138,36 @@ export class PermissionContext {
    */
   async check(tool, input, context = {}) {
     const toolName = tool.name
+    let configuredAllow = false
+
+    // 配置文件权限规则：最后匹配优先，ask 继续进入交互/模式层。
+    if (this.configRuleset.length > 0) {
+      const configured = evaluateConfiguredPermission(toolName, input, this.configRuleset)
+      if (configured.action === PermissionAction.DENY) {
+        this.recordDenial()
+        return {
+          allowed: false,
+          reason: 'config_deny',
+          message: `配置权限拒绝 ${toolName}: ${configured.reason}`,
+        }
+      }
+      if (configured.action === PermissionAction.ALLOW) {
+        configuredAllow = true
+      }
+
+      const path = input?.file_path || input?.path || input?.notebook_path
+      if (path) {
+        const external = checkExternalDirectory(path, this.cwd, this.configRuleset)
+        if (external.action === PermissionAction.DENY) {
+          this.recordDenial()
+          return {
+            allowed: false,
+            reason: 'external_directory',
+            message: `配置权限拒绝访问工作目录外路径: ${path}`,
+          }
+        }
+      }
+    }
 
     // ─────────────────────────────────────────
     // 第 1 层：工具级规则
@@ -236,6 +279,11 @@ export class PermissionContext {
           message: `Plan 模式不允许修改操作: ${toolName}`,
         }
       }
+    }
+
+    if (configuredAllow) {
+      this.recordSuccess()
+      return { allowed: true, reason: 'config_allow' }
     }
 
     // ─────────────────────────────────────────

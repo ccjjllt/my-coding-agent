@@ -102,20 +102,74 @@ export const PROVIDERS = {
   },
 }
 
+function cloneProvider(provider) {
+  return {
+    ...provider,
+    models: [...(provider.models || [])],
+    options: { ...(provider.options || {}) },
+  }
+}
+
+function providerOptionsFromConfig(config, providerKey) {
+  const entry = config?.provider?.[providerKey]
+  if (!entry || typeof entry !== 'object') return {}
+  return {
+    ...(entry.options || {}),
+    ...(entry.apiKey ? { apiKey: entry.apiKey } : {}),
+    ...(entry.baseURL ? { baseURL: entry.baseURL } : {}),
+    ...(entry.baseUrl ? { baseURL: entry.baseUrl } : {}),
+    ...(entry.enterpriseUrl ? { enterpriseUrl: entry.enterpriseUrl } : {}),
+    ...(entry.timeout !== undefined ? { timeout: entry.timeout } : {}),
+    ...(entry.chunkTimeout !== undefined ? { chunkTimeout: entry.chunkTimeout } : {}),
+    ...(entry.setCacheKey !== undefined ? { setCacheKey: entry.setCacheKey } : {}),
+  }
+}
+
+function providerAllowed(providerKey, config = {}) {
+  const disabled = new Set(config.disabled_providers || [])
+  if (disabled.has(providerKey)) return false
+  if (Array.isArray(config.enabled_providers) && config.enabled_providers.length > 0) {
+    return config.enabled_providers.includes(providerKey)
+  }
+  return true
+}
+
+function withConfig(providerKey, provider, config = {}, extraOptions = {}) {
+  const next = cloneProvider(provider)
+  next.options = {
+    ...next.options,
+    ...providerOptionsFromConfig(config, providerKey),
+    ...extraOptions,
+  }
+  next.baseUrl = next.options.baseURL || next.options.baseUrl || next.baseUrl
+  return next
+}
+
+function splitModelRef(input) {
+  if (!input || typeof input !== 'string') return null
+  const idx = input.indexOf('/')
+  if (idx <= 0) return null
+  return { providerKey: input.slice(0, idx), model: input.slice(idx + 1) }
+}
+
 /**
  * 找到第一个已配置 API Key 的提供商
  */
-export function findConfiguredProvider() {
+export function findConfiguredProvider(config = {}) {
   const preferred = ['mimo', 'mimo_anthropic', 'anthropic', 'deepseek', 'glm', 'kimi', 'minimax']
   for (const key of preferred) {
     const p = PROVIDERS[key]
-    if (p && process.env[p.apiKeyEnv]) {
-      return { provider: p, model: p.defaultModel, providerKey: key }
+    if (!p || !providerAllowed(key, config)) continue
+    const configured = withConfig(key, p, config)
+    if (configured.options.apiKey || process.env[p.apiKeyEnv]) {
+      return { provider: configured, model: configured.defaultModel, providerKey: key }
     }
   }
   for (const [key, p] of Object.entries(PROVIDERS)) {
-    if (process.env[p.apiKeyEnv]) {
-      return { provider: p, model: p.defaultModel, providerKey: key }
+    if (!providerAllowed(key, config)) continue
+    const configured = withConfig(key, p, config)
+    if (configured.options.apiKey || process.env[p.apiKeyEnv]) {
+      return { provider: configured, model: configured.defaultModel, providerKey: key }
     }
   }
   return null
@@ -126,20 +180,34 @@ export function findConfiguredProvider() {
  * @param {string} providerOrModel - 如 "deepseek", "deepseek-chat", "mimo", "mimo-v2.5-pro"
  * @returns {{ provider: ProviderConfig, model: string }}
  */
-export function resolveProvider(providerOrModel) {
-  const input = providerOrModel.toLowerCase()
+export function resolveProvider(providerOrModel = '', config = {}) {
+  const rawInput = String(providerOrModel || config.model || '').trim()
+  const modelRef = splitModelRef(rawInput)
+  if (modelRef) {
+    const key = modelRef.providerKey.toLowerCase()
+    if (!providerAllowed(key, config)) throw new Error(`Provider disabled by config: ${key}`)
+    if (PROVIDERS[key]) {
+      const p = withConfig(key, PROVIDERS[key], config)
+      return { provider: p, model: modelRef.model || p.defaultModel, providerKey: key }
+    }
+  }
+
+  const input = rawInput.toLowerCase()
 
   // MiMo model names default to the OpenAI-compatible /v1 endpoint.
   if (input.startsWith('mimo-')) {
-    const p = PROVIDERS.mimo
-    const matchedModel = p.models.find(m => m.toLowerCase() === input) || p.defaultModel
-    return { provider: p, model: matchedModel, providerKey: 'mimo' }
+    if (providerAllowed('mimo', config)) {
+      const p = PROVIDERS.mimo
+      const matchedModel = p.models.find(m => m.toLowerCase() === input) || p.defaultModel
+      return { provider: withConfig('mimo', p, config), model: matchedModel, providerKey: 'mimo' }
+    }
   }
 
   // 1. 直接匹配提供商名
   if (PROVIDERS[input]) {
+    if (!providerAllowed(input, config)) throw new Error(`Provider disabled by config: ${input}`)
     const p = PROVIDERS[input]
-    return { provider: p, model: p.defaultModel, providerKey: input }
+    return { provider: withConfig(input, p, config), model: p.defaultModel, providerKey: input }
   }
 
   // 2. 模糊匹配（如 "deepseek-chat" → deepseek）
@@ -149,9 +217,10 @@ export function resolveProvider(providerOrModel) {
     return 0
   })
   for (const [key, p] of providerEntries) {
+    if (!providerAllowed(key, config)) continue
     if (input.startsWith(key) || p.models.some(m => m.toLowerCase() === input)) {
       const matchedModel = p.models.find(m => m.toLowerCase() === input) || p.defaultModel
-      return { provider: p, model: matchedModel, providerKey: key }
+      return { provider: withConfig(key, p, config), model: matchedModel, providerKey: key }
     }
   }
 
@@ -169,22 +238,23 @@ export function resolveProvider(providerOrModel) {
   }
   for (const [keyword, providerKey] of Object.entries(keywordMap)) {
     if (input.includes(keyword)) {
+      if (!providerAllowed(providerKey, config)) continue
       const p = PROVIDERS[providerKey]
       const matchedModel = p.models.find(m => m.toLowerCase() === input) || p.defaultModel
-      return { provider: p, model: matchedModel, providerKey }
+      return { provider: withConfig(providerKey, p, config), model: matchedModel, providerKey }
     }
   }
 
   // 4. 默认：自动检测已配置 Key 的提供商，都没有则 fallback Anthropic
-  const configured = findConfiguredProvider()
-  return configured || { provider: PROVIDERS.anthropic, model: providerOrModel, providerKey: 'anthropic' }
+  const configured = findConfiguredProvider(config)
+  return configured || { provider: withConfig('anthropic', PROVIDERS.anthropic, config), model: rawInput || PROVIDERS.anthropic.defaultModel, providerKey: 'anthropic' }
 }
 
 /**
  * 获取 API Key
  */
 function getApiKey(provider) {
-  const key = process.env[provider.apiKeyEnv]
+  const key = provider.options?.apiKey || process.env[provider.apiKeyEnv]
   if (!key) {
     throw new Error(
       `缺少 ${provider.apiKeyEnv} 环境变量。\n` +
@@ -194,6 +264,63 @@ function getApiKey(provider) {
   return key
 }
 
+function wrapSSE(res, ms, ctl) {
+  if (typeof ms !== 'number' || ms <= 0) return res
+  if (!res.body) return res
+  if (!res.headers.get('content-type')?.includes('text/event-stream')) return res
+
+  const reader = res.body.getReader()
+  const body = new ReadableStream({
+    async pull(controller) {
+      const part = await new Promise((resolve, reject) => {
+        const id = setTimeout(() => {
+          const err = new Error('SSE read timed out')
+          ctl.abort(err)
+          void reader.cancel(err)
+          reject(err)
+        }, ms)
+        reader.read().then(
+          value => { clearTimeout(id); resolve(value) },
+          err => { clearTimeout(id); reject(err) },
+        )
+      })
+      if (part.done) {
+        controller.close()
+        return
+      }
+      controller.enqueue(part.value)
+    },
+    async cancel(reason) {
+      ctl.abort(reason)
+      await reader.cancel(reason)
+    },
+  })
+
+  return new Response(body, { headers: res.headers, status: res.status, statusText: res.statusText })
+}
+
+function createProviderFetch(provider) {
+  const options = provider.options || {}
+  const timeout = options.timeout === undefined ? 300_000 : options.timeout
+  const chunkTimeout = options.chunkTimeout === undefined ? 480_000 : options.chunkTimeout
+  const customFetch = options.fetch || fetch
+
+  return async (input, init = {}) => {
+    const signals = []
+    if (init.signal) signals.push(init.signal)
+    if (timeout !== false && typeof timeout === 'number' && timeout > 0) {
+      signals.push(AbortSignal.timeout(timeout))
+    }
+    const chunkCtl = chunkTimeout !== false && typeof chunkTimeout === 'number' && chunkTimeout > 0
+      ? new AbortController()
+      : null
+    if (chunkCtl) signals.push(chunkCtl.signal)
+    const signal = signals.length === 0 ? undefined : signals.length === 1 ? signals[0] : AbortSignal.any(signals)
+    const res = await customFetch(input, { ...init, signal })
+    return chunkCtl ? wrapSSE(res, chunkTimeout, chunkCtl) : res
+  }
+}
+
 /**
  * 创建 Anthropic 协议客户端
  */
@@ -201,6 +328,7 @@ function createAnthropicStream(provider, model, messages, systemPrompt, tools, m
   const client = new Anthropic({
     apiKey: getApiKey(provider),
     baseURL: provider.baseUrl,
+    fetch: createProviderFetch(provider),
   })
 
   const apiTools = tools.map(tool => ({
@@ -225,6 +353,7 @@ async function createOpenAIStream(provider, model, messages, systemPrompt, tools
   const client = new OpenAI({
     apiKey: getApiKey(provider),
     baseURL: provider.baseUrl,
+    fetch: createProviderFetch(provider),
   })
 
   // 转换 messages 格式：将 tool_result 块转为 OpenAI 格式
@@ -294,6 +423,7 @@ async function createOpenAIStream(provider, model, messages, systemPrompt, tools
  */
 export async function* streamWithProvider({
   providerKey,
+  provider: providerOverride,
   model: modelOverride,
   messages,
   systemPrompt,
@@ -301,7 +431,7 @@ export async function* streamWithProvider({
   maxTokens = 8192,
   signal,
 }) {
-  const provider = PROVIDERS[providerKey] || PROVIDERS.anthropic
+  const provider = providerOverride || PROVIDERS[providerKey] || PROVIDERS.anthropic
   const model = modelOverride || provider.defaultModel
 
   if (provider.protocol === 'anthropic') {

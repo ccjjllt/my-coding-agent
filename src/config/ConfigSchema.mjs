@@ -57,7 +57,7 @@ export const CONFIG_FIELDS = {
   enabled_providers: { type: 'array', items: 'string', description: '启用的提供商白名' },
   agent: { type: 'object', description: '代理定义' },
   command: { type: 'object', description: '自定义命' },
-  permission: { type: 'object', description: '权限规则' },
+  permission: { type: ['object', 'string'], enum: ['allow', 'ask', 'deny'], description: '权限规则' },
   tool: { type: 'object', description: '工具调用风格' },
   mcp: { type: 'object', description: 'MCP 服务' },
   plugin: { type: 'array', items: 'string', description: '插件列表' },
@@ -207,8 +207,8 @@ function validateField(name, value, fieldDef) {
     return `${name} must be of type ${types.join(' | ')}`
   }
 
-  // 验证 enum
-  if (fieldDef.enum && !fieldDef.enum.includes(value)) {
+  // 验证 enum。对象类型字段（如 permission 的细粒度规则）不走标量枚举。
+  if (fieldDef.enum && (typeof value === 'string' || typeof value === 'boolean' || typeof value === 'number') && !fieldDef.enum.includes(value)) {
     return `${name} must be one of: ${fieldDef.enum.join(', ')}`
   }
 

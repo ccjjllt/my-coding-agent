@@ -14,6 +14,7 @@ import { SessionRuntimeBridge } from '../src/session/SessionRuntimeBridge.mjs'
 import { REPL } from '../src/services/repl.mjs'
 import { PROVIDERS, resolveProvider, findConfiguredProvider } from '../src/services/providers.mjs'
 import { PermissionContext } from '../src/services/permission.mjs'
+import { loadConfig } from '../src/config/index.mjs'
 import { setup, printStartupInfo } from '../src/setup/index.mjs'
 import { c } from '../src/utils/ansi.mjs'
 
@@ -41,27 +42,28 @@ function loadEnv() {
 /**
  * 获取 API Key
  */
-function getApiKey(model) {
-  const { provider } = resolveProvider(model)
-  return process.env[provider.apiKeyEnv]
+function getApiKey(model, config = {}) {
+  const { provider } = resolveProvider(model, config)
+  return provider.options?.apiKey || process.env[provider.apiKeyEnv]
 }
 
 /**
  * 解析提供商（带 setup 集成）
  */
-function resolveProviderWithSetup(options) {
+function resolveProviderWithSetup(options, config = {}) {
   let resolved
 
   if (options.model) {
-    resolved = resolveProvider(options.model)
-    const apiKey = options.apiKey || getApiKey(options.model)
+    resolved = resolveProvider(options.model, config)
+    const apiKey = options.apiKey || getApiKey(options.model, config)
     if (!apiKey) {
       console.log(c.red(`\nMissing ${resolved.provider.apiKeyEnv}\n`))
       process.exit(1)
     }
+    resolved.provider.options = { ...(resolved.provider.options || {}), apiKey }
     process.env[resolved.provider.apiKeyEnv] = apiKey
   } else {
-    resolved = findConfiguredProvider()
+    resolved = config.model ? resolveProvider(config.model, config) : findConfiguredProvider(config)
     if (!resolved) {
       console.log(c.red('\nNo API key found. Configure in .env or use -m:'))
       for (const [k, p] of Object.entries(PROVIDERS)) {
@@ -73,6 +75,21 @@ function resolveProviderWithSetup(options) {
   }
 
   return resolved
+}
+
+async function buildRuntimeConfig(options = {}) {
+  const cwd = options.cwd || process.cwd()
+  const config = await loadConfig({ cwd, configPath: options.config })
+  const workMode = options.mode || (['build', 'plan', 'compose'].includes(config.default_agent) ? config.default_agent : 'build')
+  const permissionMode = options.permission || config.permissionMode || options.defaultPermissionMode || 'default'
+  return {
+    ...config,
+    cwd,
+    model: options.model || config.model,
+    permissionMode,
+    workMode,
+    customSystemPrompt: options.prompt || config.prompt,
+  }
 }
 
 function resolveWorkMode(modeName = 'build') {
@@ -91,13 +108,14 @@ function resolveWorkMode(modeName = 'build') {
  */
 async function startChat(options) {
   loadEnv()
+  const config = await buildRuntimeConfig(options)
 
   // 运行 setup
   const result = await setup({
-    cwd: options.cwd || process.cwd(),
-    permissionMode: options.permission || 'default',
-    model: options.model,
-    providerKey: options.providerKey,
+    cwd: config.cwd,
+    permissionMode: config.permissionMode,
+    model: config.model,
+    providerKey: config.providerKey,
     enableWatcher: !options.noWatcher,
   })
 
@@ -110,29 +128,32 @@ async function startChat(options) {
   }
 
   // 解析提供商
-  const resolved = resolveProviderWithSetup(options)
+  const resolved = resolveProviderWithSetup({ ...options, model: config.model }, config)
 
   // 打印启动信息
   printStartupInfo({ ...result, provider: resolved })
 
   // 创建工具和权限上下文
-  const workMode = resolveWorkMode(options.mode || 'build')
+  const workMode = resolveWorkMode(config.workMode)
   const baseTools = getAllTools()
-  const tools = assembleToolPool({ baseTools, mode: workMode })
-  const permissionCtx = new PermissionContext(options.permission || 'default')
+  const tools = assembleToolPool({ baseTools, mode: workMode, permissionRules: config.permission })
+  const permissionCtx = new PermissionContext(config.permissionMode, {
+    permission: config.permission,
+    cwd: config.cwd,
+  })
 
   // 创建 REPL
   const repl = new REPL({
     tools,
     baseTools,
     mode: workMode,
-    cwd: options.cwd || process.cwd(),
+    cwd: config.cwd,
     model: resolved.model,
     providerKey: resolved.providerKey,
     provider: resolved.provider,
     workMode,
     permissionCtx,
-    customSystemPrompt: options.prompt,
+    customSystemPrompt: config.customSystemPrompt,
     session: result.session,
     sessionOptions: {
       continueLast: !!options.continue,
@@ -149,12 +170,13 @@ async function startChat(options) {
  */
 async function runOnce(prompt, options) {
   loadEnv()
+  const config = await buildRuntimeConfig({ ...options, defaultPermissionMode: 'bypass' })
 
   // 运行 setup
   const result = await setup({
-    cwd: options.cwd || process.cwd(),
-    permissionMode: 'bypass',
-    model: options.model,
+    cwd: config.cwd,
+    permissionMode: config.permissionMode,
+    model: config.model,
     enableWatcher: false,
   })
 
@@ -164,19 +186,22 @@ async function runOnce(prompt, options) {
   }
 
   // 解析提供商
-  const resolved = resolveProviderWithSetup(options)
+  const resolved = resolveProviderWithSetup({ ...options, model: config.model }, config)
 
   // 创建引擎
-  const workMode = resolveWorkMode(options.mode || 'build')
+  const workMode = resolveWorkMode(config.workMode)
   const baseTools = getAllTools()
   const engine = new QueryEngine({
-    tools: assembleToolPool({ baseTools, mode: workMode }),
-    cwd: options.cwd || process.cwd(),
+    tools: assembleToolPool({ baseTools, mode: workMode, permissionRules: config.permission }),
+    cwd: config.cwd,
     model: resolved.model,
     providerKey: resolved.providerKey,
     provider: resolved.provider,
     workMode,
-    permissionCtx: new PermissionContext('bypass'),
+    permissionCtx: new PermissionContext(config.permissionMode, {
+      permission: config.permission,
+      cwd: config.cwd,
+    }),
   })
 
   console.log(c.gray(`[${resolved.provider.name} / ${resolved.model} / ${workMode}]\n`))
@@ -219,24 +244,26 @@ program
   .description('Start interactive chat')
   .option('-k, --api-key <key>', 'API Key')
   .option('-m, --model <model>', 'Model or provider')
-  .option('-p, --permission <mode>', 'Permission mode', 'default')
-  .option('--mode <mode>', 'Work mode: build, plan, or compose', 'build')
+  .option('-p, --permission <mode>', 'Permission mode')
+  .option('--mode <mode>', 'Work mode: build, plan, or compose')
   .option('-c, --cwd <dir>', 'Working directory', process.cwd())
   .option('--prompt <text>', 'Custom system prompt')
   .option('--continue', 'Continue latest session for the working directory')
   .option('-s, --session <id>', 'Resume a specific session')
   .option('--fork', 'Fork the resumed session before continuing')
   .option('--no-watcher', 'Disable file watcher')
+  .option('--config <path>', 'Explicit config file')
   .action(startChat)
 
 program
   .command('run <prompt>')
   .description('Single execution')
   .option('-k, --api-key <key>', 'API Key')
-  .option('-m, --model <model>', 'Model or provider', '')
-  .option('-p, --permission <mode>', 'Permission', 'bypass')
-  .option('--mode <mode>', 'Work mode: build, plan, or compose', 'build')
+  .option('-m, --model <model>', 'Model or provider')
+  .option('-p, --permission <mode>', 'Permission')
+  .option('--mode <mode>', 'Work mode: build, plan, or compose')
   .option('-c, --cwd <dir>', 'Working directory', process.cwd())
+  .option('--config <path>', 'Explicit config file')
   .action(runOnce)
 
 program

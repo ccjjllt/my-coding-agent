@@ -21,6 +21,7 @@ import {
   detectDoomLoop,
 } from './PermissionEvaluator.mjs'
 import { PermissionManager } from './PermissionManager.mjs'
+import { PermissionContext } from './permissions.mjs'
 
 describe('PermissionRules', () => {
   it('通配�?* 应匹配任意字符串', () => {
@@ -287,5 +288,46 @@ describe('PermissionManager', () => {
     manager.reply(askRequest.id, 'once')
     const result = await promise
     assert.strictEqual(result.allowed, true)
+  })
+})
+
+describe('PermissionContext config rules', () => {
+  const readTool = { name: 'FileRead', isReadOnly: () => true }
+  const editTool = { name: 'FileEdit', isReadOnly: () => false }
+  const bashTool = { name: 'Bash', isReadOnly: () => false }
+
+  it('应应用配置中的细粒度 bash 规则', async () => {
+    const ctx = new PermissionContext('default', {
+      permission: {
+        bash: {
+          '*': 'ask',
+          'git *': 'allow',
+          'rm *': 'deny',
+        },
+      },
+    })
+
+    assert.strictEqual((await ctx.check(bashTool, { command: 'git status' })).allowed, true)
+    assert.strictEqual((await ctx.check(bashTool, { command: 'rm -rf dist' })).allowed, false)
+  })
+
+  it('plan 模式不应被配置 allow 绕过', async () => {
+    const ctx = new PermissionContext('plan', { permission: 'allow' })
+    const result = await ctx.check(editTool, { file_path: 'src/a.mjs' })
+    assert.strictEqual(result.allowed, false)
+    assert.strictEqual(result.reason, 'plan_mode')
+  })
+
+  it('应按 external_directory 配置拒绝工作区外路径', async () => {
+    const ctx = new PermissionContext('default', {
+      cwd: '/workspace/project',
+      permission: {
+        read: 'allow',
+        external_directory: { '*': 'deny' },
+      },
+    })
+    const result = await ctx.check(readTool, { file_path: '/tmp/secret.txt' })
+    assert.strictEqual(result.allowed, false)
+    assert.strictEqual(result.reason, 'external_directory')
   })
 })

@@ -4,7 +4,7 @@
 
 import { describe, it, beforeEach } from 'node:test'
 import assert from 'node:assert'
-import { mkdtempSync, writeFileSync, rmSync } from 'fs'
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'fs'
 import { join } from 'path'
 import { tmpdir } from 'os'
 import {
@@ -43,6 +43,11 @@ describe('ConfigSchema', () => {
       permission: { bash: 'allow' },
     }
     const result = validateConfig(config)
+    assert.strictEqual(result.valid, true)
+  })
+
+  it('验证字符串 permission 应通过', () => {
+    const result = validateConfig({ permission: 'allow' })
     assert.strictEqual(result.valid, true)
   })
 
@@ -120,6 +125,45 @@ describe('ConfigLoader', () => {
 
     const config = await loader.loadProject()
     assert.strictEqual(config.model, 'test/model')
+  })
+
+  it('JSONC 注释解析不应破坏 URL 字符串', async () => {
+    const configPath = join(tempDir, 'mimocode.jsonc')
+    writeFileSync(configPath, `{
+      "model": "mimo/mimo-v2.5-pro",
+      "provider": {
+        "mimo": {
+          "options": {
+            "baseURL": "https://example.com/v1" // endpoint
+          }
+        }
+      }
+    }`)
+
+    const config = await loader.loadProject()
+    assert.strictEqual(config.provider.mimo.options.baseURL, 'https://example.com/v1')
+  })
+
+  it('更靠近 cwd 的项目配置应覆盖父目录配置', async () => {
+    const child = join(tempDir, 'child')
+    mkdirSync(child)
+    writeFileSync(join(tempDir, 'mimocode.json'), JSON.stringify({ model: 'parent/model' }))
+    writeFileSync(join(child, 'mimocode.json'), JSON.stringify({ model: 'child/model' }))
+
+    const childLoader = new ConfigLoader({ cwd: child, globalDir: join(tempDir, 'global') })
+    const config = await childLoader.loadProject()
+    assert.strictEqual(config.model, 'child/model')
+  })
+
+  it('环境变量应覆盖项目配置', async () => {
+    writeFileSync(join(tempDir, 'mimocode.json'), JSON.stringify({ model: 'project/model' }))
+    process.env.CHOVY_MODEL = 'env/model'
+    try {
+      const config = await loader.load()
+      assert.strictEqual(config.model, 'env/model')
+    } finally {
+      delete process.env.CHOVY_MODEL
+    }
   })
 
   it('应从环境变量加载配置', () => {

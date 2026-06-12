@@ -50,6 +50,7 @@ export async function* query({ messages, systemPrompt, tools, providerKey, model
     systemPrompt,
     tools,
     maxTokens,
+    provider,
   })) {
     switch (event.type) {
       case 'text_start':
