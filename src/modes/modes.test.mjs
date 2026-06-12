@@ -7,6 +7,27 @@ import assert from 'node:assert'
 import { ModeRegistry, ToolPermission, getModeRegistry } from './ModeRegistry.mjs'
 import { ModeSwitcher, resetModeSwitcher } from './ModeSwitcher.mjs'
 import { ComposeMode, resetComposeMode } from './ComposeMode.mjs'
+import { normalizePermissionRules, normalizeToolNames, toolMatchesSelector } from '../tools/ToolCatalog.mjs'
+import { assembleToolPool } from '../tools/ToolPool.mjs'
+
+const fakeTools = [
+  { name: 'FileRead' },
+  { name: 'FileWrite' },
+  { name: 'FileEdit' },
+  { name: 'NotebookEdit' },
+  { name: 'Bash' },
+  { name: 'Grep' },
+  { name: 'Glob' },
+  { name: 'WebFetch' },
+  { name: 'WebSearch' },
+  { name: 'Compose' },
+  { name: 'Coordinator' },
+  { name: 'TodoWrite' },
+]
+
+function names(tools) {
+  return tools.map(tool => tool.name).sort()
+}
 
 describe('ModeRegistry', () => {
   let registry
@@ -126,6 +147,77 @@ describe('ModeRegistry', () => {
     assert.throws(() => {
       registry.register('build', { description: 'Duplicate' })
     }, /already exists/)
+  })
+})
+
+describe('Tool catalog and mode assembly', () => {
+  beforeEach(() => {
+    resetModeSwitcher()
+  })
+
+  it('expands stable tool aliases', () => {
+    assert.deepStrictEqual(
+      normalizeToolNames(['edit', 'bash']).sort(),
+      ['Bash', 'FileEdit', 'FileWrite', 'NotebookEdit'].sort()
+    )
+  })
+
+  it('normalizes permission aliases into concrete tool names', () => {
+    assert.deepStrictEqual(normalizePermissionRules({ edit: 'deny' }), {
+      FileWrite: 'deny',
+      FileEdit: 'deny',
+      NotebookEdit: 'deny',
+    })
+  })
+
+  it('matches direct names, aliases, groups, and wildcards', () => {
+    assert.strictEqual(toolMatchesSelector({ name: 'FileWrite' }, 'edit'), true)
+    assert.strictEqual(toolMatchesSelector({ name: 'FileRead' }, 'group:read'), true)
+    assert.strictEqual(toolMatchesSelector({ name: 'mcp_search' }, 'mcp_*'), true)
+    assert.strictEqual(toolMatchesSelector({ name: 'FileRead' }, 'edit'), false)
+  })
+
+  it('assembles plan mode as read-only project inspection', () => {
+    const pool = assembleToolPool({ baseTools: fakeTools, mode: 'plan' })
+    assert.ok(names(pool).includes('FileRead'))
+    assert.ok(names(pool).includes('Grep'))
+    assert.ok(names(pool).includes('Glob'))
+    assert.ok(!names(pool).includes('FileWrite'))
+    assert.ok(!names(pool).includes('FileEdit'))
+    assert.ok(!names(pool).includes('NotebookEdit'))
+    assert.ok(!names(pool).includes('Bash'))
+    assert.ok(!names(pool).includes('Compose'))
+    assert.ok(!names(pool).includes('Coordinator'))
+  })
+
+  it('assembles explore mode as a narrow sub-agent toolset', () => {
+    assert.deepStrictEqual(names(assembleToolPool({ baseTools: fakeTools, mode: 'explore' })), [
+      'Bash',
+      'FileRead',
+      'Glob',
+      'Grep',
+      'WebFetch',
+      'WebSearch',
+    ].sort())
+  })
+
+  it('keeps compose workflow tools available', () => {
+    const pool = assembleToolPool({ baseTools: fakeTools, mode: 'compose' })
+    assert.ok(names(pool).includes('Compose'))
+    assert.ok(names(pool).includes('Coordinator'))
+    assert.ok(names(pool).includes('FileWrite'))
+  })
+
+  it('applies allowlists, denylists, and permission rules after mode policy', () => {
+    assert.deepStrictEqual(names(assembleToolPool({ baseTools: fakeTools, allowedTools: ['read', 'grep'] })), ['FileRead', 'Grep'])
+
+    const denied = names(assembleToolPool({ baseTools: fakeTools, permissionRules: { edit: 'deny' } }))
+    assert.ok(!denied.includes('FileWrite'))
+    assert.ok(!denied.includes('FileEdit'))
+    assert.ok(!denied.includes('NotebookEdit'))
+
+    const noWeb = names(assembleToolPool({ baseTools: fakeTools, mode: 'explore', disallowedTools: ['web*'] }))
+    assert.deepStrictEqual(noWeb, ['Bash', 'FileRead', 'Glob', 'Grep'])
   })
 })
 

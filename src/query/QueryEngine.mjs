@@ -51,6 +51,7 @@ export class QueryEngine {
     this.model = config.model
     this.providerKey = config.providerKey
     this.provider = config.provider
+    this.workMode = config.workMode || config.mode || 'build'
     this.maxTokens = config.maxTokens || 8192
     this.maxTurns = config.maxTurns || 100
     this.permissionCtx = config.permissionCtx || new PermissionContext('default')
@@ -207,6 +208,15 @@ export class QueryEngine {
       prompt = this.customSystemPrompt
         ? buildCustomPrompt(this.customSystemPrompt, '') + '\n\n---\n\n' + defaultPrompt
         : defaultPrompt
+    }
+
+    if (this.workMode && this.workMode !== 'build') {
+      const modeText = this.workMode === 'plan'
+        ? 'Current work mode: plan. Analyze, inspect, and propose. Do not implement project changes.'
+        : this.workMode === 'compose'
+          ? 'Current work mode: compose. Use design-first workflow thinking: clarify intent, plan, execute, and verify.'
+          : `Current work mode: ${this.workMode}. Follow that mode's tool and workflow constraints.`
+      prompt = prompt + '\n\n## Work Mode\n\n' + modeText
     }
 
     // 缓存失效检测

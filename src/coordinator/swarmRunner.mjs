@@ -83,17 +83,20 @@ export class InProcessBackend {
    */
   async spawn(config) {
     const { QueryEngine } = await import('../query/QueryEngine.mjs')
-    const { getAllTools } = await import('../tools/index.mjs')
+    const { assembleToolPool, getAllTools } = await import('../tools/index.mjs')
     const { PermissionContext } = await import('../services/permission.mjs')
 
     const agentId = config.agentId || `agent-${Date.now().toString(36)}`
 
+    const workMode = config.workMode || 'general'
+    const baseTools = getAllTools()
     const engine = new QueryEngine({
-      tools: getAllTools(),
+      tools: assembleToolPool({ baseTools, mode: workMode }),
       cwd: config.cwd || process.cwd(),
       model: config.model || 'claude-sonnet-4-20250514',
       providerKey: config.providerKey || 'anthropic',
       provider: config.provider,
+      workMode,
       permissionCtx: new PermissionContext(config.permissionMode || 'bypass'),
       maxTurns: config.maxTurns || 30,
     })
