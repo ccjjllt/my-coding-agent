@@ -11,10 +11,12 @@ import { getModeRegistry } from '../src/modes/index.mjs'
 import { QueryEngine } from '../src/query/QueryEngine.mjs'
 import { ConversationStore } from '../src/services/conversation-store.mjs'
 import { SessionRuntimeBridge } from '../src/session/SessionRuntimeBridge.mjs'
+import { getSessionSharer } from '../src/share/index.mjs'
 import { REPL } from '../src/services/repl.mjs'
 import { PROVIDERS, resolveProvider, findConfiguredProvider } from '../src/services/providers.mjs'
 import { PermissionContext } from '../src/services/permission.mjs'
 import { loadConfig } from '../src/config/index.mjs'
+import { CommandLoader, CommandTemplate } from '../src/commands/index.mjs'
 import { setup, printStartupInfo } from '../src/setup/index.mjs'
 import { c } from '../src/utils/ansi.mjs'
 
@@ -45,6 +47,51 @@ function loadEnv() {
 function getApiKey(model, config = {}) {
   const { provider } = resolveProvider(model, config)
   return provider.options?.apiKey || process.env[provider.apiKeyEnv]
+}
+
+function collectOption(value, previous) {
+  return [...(previous || []), value]
+}
+
+function normalizePermissionOption(options = {}) {
+  if (options.dangerouslySkipPermissions) return 'bypass'
+  return options.permission
+}
+
+function normalizePromptInput(prompt) {
+  if (Array.isArray(prompt)) return prompt.join(' ').trim()
+  return String(prompt || '').trim()
+}
+
+function appendFilesToPrompt(prompt, files = [], cwd = process.cwd()) {
+  const parts = [normalizePromptInput(prompt)]
+  for (const file of files || []) {
+    const path = resolve(cwd, file)
+    if (!existsSync(path)) {
+      throw new Error(`File not found: ${file}`)
+    }
+    const content = readFileSync(path, 'utf-8')
+    parts.push(`\n\n[Attached file: ${file}]\n\`\`\`\n${content}\n\`\`\``)
+  }
+  return parts.filter(Boolean).join('\n')
+}
+
+async function resolveRunPrompt(prompt, options, config) {
+  const args = normalizePromptInput(prompt)
+  if (!options.command) {
+    return appendFilesToPrompt(args, options.file, config.cwd)
+  }
+
+  const loader = new CommandLoader({ cwd: config.cwd })
+  await loader.load(config)
+  const commandName = String(options.command).replace(/^\//, '')
+  const command = loader.get(commandName)
+  if (!command) {
+    throw new Error(`Command not found: /${commandName}`)
+  }
+  const template = new CommandTemplate({ cwd: config.cwd })
+  const expanded = await template.process(command.template, args)
+  return appendFilesToPrompt(expanded, options.file, config.cwd)
 }
 
 /**
@@ -81,7 +128,7 @@ async function buildRuntimeConfig(options = {}) {
   const cwd = options.cwd || process.cwd()
   const config = await loadConfig({ cwd, configPath: options.config })
   const workMode = options.mode || (['build', 'plan', 'compose'].includes(config.default_agent) ? config.default_agent : 'build')
-  const permissionMode = options.permission || config.permissionMode || options.defaultPermissionMode || 'default'
+  const permissionMode = normalizePermissionOption(options) || config.permissionMode || options.defaultPermissionMode || 'default'
   return {
     ...config,
     cwd,
@@ -171,6 +218,23 @@ async function startChat(options) {
 async function runOnce(prompt, options) {
   loadEnv()
   const config = await buildRuntimeConfig({ ...options, defaultPermissionMode: 'bypass' })
+  const outputFormat = String(options.format || 'default').toLowerCase()
+  if (!['default', 'json'].includes(outputFormat)) {
+    console.log(c.red('Invalid --format. Use default or json.'))
+    process.exit(1)
+  }
+  const jsonOutput = outputFormat === 'json'
+  let promptText
+  try {
+    promptText = await resolveRunPrompt(prompt, options, config)
+  } catch (err) {
+    console.log(c.red(err.message))
+    process.exit(1)
+  }
+  if (!promptText) {
+    console.log(c.red('Missing prompt. Usage: agent run <message...>'))
+    process.exit(1)
+  }
 
   // 运行 setup
   const result = await setup({
@@ -202,21 +266,71 @@ async function runOnce(prompt, options) {
       permission: config.permission,
       cwd: config.cwd,
     }),
+    customSystemPrompt: config.customSystemPrompt,
   })
 
-  console.log(c.gray(`[${resolved.provider.name} / ${resolved.model} / ${workMode}]\n`))
+  const sessionBridge = new SessionRuntimeBridge({ cwd: config.cwd })
+  let currentSession = null
+  const writeJson = (event) => process.stdout.write(JSON.stringify(event) + '\n')
 
-  for await (const event of engine.submitMessage(prompt)) {
-    switch (event.type) {
-      case 'text_delta': process.stdout.write(event.data.text); break
-      case 'tool_use_start': console.log(c.yellow(`\n⚡ ${event.data.name}`)); break
-      case 'tool_result': console.log(c.gray(`  ✓`)); break
+  try {
+    currentSession = sessionBridge.start({
+      continueLast: !!options.continue,
+      sessionId: options.session,
+      fork: !!options.fork,
+      title: options.title || `${resolved.provider.name} Run`,
+    })
+
+    const restored = sessionBridge.loadMessages(currentSession.id)
+    if (restored.compactSummary) engine.compactSummary = restored.compactSummary
+    if (restored.messages.length) engine.messages.push(...restored.messages)
+
+    if (jsonOutput) {
+      writeJson({ type: 'run_start', sessionId: currentSession.id, provider: resolved.provider.name, model: resolved.model, mode: workMode, restoredMessages: restored.messages.length })
+    } else {
+      console.log(c.gray(`[${resolved.provider.name} / ${resolved.model} / ${workMode}]`))
+      if (restored.messages.length) console.log(c.gray(`Resumed session ${currentSession.id} (${restored.messages.length} messages)`))
+      console.log()
     }
-  }
 
-  const s = engine.getStats()
-  const u = engine.getTokenUsage()
-  console.log(c.gray(`\n  ⤷ in:${fmtTk(s.totalInputTokens)} · out:${fmtTk(s.totalOutputTokens)} · ctx:${u.percent}%\n`))
+    for await (const event of engine.submitMessage(promptText)) {
+      if (jsonOutput) {
+        writeJson({ type: event.type, data: event.data || null })
+        continue
+      }
+      switch (event.type) {
+        case 'text_delta': process.stdout.write(event.data.text); break
+        case 'tool_use_start': console.log(c.yellow(`\nTool: ${event.data.name}`)); break
+        case 'tool_result': console.log(c.gray('  Done')); break
+      }
+    }
+
+    sessionBridge.saveMessages(engine.messages, currentSession.id, {
+      compactSummary: engine.compactSummary,
+      model: engine.model,
+    })
+
+    if (options.share) {
+      const sharer = getSessionSharer({ shareDir: resolve(config.cwd, '.cc', 'shares') })
+      const share = await sharer.share(sessionBridge.manager.store, currentSession.id)
+      if (jsonOutput) writeJson({ type: 'share', data: share })
+      else console.log(c.green(`\nShared: ${share.filePath}\n`))
+    }
+
+    const s = engine.getStats()
+    const u = engine.getTokenUsage()
+    if (jsonOutput) {
+      writeJson({ type: 'run_complete', sessionId: currentSession.id, stats: s, tokenUsage: u })
+    } else {
+      console.log(c.gray(`\n  in:${fmtTk(s.totalInputTokens)} / out:${fmtTk(s.totalOutputTokens)} / ctx:${u.percent}%\n`))
+    }
+  } catch (err) {
+    if (jsonOutput) writeJson({ type: 'error', error: err.message })
+    else console.log(c.red(`\nError: ${err.message}\n`))
+    process.exitCode = 1
+  } finally {
+    sessionBridge.close()
+  }
 }
 
 /**
@@ -238,6 +352,23 @@ program
   .name('agent')
   .description(`Chovy Code — ${Object.values(PROVIDERS).map(p => p.name).join(' / ')}`)
   .version(VERSION)
+  .argument('[project]', 'Project directory for interactive chat')
+  .option('-k, --api-key <key>', 'API Key')
+  .option('-m, --model <model>', 'Model or provider')
+  .option('-p, --permission <mode>', 'Permission mode')
+  .option('--mode <mode>', 'Work mode: build, plan, or compose')
+  .option('--prompt <text>', 'Custom system prompt')
+  .option('--continue', 'Continue latest session for the working directory')
+  .option('-s, --session <id>', 'Resume a specific session')
+  .option('--fork', 'Fork the resumed session before continuing')
+  .option('--no-watcher', 'Disable file watcher')
+  .option('--config <path>', 'Explicit config file')
+  .option('--dangerously-skip-permissions', 'Automatically approve non-denied permissions')
+  .action((project, options, command) => {
+    if (command.args.length === 0 || project) {
+      return startChat({ ...options, cwd: project ? resolve(project) : process.cwd() })
+    }
+  })
 
 program
   .command('chat')
@@ -253,10 +384,11 @@ program
   .option('--fork', 'Fork the resumed session before continuing')
   .option('--no-watcher', 'Disable file watcher')
   .option('--config <path>', 'Explicit config file')
+  .option('--dangerously-skip-permissions', 'Automatically approve non-denied permissions')
   .action(startChat)
 
 program
-  .command('run <prompt>')
+  .command('run <message...>')
   .description('Single execution')
   .option('-k, --api-key <key>', 'API Key')
   .option('-m, --model <model>', 'Model or provider')
@@ -264,6 +396,15 @@ program
   .option('--mode <mode>', 'Work mode: build, plan, or compose')
   .option('-c, --cwd <dir>', 'Working directory', process.cwd())
   .option('--config <path>', 'Explicit config file')
+  .option('--command <name>', 'Run a named slash/custom command with message as arguments')
+  .option('-f, --file <path>', 'Attach a file to the prompt', collectOption, [])
+  .option('--format <format>', 'Output format: default or json', 'default')
+  .option('--title <title>', 'Session title')
+  .option('--share', 'Share the session after running')
+  .option('--continue', 'Continue latest session for the working directory')
+  .option('-s, --session <id>', 'Resume a specific session')
+  .option('--fork', 'Fork the resumed session before continuing')
+  .option('--dangerously-skip-permissions', 'Automatically approve non-denied permissions')
   .action(runOnce)
 
 program

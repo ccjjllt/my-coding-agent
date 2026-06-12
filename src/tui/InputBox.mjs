@@ -44,10 +44,11 @@ export class InputBox {
   }
 
   handleKey(key) {
-    const { name, ctrl, meta, shift } = key
+    const { name, ctrl, alt, meta, shift } = key
+    const wordModifier = !!(alt || meta)
 
     // 换行：Shift+Enter / Ctrl+J
-    if ((name === 'return' && shift) || (name === 'j' && ctrl)) {
+    if ((name === 'return' && (shift || ctrl || alt || meta)) || (name === 'j' && ctrl)) {
       this._insertNewline()
       return true
     }
@@ -63,15 +64,21 @@ export class InputBox {
     if (name === 'right') { this._moveRight(); return true }
     if (name === 'up') { this._moveUp(); return true }
     if (name === 'down') { this._moveDown(); return true }
+    if (name === 'b' && ctrl) { this._moveLeft(); return true }
+    if (name === 'f' && ctrl) { this._moveRight(); return true }
+    if ((name === 'b' && wordModifier) || (name === 'left' && (wordModifier || ctrl))) { this._moveWordBackward(); return true }
+    if ((name === 'f' && wordModifier) || (name === 'right' && (wordModifier || ctrl))) { this._moveWordForward(); return true }
     if (name === 'home' || (name === 'a' && ctrl)) { this._moveToLineStart(); return true }
     if (name === 'end' || (name === 'e' && ctrl)) { this._moveToLineEnd(); return true }
 
     // 删除操作
     if (name === 'backspace') { this._deleteBackward(); return true }
-    if (name === 'delete') { this._deleteForward(); return true }
+    if (name === 'delete' || (name === 'd' && ctrl)) { this._deleteForward(); return true }
 
     // Ctrl+W: 删除前一个单词
     if (name === 'w' && ctrl) { this._deleteWordBackward(); return true }
+
+    if ((name === 'd' && wordModifier) || (name === 'delete' && (wordModifier || ctrl))) { this._deleteWordForward(); return true }
 
     // Ctrl+U: 删除到行首
     if (name === 'u' && ctrl) { this._deleteToLineStart(); return true }
@@ -80,12 +87,37 @@ export class InputBox {
     if (name === 'k' && ctrl) { this._deleteToLineEnd(); return true }
 
     // 普通字符输入
-    if (!ctrl && !meta && ((name === 'char' && key.char) || (typeof name === 'string' && name.length === 1))) {
+    if (!ctrl && !alt && !meta && ((name === 'char' && key.char) || (typeof name === 'string' && name.length === 1))) {
       this._insertChar(key.char || name)
       return true
     }
 
     return false
+  }
+
+  handleAction(action) {
+    switch (action) {
+      case 'input_submit': this.onSubmit(this.getText()); return true
+      case 'input_newline': this._insertNewline(); return true
+      case 'input_clear': this.clear(); this.onChange(this.getText()); return true
+      case 'input_move_left': this._moveLeft(); return true
+      case 'input_move_right': this._moveRight(); return true
+      case 'input_move_up': this._moveUp(); return true
+      case 'input_move_down': this._moveDown(); return true
+      case 'input_line_home':
+      case 'input_buffer_home': this._moveToLineStart(); return true
+      case 'input_line_end':
+      case 'input_buffer_end': this._moveToLineEnd(); return true
+      case 'input_delete_to_line_start': this._deleteToLineStart(); return true
+      case 'input_delete_to_line_end': this._deleteToLineEnd(); return true
+      case 'input_delete_word_backward': this._deleteWordBackward(); return true
+      case 'input_delete_word_forward': this._deleteWordForward(); return true
+      case 'input_delete': this._deleteForward(); return true
+      case 'input_backspace': this._deleteBackward(); return true
+      case 'input_word_backward': this._moveWordBackward(); return true
+      case 'input_word_forward': this._moveWordForward(); return true
+      default: return false
+    }
   }
 
   _insertChar(char) {
@@ -144,6 +176,15 @@ export class InputBox {
     const newBefore = before.replace(/\S+$/, '')
     this.lines[this.cursorRow] = newBefore + after
     this.cursorCol = newBefore.length
+    this._dirty = true
+    this.onChange(this.getText())
+  }
+
+  _deleteWordForward() {
+    const line = this.lines[this.cursorRow]
+    const before = line.slice(0, this.cursorCol)
+    const after = line.slice(this.cursorCol)
+    this.lines[this.cursorRow] = before + after.replace(/^\s*\S+/, '')
     this._dirty = true
     this.onChange(this.getText())
   }
@@ -207,6 +248,21 @@ export class InputBox {
 
   _moveToLineEnd() {
     this.cursorCol = this.lines[this.cursorRow].length
+    this._dirty = true
+  }
+
+  _moveWordBackward() {
+    const before = this.lines[this.cursorRow].slice(0, this.cursorCol).replace(/\s+$/, '')
+    const match = before.match(/\S+$/)
+    this.cursorCol = match ? before.length - match[0].length : 0
+    this._dirty = true
+  }
+
+  _moveWordForward() {
+    const line = this.lines[this.cursorRow]
+    const after = line.slice(this.cursorCol)
+    const match = after.match(/^\s*\S+/)
+    this.cursorCol = match ? Math.min(line.length, this.cursorCol + match[0].length) : line.length
     this._dirty = true
   }
 

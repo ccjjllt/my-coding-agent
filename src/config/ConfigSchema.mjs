@@ -237,3 +237,15 @@ function validateObject(name, obj, schema) {
 export function getDefaultConfig() {
   return JSON.parse(JSON.stringify(DEFAULT_CONFIG))
 }
+
+export const ConfigSchema = {
+  DEFAULT_CONFIG,
+  CONFIG_FIELDS,
+  PROVIDER_SCHEMA,
+  AGENT_SCHEMA,
+  COMPACTION_SCHEMA,
+  CHECKPOINT_SCHEMA,
+  SERVER_SCHEMA,
+  validateConfig,
+  getDefaultConfig,
+}

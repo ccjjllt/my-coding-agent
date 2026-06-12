@@ -21,6 +21,7 @@ import { SessionRuntimeBridge } from '../session/SessionRuntimeBridge.mjs'
 import { ShellExecutor } from '../tui/ShellExecutor.mjs'
 import { assembleToolPool } from '../tools/index.mjs'
 import { getModeRegistry } from '../modes/index.mjs'
+import { BUILTIN_COMMANDS, listCommandsByCategory, normalizeCommandName } from '../tui/CommandCatalog.mjs'
 
 export class REPL {
   constructor(options) {
@@ -118,17 +119,15 @@ export class REPL {
     this.inputHistory.push(input)
 
     if (input.startsWith('/')) {
-      const spaceIdx = input.indexOf(' ')
-      const cmd = spaceIdx > 0 ? input.slice(0, spaceIdx).toLowerCase() : input.toLowerCase()
-      const args = spaceIdx > 0 ? input.slice(spaceIdx + 1).trim() : ''
-      const handler = this.commands[cmd]
+      const { command, rawCommand, args } = this.parseSlashCommand(input)
+      const handler = this.commands[command]
       if (handler) {
-        await handler(args)
+        await handler(args, rawCommand)
       } else {
-        const matches = Object.keys(this.commands).filter(c => c.startsWith(cmd))
-        if (matches.length === 1) await this.commands[matches[0]](args)
-        else if (matches.length > 1) console.log(c.red(`\nMultiple: ${matches.join(', ')}`))
-        else console.log(c.red(`\nUnknown: ${cmd}`))
+        const matches = Object.keys(this.commands).filter(c => c.startsWith(command))
+        if (matches.length === 1) await this.commands[matches[0]](args, rawCommand)
+        else if (matches.length > 1) console.log(c.red(`\nMultiple: ${matches.map(m => '/' + m).join(', ')}`))
+        else console.log(c.red(`\nUnknown: /${rawCommand}`))
       }
       this.showPrompt()
       return
@@ -284,50 +283,31 @@ export class REPL {
   // 命令注册
   // ================================================================
   buildCommands() {
-    return {
-      '/help': () => this.cmdHelp(),
-      '/exit': () => this.handleClose(),
-      '/quit': () => this.handleClose(),
-      '/clear': () => this.cmdClear(),
-      '/reset': () => this.cmdClear(),
-      '/new': () => this.cmdNew(),
-      '/compact': (a) => this.cmdCompact(a),
-      '/history': () => this.cmdHistory(),
-      '/delete': () => this.cmdDelete(),
-      '/model': (a) => this.cmdModel(a),
-      '/provider': () => this.cmdProvider(),
-      '/providers': () => this.cmdProviders(),
-      '/status': () => this.cmdStatus(),
-      '/context': () => this.cmdContext(),
-      '/cost': () => this.cmdCost(),
-      '/stats': () => this.cmdCost(),
-      '/usage': () => this.cmdCost(),
-      '/save': () => this.cmdSave(),
-      '/export': (a) => this.cmdExport(a),
-      '/rename': (a) => this.cmdRename(a),
-      '/resume': (a) => this.cmdResume(a),
-      '/sessions': () => this.cmdSessions(),
-      '/continue': () => this.cmdContinue(),
-      '/copy': () => this.cmdCopy(),
-      '/diff': (a) => this.cmdDiff(a),
-      '/mode': (a) => this.cmdMode(a),
-      '/plan': (a) => this.cmdPlan(a),
-      '/think': (a) => this.cmdThink(a),
-      '/review': (a) => this.cmdReview(a),
-      '/init': () => this.cmdInit(),
-      '/memory': () => this.cmdMemory(),
-      '/config': () => this.cmdConfig(),
-      '/permissions': (a) => this.cmdPermissions(a),
-      '/permission': (a) => this.cmdPermissions(a),
-      '/theme': (a) => this.cmdTheme(a),
-      '/vim': () => this.cmdVim(),
-      '/branch': () => this.cmdBranch(),
-      '/rewind': () => this.cmdRewind(),
-      '/dream': () => this.cmdDream(),
-      '/distill': () => this.cmdDistill(),
-      '/recall': (a) => this.cmdRecall(a),
-      '/compose': (a) => this.cmdCompose(a),
+    const commands = {}
+    for (const command of BUILTIN_COMMANDS) {
+      const handler = async (args, rawCommand) => {
+        if (rawCommand === 'resume') return this.cmdResume(args)
+        if (rawCommand === 'continue') return this.cmdContinue()
+        if (rawCommand === 'models') return this.cmdProviders(args)
+        const fn = this[command.method]
+        if (typeof fn !== 'function') {
+          console.log(c.red(`\nCommand not implemented: /${command.name}\n`))
+          return
+        }
+        return fn.call(this, args)
+      }
+      commands[command.name] = handler
+      for (const alias of command.aliases || []) commands[normalizeCommandName(alias)] = handler
     }
+    return commands
+  }
+
+  parseSlashCommand(input) {
+    const body = String(input || '').slice(1).trimStart()
+    const spaceIdx = body.indexOf(' ')
+    const rawCommand = normalizeCommandName(spaceIdx > 0 ? body.slice(0, spaceIdx) : body)
+    const args = spaceIdx > 0 ? body.slice(spaceIdx + 1).trim() : ''
+    return { command: rawCommand, rawCommand, args }
   }
 
   // ================================================================
@@ -335,23 +315,18 @@ export class REPL {
   // ================================================================
 
   cmdHelp() {
-    const s = [
-      { t: 'Core', c: [['/help','Help'],['/clear','Clear current context','/reset'],['/new','Start a new session'],['/compact [text]','Compact context'],['/history','Show history'],['/delete','Delete turns (↑↓)'],['/exit','Exit','/quit']] },
-      { t: 'Model', c: [['/model [name]','Switch model'],['/provider','Current provider'],['/providers','List providers'],['/status','Session status']] },
-      { t: 'Tokens', c: [['/context','Context bar'],['/cost','Token stats','/usage, /stats']] },
-      { t: 'Conversation', c: [['/save','Save'],['/sessions','List sessions'],['/resume [id]','Restore session'],['/continue','Restore latest'],['/export [path]','Export Markdown'],['/rename <n>','Rename'],['/copy','Copy last'],['/diff [f]','Git diff'],['/branch','Branch here'],['/rewind','Rewind to turn']] },
-      { t: 'Workflow', c: [['/mode [name]','Switch work mode'],['/plan','Toggle plan mode'],['/think [t]','Set thinking'],['/review [p]','Review changes'],['/init','Create CLAUDE.md'],['/memory','Edit memory']] },
-      { t: 'Settings', c: [['/config','Show config'],['/permissions [m]','Permission mode'],['/theme [t]','Theme'],['/vim','Toggle vim']] },
-    ]
     const lines = ['', c.yellow(c.bold('  Commands')), '']
-    for (const sec of s) {
-      lines.push(`  ${c.bold(c.cyan(sec.t))}`)
-      for (const [cmd, desc, alias] of sec.c) {
-        lines.push(`    ${c.cyan(cmd.padEnd(26))}${desc}${alias ? c.gray(` (${alias})`) : ''}`)
+    for (const [category, commands] of listCommandsByCategory()) {
+      lines.push(`  ${c.bold(c.cyan(category))}`)
+      for (const command of commands) {
+        const usage = command.usage || '/' + command.name
+        const aliases = command.aliases?.length ? c.gray(` (${command.aliases.map(a => '/' + a).join(', ')})`) : ''
+        const keybind = command.keybind ? c.gray(`  ${command.keybind}`) : ''
+        lines.push(`    ${c.cyan(usage.padEnd(26))}${command.description}${aliases}${keybind}`)
       }
       lines.push('')
     }
-    lines.push(c.gray('  Keys: Ctrl+C interrupt  Ctrl+L clear  ↑↓ history'))
+    lines.push(c.gray('  Keys: Ctrl+C interrupt  Ctrl+L clear  Ctrl+X then key for leader shortcuts'))
     lines.push('')
     console.log(lines.join('\n'))
   }
@@ -659,6 +634,11 @@ export class REPL {
     this.engine.messages = msgs.slice(0, turns[sel[0]].idx)
     console.log(c.green(`\n✓ Rewound to turn ${turns[sel[0]].num}\n`))
   }
+
+  cmdRedo() {
+    console.log(c.gray('\nRedo is not available after the current rewind operation. Use /history to inspect the active conversation.\n'))
+  }
+
   async cmdRecall(query) {
     if (!query) { console.log(c.gray('\nUsage: /recall <query>\n')); return }
     const memoryDir = join(this.cwd || process.cwd(), '.claude', 'memory')

@@ -9,6 +9,7 @@ import { InputBox } from './InputBox.mjs'
 import { FileReference } from './FileReference.mjs'
 import { ShellExecutor } from './ShellExecutor.mjs'
 import { SlashCommands } from './SlashCommands.mjs'
+import { KeybindManager } from './KeybindManager.mjs'
 
 /**
  * 工作模式
@@ -34,6 +35,7 @@ export class TUIController extends EventEmitter {
     this.fileRef = new FileReference(this.cwd)
     this.shell = new ShellExecutor(this.cwd)
     this.slash = new SlashCommands()
+    this.keybinds = new KeybindManager({ keybinds: options.keybinds })
 
     this.mode = Mode.BUILD
     this.isRunning = false
@@ -105,6 +107,9 @@ export class TUIController extends EventEmitter {
       if (this._handleAutocompleteKey(key)) return
     }
 
+    const action = this.keybinds.handleKey(key)
+    if (action && this._handleAction(action)) return
+
     if (this.input.handleKey(key)) {
       this._render()
       return
@@ -122,6 +127,57 @@ export class TUIController extends EventEmitter {
     if (key.name === 'l' && key.ctrl) {
       this.clearOutput()
       return
+    }
+  }
+
+  _handleAction(action) {
+    const slashByAction = {
+      help_show: '/help',
+      session_compact: '/compact',
+      session_new: '/new',
+      session_list: '/sessions',
+      session_export: '/export',
+      messages_undo: '/undo',
+      messages_redo: '/redo',
+      messages_copy: '/copy',
+      model_list: '/model',
+      theme_list: '/theme',
+      status_view: '/status',
+      init_project: '/init',
+      tool_details: '/status',
+    }
+
+    if (action === 'app_exit' || action === 'exit') {
+      this.emit('exit')
+      return true
+    }
+    if (action === 'clear') {
+      this.clearOutput()
+      return true
+    }
+    if (action === 'command_list') {
+      this._showCommandList()
+      return true
+    }
+    if (action.startsWith('input_')) {
+      const handled = this.input.handleAction?.(action)
+      if (handled) this._render()
+      return !!handled
+    }
+    if (slashByAction[action]) {
+      this._handleSubmit(slashByAction[action])
+      return true
+    }
+    return false
+  }
+
+  _showCommandList() {
+    const commands = this.slash.list()
+    this.appendOutput('')
+    this.appendOutput(c.yellow(c.bold('Commands')))
+    for (const command of commands) {
+      const aliases = command.aliases?.length ? c.gray(` (${command.aliases.map(a => '/' + a).join(', ')})`) : ''
+      this.appendOutput(`  ${c.cyan('/' + command.name)}${aliases} ${c.gray(command.description || '')}`)
     }
   }
 
