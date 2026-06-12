@@ -58,14 +58,15 @@ export function fromLocalConfig(name, config) {
   }
 
   // 支持字符串或数组格式
-  const cmdArray = Array.isArray(command) ? command : [command]
+  const args = Array.isArray(config.args) ? config.args : []
+  const cmdArray = Array.isArray(command) ? command : [command, ...args]
 
   return {
     name,
     type: MCPServerType.LOCAL,
     command: cmdArray,
     environment: config.environment || config.env,
-    enabled: config.enabled !== false,
+    enabled: config.disabled !== true && config.enabled !== false,
     timeout: config.timeout,
   }
 }
@@ -87,7 +88,7 @@ export function fromRemoteConfig(name, config) {
     type: MCPServerType.REMOTE,
     url,
     headers: config.headers,
-    enabled: config.enabled !== false,
+    enabled: config.disabled !== true && config.enabled !== false,
     timeout: config.timeout,
     oauth: config.oauth,
   }

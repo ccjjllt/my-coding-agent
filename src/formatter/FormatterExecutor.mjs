@@ -3,8 +3,7 @@
 // 在文件写�?编辑后运行格式化工具
 // ============================================================
 
-import { execSync } from 'child_process'
-import { extname } from 'path'
+import { spawnSync } from 'child_process'
 
 /**
  * 格式化执行器
@@ -115,9 +114,9 @@ export class FormatterExecutor {
   _buildCommand(formatter, filePath) {
     // 替换 $FILE 占位�
     return formatter.command.map(arg => {
-      if (arg === '$FILE') return `"${filePath}"`
+      if (arg === '$FILE') return filePath
       return arg
-    }).join(' ')
+    })
   }
 
   /**
@@ -126,7 +125,8 @@ export class FormatterExecutor {
    */
   _exec(command, options = {}) {
     try {
-      const result = execSync(command, {
+      const [cmd, ...args] = command
+      let result = spawnSync(cmd, args, {
         cwd: options.cwd || this.cwd,
         timeout: options.timeout || this.timeout,
         env: options.env || process.env,
@@ -134,10 +134,23 @@ export class FormatterExecutor {
         stdio: ['pipe', 'pipe', 'pipe'],
       })
 
+      if (result.error?.code === 'ENOENT' && process.platform === 'win32') {
+        result = spawnSync(this._quoteForShell(command), [], {
+          cwd: options.cwd || this.cwd,
+          timeout: options.timeout || this.timeout,
+          env: options.env || process.env,
+          encoding: 'utf-8',
+          stdio: ['pipe', 'pipe', 'pipe'],
+          shell: true,
+        })
+      }
+
+      if (result.error) throw result.error
+
       return {
         stdout: result.stdout || '',
-        stderr: '',
-        exitCode: 0,
+        stderr: result.stderr || '',
+        exitCode: result.status ?? 0,
       }
     } catch (err) {
       return {
@@ -146,6 +159,14 @@ export class FormatterExecutor {
         exitCode: err.status || 1,
       }
     }
+  }
+
+  _quoteForShell(command) {
+    return command.map(arg => {
+      const text = String(arg)
+      if (!/[\s"&|<>^]/.test(text)) return text
+      return `"${text.replace(/"/g, '\\"')}"`
+    }).join(' ')
   }
 
   /**

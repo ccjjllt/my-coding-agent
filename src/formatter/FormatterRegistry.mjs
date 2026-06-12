@@ -39,8 +39,49 @@ export class FormatterRegistry extends EventEmitter {
     if (this.formatters.has(formatter.name)) {
       throw new Error(`Formatter "${formatter.name}" already registered`)
     }
-    this.formatters.set(formatter.name, formatter)
+    this.formatters.set(formatter.name, this._normalize(formatter))
     this.emit('registered', { name: formatter.name })
+  }
+
+  /**
+   * 覆盖或新增格式化工具。
+   * @param {string} name
+   * @param {Partial<FormatterDef>} config
+   */
+  upsert(name, config = {}) {
+    if (!name) throw new Error('Formatter must have a name')
+    const current = this.formatters.get(name) || { name, extensions: [], command: [] }
+    const next = this._normalize({ ...current, ...config, name })
+    this.formatters.set(name, next)
+    this.emit('registered', { name })
+    return next
+  }
+
+  /**
+   * 应用 mimocode.json 中的 formatter 配置。
+   * @param {object|false} config
+   */
+  applyConfig(config) {
+    if (config === false) {
+      this.setGlobalDisabled(true)
+      return
+    }
+    if (!config || typeof config !== 'object') return
+
+    for (const [name, value] of Object.entries(config)) {
+      if (!value || typeof value !== 'object') continue
+      this.upsert(name, value)
+    }
+  }
+
+  _normalize(formatter) {
+    return {
+      disabled: false,
+      environment: {},
+      extensions: [],
+      command: [],
+      ...formatter,
+    }
   }
 
   /**

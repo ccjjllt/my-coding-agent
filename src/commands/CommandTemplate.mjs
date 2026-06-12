@@ -4,7 +4,8 @@
 
 import { readFileSync } from 'fs'
 import { execSync } from 'child_process'
-import { join, dirname, resolve } from 'path'
+import { join, isAbsolute } from 'path'
+import { homedir } from 'os'
 
 /**
  * 模板处理
@@ -153,9 +154,8 @@ export class CommandTemplate {
       try {
         let resolvedPath = filepath
         if (filepath.startsWith('~')) {
-          const os = require('os')
-          resolvedPath = join(os.homedir(), filepath.slice(1))
-        } else if (!filepath.startsWith('/')) {
+          resolvedPath = join(homedir(), filepath.slice(1))
+        } else if (!isAbsolute(filepath)) {
           resolvedPath = join(this.cwd, filepath)
         }
 

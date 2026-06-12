@@ -40,8 +40,50 @@ export class LSPRegistry extends EventEmitter {
     if (this.servers.has(server.name)) {
       throw new Error(`LSP server "${server.name}" already registered`)
     }
-    this.servers.set(server.name, server)
+    this.servers.set(server.name, this._normalize(server))
     this.emit('registered', { name: server.name })
+  }
+
+  /**
+   * 覆盖或新增 LSP 服务。
+   * @param {string} name
+   * @param {Partial<LSPServerDef>} config
+   */
+  upsert(name, config = {}) {
+    if (!name) throw new Error('LSP server must have a name')
+    const current = this.servers.get(name) || { name, extensions: [], command: [] }
+    const next = this._normalize({ ...current, ...config, name })
+    this.servers.set(name, next)
+    this.emit('registered', { name })
+    return next
+  }
+
+  /**
+   * 应用 mimocode.json 中的 lsp 配置。
+   * @param {object|false} config
+   */
+  applyConfig(config) {
+    if (config === false) {
+      this.setGlobalDisabled(true)
+      return
+    }
+    if (!config || typeof config !== 'object') return
+
+    for (const [name, value] of Object.entries(config)) {
+      if (!value || typeof value !== 'object') continue
+      this.upsert(name, value)
+    }
+  }
+
+  _normalize(server) {
+    return {
+      disabled: false,
+      env: {},
+      initialization: {},
+      extensions: [],
+      command: [],
+      ...server,
+    }
   }
 
   /**

@@ -90,8 +90,11 @@ export function parseSkillFromMarkdown(content, skillDir) {
  * 技能加载路径
  */
 const SKILL_SOURCES = [
-  { name: 'user', path: join(homedir(), '.chovy-code', 'skills') },
-  { name: 'project', path: '.chovy-code/skills' },
+  { name: 'legacy-user', path: join(homedir(), '.chovy-code', 'skills') },
+  { name: 'claude-user', path: join(homedir(), '.claude', 'skills') },
+  { name: 'user', path: join(homedir(), '.config', 'mimocode', 'skills') },
+  { name: 'legacy-project', path: '.chovy-code/skills' },
+  { name: 'project', path: '.mimocode/skills' },
 ]
 
 /**
@@ -103,9 +106,7 @@ export function loadSkillsFromDir(cwd) {
   const skills = new Map()
 
   for (const source of SKILL_SOURCES) {
-    const dirPath = source.name === 'user'
-      ? source.path
-      : join(cwd, source.path)
+    const dirPath = source.path.startsWith('.') ? join(cwd, source.path) : source.path
 
     if (!existsSync(dirPath)) continue
 

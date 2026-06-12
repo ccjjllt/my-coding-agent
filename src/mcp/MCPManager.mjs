@@ -89,7 +89,9 @@ export class MCPManager extends EventEmitter {
     } catch (err) {
       this.statuses.set(name, { status: 'error', error: err.message })
       this.emit('statusChange', { name, status: 'error', error: err.message })
-      this.emit('error', { name, error: err })
+      if (this.listenerCount('error') > 0) {
+        this.emit('error', { name, error: err })
+      }
     }
   }
 
@@ -178,8 +180,9 @@ export class MCPManager extends EventEmitter {
         serverName,
         toolName: mcpTool.name,
       },
-      isReadOnly: () => true,
-      isConcurrencySafe: () => true,
+      isReadOnly: () => Boolean(mcpTool.annotations?.readOnlyHint),
+      isDestructive: () => Boolean(mcpTool.annotations?.destructiveHint),
+      isConcurrencySafe: () => Boolean(mcpTool.annotations?.readOnlyHint),
       isEnabled: () => true,
       call: async (input) => {
         return this.callTool(serverName, mcpTool.name, input)

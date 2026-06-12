@@ -13,7 +13,8 @@ const RULES_FILES = ['AGENTS.md', 'CLAUDE.md']
 /**
  * 全局规则目录
  */
-const GLOBAL_CONFIG_DIR = join(homedir(), '.config', 'cc')
+const GLOBAL_CONFIG_DIR = join(homedir(), '.config', 'mimocode')
+const LEGACY_GLOBAL_CONFIG_DIR = join(homedir(), '.config', 'cc')
 
 /**
  * Claude Code 兼容目录
@@ -29,8 +30,10 @@ export class RulesLoader {
   constructor(options = {}) {
     this.cwd = options.cwd || process.cwd()
     this.globalDir = options.globalDir || GLOBAL_CONFIG_DIR
+    this.legacyGlobalDir = options.legacyGlobalDir || LEGACY_GLOBAL_CONFIG_DIR
     this.claudeDir = options.claudeDir || CLAUDE_DIR
-    this.disableClaudeCode = options.disableClaudeCode || false
+    this.disableClaudeCode = options.disableClaudeCode || process.env.MIMOCODE_DISABLE_CLAUDE_CODE === '1'
+    this.disableClaudePrompt = options.disableClaudePrompt || process.env.MIMOCODE_DISABLE_CLAUDE_CODE_PROMPT === '1'
   }
 
   /**
@@ -40,7 +43,7 @@ export class RulesLoader {
   async loadAll() {
     const projectRules = await this.loadProjectRules()
     const globalRules = await this.loadGlobalRules()
-    const claudeRules = this.disableClaudeCode ? '' : await this.loadClaudeRules()
+    const claudeRules = this.disableClaudeCode || this.disableClaudePrompt ? '' : await this.loadClaudeRules()
 
     // 合并规则（项�?> 全局 > Claude Code�
     const allRules = [projectRules, globalRules, claudeRules]
@@ -87,16 +90,18 @@ export class RulesLoader {
    */
   async loadGlobalRules() {
     // 优先加载 MiMo Code 全局规则
-    const ccPath = join(this.globalDir, 'AGENTS.md')
-    try {
-      await access(ccPath)
-      return await readFile(ccPath, 'utf-8')
-    } catch {
-      // 文件不存
+    for (const dir of [this.globalDir, this.legacyGlobalDir]) {
+      const rulesPath = join(dir, 'AGENTS.md')
+      try {
+        await access(rulesPath)
+        return await readFile(rulesPath, 'utf-8')
+      } catch {
+        // 文件不存
       }
+    }
 
     // 回退�?Claude Code 全局规则
-    if (!this.disableClaudeCode) {
+    if (!this.disableClaudeCode && !this.disableClaudePrompt) {
       const claudePath = join(this.claudeDir, 'CLAUDE.md')
       try {
         await access(claudePath)
@@ -114,7 +119,7 @@ export class RulesLoader {
    * @returns {Promise<string>}
    */
   async loadClaudeRules() {
-    if (this.disableClaudeCode) return ''
+    if (this.disableClaudeCode || this.disableClaudePrompt) return ''
 
     const claudePath = join(this.claudeDir, 'CLAUDE.md')
     try {

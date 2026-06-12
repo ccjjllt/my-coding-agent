@@ -106,6 +106,30 @@ export class MCPClient {
     this.process.stderr.on('data', (data) => {
       // MCP 服务器可能通过 stderr 输出日志
     })
+
+    await new Promise((resolve, reject) => {
+      const cleanup = () => {
+        this.process?.off('spawn', onSpawn)
+        this.process?.off('error', onError)
+        this.process?.off('exit', onExit)
+      }
+      const onSpawn = () => {
+        cleanup()
+        resolve()
+      }
+      const onError = (err) => {
+        cleanup()
+        reject(err)
+      }
+      const onExit = (code) => {
+        cleanup()
+        reject(new Error(`MCP server exited before initialization with code ${code}`))
+      }
+
+      this.process.once('spawn', onSpawn)
+      this.process.once('error', onError)
+      this.process.once('exit', onExit)
+    })
   }
 
   /**

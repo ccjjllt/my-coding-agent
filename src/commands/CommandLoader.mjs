@@ -42,7 +42,8 @@ const BUILTIN_COMMANDS = {
 export class CommandLoader {
   constructor(options = {}) {
     this.cwd = options.cwd || process.cwd()
-    this.globalDir = options.globalDir || join(homedir(), '.config', 'cc')
+    this.globalDir = options.globalDir || join(homedir(), '.config', 'mimocode')
+    this.legacyGlobalDir = options.legacyGlobalDir || join(homedir(), '.config', 'cc')
     this.commands = new Map()
   }
 
@@ -58,10 +59,12 @@ export class CommandLoader {
     this._loadBuiltin()
 
     // 2. 加载全局 Markdown 命令
+    await this._loadFromDirectory(join(this.legacyGlobalDir, 'commands'))
     await this._loadFromDirectory(join(this.globalDir, 'commands'))
 
     // 3. 加载项目 Markdown 命令
     await this._loadFromDirectory(join(this.cwd, '.cc', 'commands'))
+    await this._loadFromDirectory(join(this.cwd, '.mimocode', 'commands'))
     await this._loadFromDirectory(join(this.cwd, 'commands'))
 
     // 4. 加载 JSON 配置命令

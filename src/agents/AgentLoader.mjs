@@ -16,7 +16,8 @@ import { AgentMode } from './AgentRegistry.mjs'
 export class AgentLoader {
   constructor(options = {}) {
     this.cwd = options.cwd || process.cwd()
-    this.globalDir = options.globalDir || join(homedir(), '.config', 'cc')
+    this.globalDir = options.globalDir || join(homedir(), '.config', 'mimocode')
+    this.legacyGlobalDir = options.legacyGlobalDir || join(homedir(), '.config', 'cc')
   }
 
   /**
@@ -28,10 +29,12 @@ export class AgentLoader {
     const agents = []
 
     // 1. 加载全局 Markdown 代理
+    agents.push(...await this._loadFromDirectory(join(this.legacyGlobalDir, 'agents')))
     agents.push(...await this._loadFromDirectory(join(this.globalDir, 'agents')))
 
     // 2. 加载项目 Markdown 代理
     agents.push(...await this._loadFromDirectory(join(this.cwd, '.cc', 'agents')))
+    agents.push(...await this._loadFromDirectory(join(this.cwd, '.mimocode', 'agents')))
     agents.push(...await this._loadFromDirectory(join(this.cwd, 'agents')))
 
     // 3. 加载 JSON 配置代理

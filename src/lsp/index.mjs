@@ -54,8 +54,9 @@ export function resetLSP() {
 /**
  * 初始化默�?LSP 服务器（加载内置服务器）
  */
-export function initDefaultLSPServers() {
+export function initDefaultLSPServers(config) {
   const registry = getLSPRegistryInstance()
   registry.registerAll(getBuiltinLSPServers())
+  registry.applyConfig(config)
   return registry
 }

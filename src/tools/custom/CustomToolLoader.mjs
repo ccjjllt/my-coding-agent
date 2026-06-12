@@ -4,6 +4,7 @@
 
 import { readdir, readFile, stat } from 'fs/promises'
 import { join, extname, basename, resolve } from 'path'
+import { pathToFileURL } from 'url'
 import { homedir } from 'os'
 import { schema, fromJSONSchema, validateToolInput } from './ToolSchema.mjs'
 
@@ -46,7 +47,8 @@ export function createTool(def) {
 export class CustomToolLoader {
   constructor(options = {}) {
     this.cwd = options.cwd || process.cwd()
-    this.globalDir = options.globalDir || join(homedir(), '.config', 'cc')
+    this.globalDir = options.globalDir || join(homedir(), '.config', 'mimocode')
+    this.legacyGlobalDir = options.legacyGlobalDir || join(homedir(), '.config', 'cc')
     this.tools = new Map()
   }
 
@@ -58,15 +60,19 @@ export class CustomToolLoader {
     const tools = new Map()
 
     // 1. 加载全局工具
-    const globalTools = await this.loadFromDirectory(join(this.globalDir, 'tools'))
-    for (const [name, tool] of globalTools) {
-      tools.set(name, tool)
+    for (const dir of [join(this.legacyGlobalDir, 'tools'), join(this.globalDir, 'tools')]) {
+      const globalTools = await this.loadFromDirectory(dir)
+      for (const [name, tool] of globalTools) {
+        tools.set(name, tool)
+      }
     }
 
     // 2. 加载项目工具
-    const projectTools = await this.loadFromDirectory(join(this.cwd, '.cc', 'tools'))
-    for (const [name, tool] of projectTools) {
-      tools.set(name, tool) // 项目工具覆盖全局工具
+    for (const dir of [join(this.cwd, '.cc', 'tools'), join(this.cwd, '.mimocode', 'tools')]) {
+      const projectTools = await this.loadFromDirectory(dir)
+      for (const [name, tool] of projectTools) {
+        tools.set(name, tool) // 项目工具覆盖全局工具
+      }
     }
 
     // 3. 合并运行期注册的工具
@@ -155,9 +161,9 @@ export class CustomToolLoader {
         const name = basename(file, ext)
 
         try {
-          const tool = await this.loadTool(filepath, name)
-          if (tool) {
-            tools.set(name, tool)
+          const loaded = await this.loadTool(filepath, name)
+          for (const tool of Array.isArray(loaded) ? loaded : [loaded]) {
+            if (tool) tools.set(tool.name, tool)
           }
         } catch (err) {
           console.warn(`Failed to load tool "${name}": ${err.message}`)
@@ -179,7 +185,7 @@ export class CustomToolLoader {
   async loadTool(filepath, defaultName) {
     try {
       // 转换�?file:// URL 以兼�?Windows
-      const fileUrl = new URL('file:///' + resolve(filepath)).href
+      const fileUrl = pathToFileURL(resolve(filepath)).href
 
       // 动态导入模�
       const mod = await import(fileUrl)
@@ -269,6 +275,9 @@ export class CustomToolLoader {
 
     try {
       const result = await tool.handler(validation.data, context)
+      if (typeof result === 'object' && result && 'output' in result) {
+        return result
+      }
       return { output: String(result) }
     } catch (err) {
       return {

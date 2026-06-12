@@ -66,8 +66,9 @@ export function resetFormatters() {
 /**
  * 初始化默认格式化工具（加载内置工具）
  */
-export function initDefaultFormatters() {
+export function initDefaultFormatters(config) {
   const registry = getFormatterRegistryInstance()
   registry.registerAll(getBuiltinFormatters())
+  registry.applyConfig(config)
   return registry
 }
