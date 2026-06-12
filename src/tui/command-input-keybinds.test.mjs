@@ -5,6 +5,8 @@ import { resolve } from 'node:path'
 import { SlashCommands } from './SlashCommands.mjs'
 import { KeybindManager } from './KeybindManager.mjs'
 import { InputBox } from './InputBox.mjs'
+import { ScreenManager } from './ScreenManager.mjs'
+import { TUIApp } from './app/index.mjs'
 
 const root = resolve(import.meta.dirname, '..', '..')
 const node = process.execPath
@@ -52,6 +54,43 @@ describe('leader keybinds', () => {
   })
 })
 
+describe('screen manager input parsing', () => {
+  it('parses control, alt, and CSI keys used by the TUI', () => {
+    const screen = new ScreenManager({
+      stdin: fakeStream(),
+      stdout: fakeStream(),
+      useAlternateScreen: false,
+    })
+    const keys = []
+    screen.on('key', key => keys.push(key))
+
+    screen._onData('\x18c')
+    screen._onData('\x1bf')
+    screen._onData('\x1b[5~')
+    screen._onData('\x1b[1;5C')
+
+    assert.deepEqual(keys.map(key => key.name), ['x', 'char', 'f', 'pageup', 'right'])
+    assert.equal(keys[0].ctrl, true)
+    assert.equal(keys[2].alt, true)
+    assert.equal(keys[4].ctrl, true)
+  })
+})
+
+describe('TUI app key action routing', () => {
+  it('routes advertised leader actions to slash commands', () => {
+    const app = new TUIApp()
+    app._render = () => {}
+    const commands = []
+    app.on('command', payload => commands.push(payload.command))
+
+    for (const action of ['session_export', 'messages_undo', 'messages_redo', 'messages_copy', 'theme_list', 'help_show', 'init_project']) {
+      assert.equal(app._handleAction(action), true, action)
+    }
+
+    assert.deepEqual(commands, ['export', 'rewind', 'redo', 'copy', 'theme', 'help', 'init'])
+  })
+})
+
 describe('input box key actions', () => {
   it('handles newline and word editing actions', () => {
     const input = new InputBox()
@@ -77,6 +116,23 @@ describe('input box key actions', () => {
     assert.equal(input.getText(), 'alpha ')
   })
 })
+
+function fakeStream() {
+  const listeners = new Map()
+  return {
+    columns: 100,
+    rows: 30,
+    isTTY: true,
+    output: '',
+    setEncoding() {},
+    setRawMode() {},
+    resume() {},
+    pause() {},
+    write(text) { this.output += text },
+    on(event, fn) { listeners.set(event, fn) },
+    removeListener(event) { listeners.delete(event) },
+  }
+}
 
 describe('cli help smoke tests', () => {
   it('prints root and run help without starting a model call', () => {

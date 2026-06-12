@@ -4,8 +4,10 @@
 // ============================================================
 
 import { Command } from 'commander'
-import { resolve } from 'path'
+import { dirname, resolve } from 'path'
+import { fileURLToPath } from 'url'
 import { existsSync, readFileSync } from 'fs'
+import { spawn } from 'child_process'
 import { assembleToolPool, getAllTools } from '../src/tools/index.mjs'
 import { getModeRegistry } from '../src/modes/index.mjs'
 import { QueryEngine } from '../src/query/QueryEngine.mjs'
@@ -21,6 +23,7 @@ import { setup, printStartupInfo } from '../src/setup/index.mjs'
 import { c } from '../src/utils/ansi.mjs'
 
 const VERSION = '2.0.0'
+const __dirname = dirname(fileURLToPath(import.meta.url))
 
 /**
  * 加载 .env 文件
@@ -389,6 +392,29 @@ program
   .option('--config <path>', 'Explicit config file')
   .option('--dangerously-skip-permissions', 'Automatically approve non-denied permissions')
   .action(startChat)
+
+program
+  .command('tui')
+  .description('Start the full-screen terminal UI')
+  .option('-m, --model <model>', 'Model or provider')
+  .option('-p, --permission <mode>', 'Permission mode')
+  .option('--mode <mode>', 'Work mode: build, plan, or compose')
+  .option('-c, --cwd <dir>', 'Working directory', process.cwd())
+  .option('--continue', 'Continue latest session for the working directory')
+  .option('-s, --session <id>', 'Resume a specific session')
+  .option('--fork', 'Fork the resumed session before continuing')
+  .action((options) => {
+    const childArgs = [resolve(__dirname, 'tui.mjs')]
+    childArgs.push('--cwd', resolve(options.cwd || process.cwd()))
+    if (options.model) childArgs.push('--model', options.model)
+    if (options.permission) childArgs.push('--permission', options.permission)
+    if (options.mode) childArgs.push('--mode', options.mode)
+    if (options.continue) childArgs.push('--continue')
+    if (options.session) childArgs.push('--session', options.session)
+    if (options.fork) childArgs.push('--fork')
+    const child = spawn(process.execPath, childArgs, { stdio: 'inherit' })
+    child.on('exit', code => process.exit(code || 0))
+  })
 
 program
   .command('run <message...>')

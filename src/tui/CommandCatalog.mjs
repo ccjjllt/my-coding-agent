@@ -29,8 +29,10 @@ export const BUILTIN_COMMANDS = [
   { name: 'cost', description: 'Show token usage', aliases: ['stats', 'usage'], category: COMMAND_CATEGORIES.TOKENS, method: 'cmdCost' },
 
   { name: 'save', description: 'Save current session', category: COMMAND_CATEGORIES.SESSION, method: 'cmdSave' },
-  { name: 'sessions', description: 'List sessions', aliases: ['resume', 'continue'], category: COMMAND_CATEGORIES.SESSION, method: 'cmdSessions', keybind: '<leader>l' },
-  { name: 'export', description: 'Export conversation as Markdown', category: COMMAND_CATEGORIES.SESSION, method: 'cmdExport', usage: '/export [path]', keybind: '<leader>x' },
+  { name: 'sessions', description: 'List sessions', category: COMMAND_CATEGORIES.SESSION, method: 'cmdSessions', keybind: '<leader>l' },
+  { name: 'resume', description: 'Resume a session by id', category: COMMAND_CATEGORIES.SESSION, method: 'cmdResume', usage: '/resume <session-id>' },
+  { name: 'continue', description: 'Continue the latest session', category: COMMAND_CATEGORIES.SESSION, method: 'cmdContinue' },
+  { name: 'export', description: 'Export conversation as JSON', category: COMMAND_CATEGORIES.SESSION, method: 'cmdExport', usage: '/export [path]', keybind: '<leader>x' },
   { name: 'rename', description: 'Rename current session', category: COMMAND_CATEGORIES.SESSION, method: 'cmdRename', usage: '/rename <name>' },
   { name: 'copy', description: 'Copy last response', category: COMMAND_CATEGORIES.SESSION, method: 'cmdCopy', keybind: '<leader>y' },
   { name: 'diff', description: 'Show git diff', category: COMMAND_CATEGORIES.SESSION, method: 'cmdDiff', usage: '/diff [path]' },
@@ -51,8 +53,8 @@ export const BUILTIN_COMMANDS = [
 
   { name: 'config', description: 'Show effective config', category: COMMAND_CATEGORIES.SETTINGS, method: 'cmdConfig' },
   { name: 'permissions', description: 'Change permission mode', aliases: ['permission'], category: COMMAND_CATEGORIES.SETTINGS, method: 'cmdPermissions', usage: '/permissions [mode]' },
-  { name: 'theme', description: 'Change theme', aliases: ['themes'], category: COMMAND_CATEGORIES.SETTINGS, method: 'cmdTheme', keybind: '<leader>t' },
-  { name: 'vim', description: 'Toggle vim mode', category: COMMAND_CATEGORIES.SETTINGS, method: 'cmdVim' },
+  { name: 'theme', description: 'Show terminal theme mode', aliases: ['themes'], category: COMMAND_CATEGORIES.SETTINGS, method: 'cmdTheme', keybind: '<leader>t' },
+  { name: 'vim', description: 'Show vim-mode availability', category: COMMAND_CATEGORIES.SETTINGS, method: 'cmdVim' },
 ]
 
 export function normalizeCommandName(name) {
@@ -94,4 +96,3 @@ export function listCommandsByCategory(commands = BUILTIN_COMMANDS) {
   }
   return groups
 }
-
