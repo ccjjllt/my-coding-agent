@@ -229,7 +229,7 @@ export class REPL {
           case 'turn_complete':
             break
           case 'compact_start':
-            process.stdout.write(`\n${c.gray('馃摝 Compacting...')}\n`)
+            process.stdout.write(`\n${c.gray('[compact] Compacting...')}\n`)
             this.startSpinner()
             break
           case 'compact_end':
@@ -336,7 +336,7 @@ export class REPL {
     if (this.isRunning) {
       this.engine.abort()
       this.stopSpinner()
-      process.stdout.write(c.yellow('\n\n鈿?Interrupted\n\n'))
+      process.stdout.write(c.yellow('\n\n[interrupted]\n\n'))
     } else {
       process.stdout.write('\n')
     }
@@ -349,7 +349,7 @@ export class REPL {
     this.workerUnsubscribers = []
     await this.persistSession()
     this.sessionBridge.close()
-    console.log(c.gray('\nGoodbye! 馃憢\n'))
+    console.log(c.gray('\nGoodbye!\n'))
     process.exit(0)
   }
 
@@ -411,7 +411,7 @@ export class REPL {
       ? { id: this.currentSession.id, title: this.currentSession.title, messages: [] }
       : null
     await this.persistSession()
-    console.log(c.green('\n鉁?Cleared\n'))
+    console.log(c.green('\n[ok] Cleared\n'))
   }
 
   async cmdNew() {
@@ -421,17 +421,17 @@ export class REPL {
     this.engine.sessionId = this.currentSession.id
     this.engine.clear()
     this.currentConv = { id: this.currentSession.id, title: this.currentSession.title, messages: [] }
-    console.log(c.green(`\n鉁?New session: ${this.currentSession.id}\n`))
+    console.log(c.green(`\n[ok] New session: ${this.currentSession.id}\n`))
   }
 
   async cmdCompact(instr) {
     const u = this.engine.getTokenUsage()
-    console.log(c.gray(`\n馃摝 Compacting (${fmtTk(u.used)}, ${u.percent}%)...`))
+    console.log(c.gray(`\n[compact] Compacting (${fmtTk(u.used)}, ${u.percent}%)...`))
     const before = u.used
     await this.engine._autoCompact(this.engine.getMessages())
     const after = this.engine.getTokenUsage()
     await this.persistSession()
-    console.log(c.green(`  鉁?${fmtTk(before)} 鈫?${fmtTk(after.used)} (${after.percent}%)\n`))
+    console.log(c.green(`  [ok] ${fmtTk(before)} -> ${fmtTk(after.used)} (${after.percent}%)\n`))
   }
 
   cmdHistory() {
@@ -462,7 +462,7 @@ export class REPL {
     const turns = listEditableTurns(msgs, 50)
     if (!turns.length) { console.log(c.gray('\nNo editable turns\n')); return }
     const sel = await this.selectList(turns.map(t => `Turn ${t.num}: ${t.text}`), {
-      title: 'Select to delete (鈫戔啌 Space Enter)', multiSelect: true, maxVisible: Math.min(turns.length, 15),
+      title: 'Select to delete (Up/Down Space Enter)', multiSelect: true, maxVisible: Math.min(turns.length, 15),
     })
     if (!sel?.length) { console.log(c.gray('\nCancelled\n')); return }
     const ok = await this.confirm(`Delete turn ${sel.map(i => turns[i].num).join(', ')}?`)
@@ -470,7 +470,7 @@ export class REPL {
     let d = 0
     for (const i of sel.sort((a,b) => b-a)) { if (this.engine.deleteTurn(turns[i].num)) d++ }
     if (d > 0) await this.persistSession()
-    console.log(c.green(`\n鉁?Deleted ${d}\n`))
+    console.log(c.green(`\n[ok] Deleted ${d}\n`))
   }
 
   async cmdModel(name) {
@@ -485,7 +485,7 @@ export class REPL {
     this.engine.provider = r.provider
     this.engine.model = r.model
     this.engine.providerKey = r.providerKey
-    console.log(c.green(`\n鉁?${r.provider.name} / ${r.model}\n`))
+    console.log(c.green(`\n[ok] ${r.provider.name} / ${r.model}\n`))
   }
 
   cmdProvider() {
@@ -550,7 +550,7 @@ export class REPL {
   async cmdSave() {
     if (this.currentSession) {
       await this.persistSession()
-      console.log(c.green('\n鉁?Saved\n'))
+      console.log(c.green('\n[ok] Saved\n'))
     }
   }
 
@@ -573,7 +573,7 @@ export class REPL {
       throw new Error(`Export path must stay within the workspace: ${out}`)
     }
     await atomicWriteFile(out, lines.join('\n'), 'utf-8')
-    console.log(c.green(`\n鉁?Exported: ${out}\n`))
+    console.log(c.green(`\n[ok] Exported: ${out}\n`))
   }
 
   async cmdRename(name) {
@@ -581,7 +581,7 @@ export class REPL {
     if (this.currentSession) {
       this.currentSession = this.sessionBridge.rename(name, this.currentSession.id)
       this.currentConv = { id: this.currentSession.id, title: this.currentSession.title, messages: this.engine.getMessages() }
-      console.log(c.green(`\n鉁?${name}\n`))
+      console.log(c.green(`\n[ok] ${name}\n`))
     }
   }
 
@@ -607,7 +607,7 @@ export class REPL {
     this.engine.compactSummary = restored.compactSummary || null
     this.engine.messages.push(...restored.messages)
     this.currentConv.messages = this.engine.getMessages()
-    console.log(c.green(`\n鉁?${session.title}\n`))
+    console.log(c.green(`\n[ok] ${session.title}\n`))
   }
 
   async cmdResume(sessionId) {
@@ -633,7 +633,7 @@ export class REPL {
 
   async cmdCopy() {
     if (!this.lastAgentResponse) { console.log(c.gray('\nNothing\n')); return }
-    if (copyToClipboard(this.lastAgentResponse)) console.log(c.green('\n鉁?Copied\n'))
+    if (copyToClipboard(this.lastAgentResponse)) console.log(c.green('\n[ok] Copied\n'))
     else console.log(c.gray('\nClipboard error\n'))
   }
 
@@ -661,10 +661,10 @@ export class REPL {
 
   cmdThink(arg) {
     if (!arg) { console.log(c.yellow(`\nThinking: ${c.gray(this.engine.customSystemPrompt || '(none)')}`)); console.log(c.gray('  /think <text>  /think off\n')); return }
-    if (arg === 'off') { this.engine.customSystemPrompt = undefined; this.engine._systemPrompt = null; console.log(c.green('\n鉁?Cleared\n')); return }
+    if (arg === 'off') { this.engine.customSystemPrompt = undefined; this.engine._systemPrompt = null; console.log(c.green('\n[ok] Cleared\n')); return }
     this.engine.customSystemPrompt = arg
     this.engine._systemPrompt = null // 寮哄埗閲嶅缓
-    console.log(c.green(`\n鉁?${arg}\n`))
+    console.log(c.green(`\n[ok] ${arg}\n`))
   }
 
   cmdMode(arg) {
@@ -710,7 +710,7 @@ export class REPL {
     this.engine.compactSummary = restored.compactSummary || null
     this.engine.messages.push(...restored.messages)
     this.currentConv = { id: fork.id, title: fork.title, messages: this.engine.getMessages() }
-    console.log(c.green(`\n鉁?Branched session: ${fork.id}\n`))
+    console.log(c.green(`\n[ok] Branched session: ${fork.id}\n`))
   }
 
   async cmdRewind() {
@@ -722,7 +722,7 @@ export class REPL {
     if (!sel?.length) return
     this.engine.messages = msgs.slice(0, turns[sel[0]].idx)
     await this.persistSession()
-    console.log(c.green(`\n鉁?Rewound to turn ${turns[sel[0]].num}\n`))
+    console.log(c.green(`\n[ok] Rewound to turn ${turns[sel[0]].num}\n`))
   }
 
   cmdRedo() {
@@ -798,17 +798,17 @@ export class REPL {
     const normalized = permissionModeFromString(mode)
     if (normalized === 'default' && mode !== 'default') { console.log(c.red('\nInvalid\n')); return }
     this.engine.permissionCtx.setMode(normalized)
-    console.log(c.green(`\n鉁?${normalized}\n`))
+    console.log(c.green(`\n[ok] ${normalized}\n`))
   }
 
   cmdTheme(n) {
     if (!n) { console.log(c.gray(`\nTheme: ${this.theme} (dark|light|mono)\n`)); return }
-    if (['dark','light','mono'].includes(n)) { this.theme = n; console.log(c.green(`\n鉁?${n}\n`)) }
+    if (['dark','light','mono'].includes(n)) { this.theme = n; console.log(c.green(`\n[ok] ${n}\n`)) }
   }
 
   cmdVim() {
     this.vimMode = !this.vimMode
-    console.log(`\n${this.vimMode ? c.green('鉁?Vim ON') : c.gray('Vim OFF')}\n`)
+    console.log(`\n${this.vimMode ? c.green('[ok] Vim ON') : c.gray('Vim OFF')}\n`)
   }
 
   async cmdInit() {
@@ -822,7 +822,7 @@ export class REPL {
       if (err?.code !== 'ENOENT') throw new Error(`Failed to inspect CLAUDE.md path ${p}: ${err.message}`, { cause: err })
     }
     await atomicWriteFile(p, '# CLAUDE.md\n\n## Project\n\n## Stack\n\n## Commands\n```bash\n# build\n# test\n```\n', 'utf-8')
-    console.log(c.green(`\n鉁?Created: ${p}\n`))
+    console.log(c.green(`\n[ok] Created: ${p}\n`))
   }
 
   async cmdMemory() {

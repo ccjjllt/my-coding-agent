@@ -401,7 +401,7 @@ export class QueryEngine {
       // ─────────────────────────────────────────
       if (warningState.level === 'blocking') {
         yield { type: 'context_blocked', data: {
-          message: '上下文已满，请使用 /compact 压缩对话',
+          message: 'Context window is full. Run /compact before continuing.',
           tokens: currentTokens,
           percent: warningState.percent,
         }}

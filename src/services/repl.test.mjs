@@ -4,6 +4,7 @@ import { access, mkdir, mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { REPL, listEditableTurns, renderEngineStatusEvent, renderWorkerEvent } from './repl.mjs'
+import { BUILTIN_COMMANDS } from '../tui/CommandCatalog.mjs'
 import { deleteTurnFromMessages } from '../query/turns.mjs'
 import { SessionManager } from '../session/SessionManager.mjs'
 import { SessionRuntimeBridge } from '../session/SessionRuntimeBridge.mjs'
@@ -13,6 +14,12 @@ function stripAnsi(text) {
 }
 
 describe('REPL runtime status rendering', () => {
+  it('implements every shared slash command in the interactive REPL', () => {
+    for (const command of BUILTIN_COMMANDS) {
+      assert.equal(typeof REPL.prototype[command.method], 'function', `/${command.name} should implement ${command.method}`)
+    }
+  })
+
   it('renders terminal and warning engine events for interactive users', () => {
     assert.match(stripAnsi(renderEngineStatusEvent({
       type: 'context_blocked',

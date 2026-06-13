@@ -189,7 +189,7 @@ async function startChat(options) {
   if (!result.ok) {
     console.log(c.red('\nSetup failed:'))
     for (const err of result.errors) {
-      console.log(c.red(`  ✗ ${err}`))
+      console.log(c.red(`  - ${err}`))
     }
     process.exit(1)
   }
@@ -465,7 +465,7 @@ program
     console.log(c.cyan(c.bold('\nProviders:\n')))
     for (const [k, p] of Object.entries(PROVIDERS)) {
       const h = !!process.env[p.apiKeyEnv]
-      console.log(`${h ? c.green('✓') : c.red('✗')} ${c.bold(p.name)}`)
+      console.log(`${h ? c.green('[ok]') : c.red('[missing]')} ${c.bold(p.name)}`)
       console.log(c.gray(`  ${k}  ${p.protocol}  ${p.baseUrl}  ctx:${p.contextWindow || 120000}\n`))
     }
   })
@@ -532,7 +532,7 @@ program
         s.delete(conv.id)
         await s.deleteFromDisk(conv.id)
         await s.save()
-        console.log('✓')
+        console.log('OK')
       }
     }
   })

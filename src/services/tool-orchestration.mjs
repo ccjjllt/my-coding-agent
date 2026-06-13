@@ -5,6 +5,8 @@
 import { createToolResultMessage } from '../types/messages.mjs'
 import { assertSafeToolName, assertSafeToolUseId } from '../utils/extensionNames.mjs'
 
+const DEFAULT_MAX_CONCURRENT_READ_TOOLS = 8
+
 function assertSafeToolUseBlock(block, index) {
   const label = `Tool use block ${index}`
   if (!block || typeof block !== 'object') {
@@ -24,6 +26,52 @@ function assertSafeToolUseBlocks(toolUseBlocks) {
   toolUseBlocks.forEach((block, index) => assertSafeToolUseBlock(block, index))
 }
 
+function getReadConcurrencyLimit(context = {}) {
+  const raw = context.maxConcurrentReadTools
+    ?? context.runtimeConfig?.tools?.maxConcurrentReadTools
+    ?? process.env.CHOVY_MAX_CONCURRENT_READ_TOOLS
+  const parsed = Number(raw ?? DEFAULT_MAX_CONCURRENT_READ_TOOLS)
+  if (!Number.isFinite(parsed) || parsed <= 0) return DEFAULT_MAX_CONCURRENT_READ_TOOLS
+  return Math.max(1, Math.min(32, Math.floor(parsed)))
+}
+
+function isReadOnlyCall(tool, input) {
+  if (!tool?.isReadOnly) return false
+  try {
+    return !!tool.isReadOnly(input)
+  } catch {
+    return false
+  }
+}
+
+function normalizeToolOutput(result) {
+  if (typeof result === 'string') {
+    return { output: result, isError: false }
+  }
+  if (!result || typeof result !== 'object') {
+    return { output: String(result ?? ''), isError: true }
+  }
+  return {
+    output: result.output === undefined ? '' : String(result.output),
+    isError: !!result.isError,
+    metadata: result.metadata,
+  }
+}
+
+async function mapWithConcurrency(items, limit, fn) {
+  const results = new Array(items.length)
+  let next = 0
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const index = next
+      next += 1
+      results[index] = await fn(items[index], index)
+    }
+  })
+  await Promise.all(workers)
+  return results
+}
+
 /**
  * 执行单个工具调用
  */
@@ -39,7 +87,19 @@ async function executeSingleTool(tool, input, context, permissionCtx) {
   }
 
   // 权限检查
-  const permission = await permissionCtx.check(tool, input)
+  let permission
+  try {
+    permission = await permissionCtx.check(tool, input)
+  } catch (err) {
+    return {
+      message: createToolResultMessage(
+        '__pending__',
+        `Permission check error: ${err.message}`,
+        true
+      ),
+      duration: Date.now() - startTime,
+    }
+  }
   if (!permission.allowed) {
     return {
       message: createToolResultMessage(
@@ -52,7 +112,7 @@ async function executeSingleTool(tool, input, context, permissionCtx) {
   }
 
   try {
-    const result = await tool.call(input, context)
+    const result = normalizeToolOutput(await tool.call(input, context))
     return {
       message: createToolResultMessage(
         '__pending__',
@@ -83,7 +143,7 @@ function partitionToolCalls(toolUseBlocks, tools) {
 
   for (const block of toolUseBlocks) {
     const tool = tools.find(t => t.name === block.name)
-    const isSafe = tool?.isReadOnly(block.input) ?? false
+    const isSafe = isReadOnlyCall(tool, block.input)
 
     if (isSafe && currentBatch?.type === 'concurrent') {
       currentBatch.blocks.push(block)
@@ -119,7 +179,8 @@ export async function* runTools(toolUseBlocks, tools, context, permissionCtx) {
       // 并发执行只读工具
       yield { type: 'batch_start', data: { count: batch.blocks.length, concurrent: true } }
 
-      const promises = batch.blocks.map(async (block) => {
+      const limit = getReadConcurrencyLimit(context)
+      const results = await mapWithConcurrency(batch.blocks, limit, async (block) => {
         const tool = tools.find(t => t.name === block.name)
         if (!tool) {
           return {
@@ -132,7 +193,6 @@ export async function* runTools(toolUseBlocks, tools, context, permissionCtx) {
         return { block, ...result }
       })
 
-      const results = await Promise.all(promises)
       for (const result of results) {
         if (result.aborted) {
           yield { type: 'aborted', data: { reason: context.signal?.reason?.message || 'aborted' } }

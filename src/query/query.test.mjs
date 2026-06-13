@@ -109,6 +109,50 @@ describe('query()', () => {
     ])
   })
 
+  it('returns provider usage without yielding duplicate runtime usage events', async () => {
+    const usage = { prompt_tokens: 12, completion_tokens: 4, total_tokens: 16 }
+    const provider = openAIProviderForChunks([
+      {
+        id: 'chatcmpl-query-usage',
+        object: 'chat.completion.chunk',
+        choices: [{ index: 0, delta: { content: 'OK' }, finish_reason: null }],
+      },
+      {
+        id: 'chatcmpl-query-usage',
+        object: 'chat.completion.chunk',
+        choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+      },
+      {
+        id: 'chatcmpl-query-usage',
+        object: 'chat.completion.chunk',
+        choices: [],
+        usage,
+      },
+    ])
+
+    const events = []
+    const result = await (async () => {
+      const generator = query({
+        providerKey: 'mock',
+        provider,
+        model: 'mock-model',
+        messages: [{ role: 'user', content: [{ type: 'text', text: 'Say OK' }] }],
+        systemPrompt: 'test',
+        tools: [],
+        maxTokens: 16,
+      })
+      while (true) {
+        const next = await generator.next()
+        if (next.done) return next.value
+        events.push(next.value)
+      }
+    })()
+
+    assert.equal(events.some(e => e.type === 'usage'), false)
+    assert.deepEqual(result.usage, usage)
+    assert.equal(result.outputTokens, 4)
+  })
+
   it('rejects unsafe streamed tool-use ids before constructing assistant messages', async () => {
     const provider = openAIProviderForChunks([
       {

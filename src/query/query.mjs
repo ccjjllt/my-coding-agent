@@ -126,7 +126,6 @@ export async function* query({ messages, systemPrompt, tools, providerKey, model
 
       case 'usage':
         usage = event.data
-        yield { type: 'usage', data: event.data }
         break
 
       case 'message_complete':
@@ -167,6 +166,6 @@ export async function* query({ messages, systemPrompt, tools, providerKey, model
     stopReason,
     usage,
     inputTokens,
-    outputTokens: usage?.output_tokens || 0,
+    outputTokens: usage?.outputTokens || usage?.output_tokens || usage?.completion_tokens || 0,
   }
 }

@@ -169,22 +169,22 @@ export function checkPathSafety(path, cwd) {
   // 1. 符号链接解析
   const realPath = resolveSymlinks(resolved)
   if (!pathInWorkingPath(realPath, cwd || process.cwd())) {
-    return { safe: false, message: '路径指向工作目录外（符号链接逃逸）' }
+    return { safe: false, message: 'Path resolves outside the workspace (symlink escape)' }
   }
 
   // 2. Windows 特定检查
   if (process.platform === 'win32' && hasSuspiciousWindowsPathPattern(resolved)) {
-    return { safe: false, message: '路径包含可疑的 Windows 模式' }
+    return { safe: false, message: 'Path contains a suspicious Windows pattern' }
   }
 
   // 3. 危险文件检查
   if (isDangerousFile(resolved)) {
-    return { safe: false, message: `不允许修改危险文件: ${path}` }
+    return { safe: false, message: `Refusing to modify protected file: ${path}` }
   }
 
   // 4. 危险目录检查
   if (isInDangerousDirectory(resolved)) {
-    return { safe: false, message: `不允许修改危险目录: ${path}` }
+    return { safe: false, message: `Refusing to modify protected directory: ${path}` }
   }
 
   return { safe: true }

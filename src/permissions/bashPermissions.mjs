@@ -165,8 +165,8 @@ export function bashToolHasPermission(command, permissionCtx) {
   if (danger.dangerous) {
     return {
       behavior: 'deny',
-      message: `危险命令: ${danger.pattern}`,
-      reason: `检测到 ${danger.category} 类危险操作`,
+      message: `Dangerous command: ${danger.pattern}`,
+      reason: `Detected dangerous ${danger.category} operation`,
     }
   }
 
@@ -176,8 +176,8 @@ export function bashToolHasPermission(command, permissionCtx) {
     if (denyMatch) {
       return {
         behavior: 'deny',
-        message: `被规则拒绝: ${denyMatch.rule.ruleValue?.ruleContent || denyMatch.rule.ruleContent || 'Bash'}`,
-        reason: '权限规则',
+        message: `Denied by rule: ${denyMatch.rule.ruleValue?.ruleContent || denyMatch.rule.ruleContent || 'Bash'}`,
+        reason: 'permission rule',
       }
     }
 
@@ -185,8 +185,8 @@ export function bashToolHasPermission(command, permissionCtx) {
     if (askMatch) {
       return {
         behavior: 'ask',
-        message: `需要确认: ${askMatch.rule.ruleValue?.ruleContent || askMatch.rule.ruleContent || 'Bash'}`,
-        reason: '权限规则',
+        message: `Confirmation required: ${askMatch.rule.ruleValue?.ruleContent || askMatch.rule.ruleContent || 'Bash'}`,
+        reason: 'permission rule',
       }
     }
 
@@ -260,13 +260,13 @@ export function bashToolHasPermission(command, permissionCtx) {
   if (explicitAllowMatch) {
     return {
       behavior: 'allow',
-      reason: '权限规则允许',
+      reason: 'allowed by permission rule',
     }
   }
 
   // 3. 只读命令检测
   if (isReadOnlyCommand(stripped)) {
-    return { behavior: 'allow', reason: '只读命令' }
+    return { behavior: 'allow', reason: 'read-only command' }
   }
 
   // 4. 命令前缀匹配
@@ -284,8 +284,8 @@ export function bashToolHasPermission(command, permissionCtx) {
   if (!envCheck.safe) {
     return {
       behavior: 'ask',
-      message: `不安全的环境变量: ${envCheck.unsafeVars.join(', ')}`,
-      reason: '环境变量不在白名单中',
+      message: `Unsafe environment variables: ${envCheck.unsafeVars.join(', ')}`,
+      reason: 'environment variable is not allowlisted',
     }
   }
 
@@ -293,8 +293,8 @@ export function bashToolHasPermission(command, permissionCtx) {
   if (hasOutputRedirection(command)) {
     return {
       behavior: 'ask',
-      message: '命令包含输出重定向',
-      reason: '可能修改文件',
+      message: 'Command contains output redirection',
+      reason: 'may modify files',
     }
   }
 
@@ -304,8 +304,8 @@ export function bashToolHasPermission(command, permissionCtx) {
     if (parts.length > MAX_SUBCOMMANDS) {
       return {
         behavior: 'deny',
-        message: `命令过长（${parts.length} 个子命令，最大 ${MAX_SUBCOMMANDS}）`,
-        reason: '防止命令注入',
+        message: `Command is too long: ${parts.length} subcommands, max ${MAX_SUBCOMMANDS}`,
+        reason: 'prevent command injection',
       }
     }
 
@@ -315,27 +315,27 @@ export function bashToolHasPermission(command, permissionCtx) {
       if (result.behavior === 'deny') {
         return {
           behavior: 'deny',
-          message: `子命令 "${part.trim()}" 被拒绝: ${result.message}`,
+          message: `Subcommand "${part.trim()}" denied: ${result.message}`,
           reason: result.reason,
         }
       }
       if (result.behavior === 'ask') {
         return {
           behavior: 'ask',
-          message: `子命令 "${part.trim()}" 需要确认: ${result.message}`,
+          message: `Subcommand "${part.trim()}" requires confirmation: ${result.message}`,
           reason: result.reason,
         }
       }
     }
 
-    return { behavior: 'allow', reason: '所有子命令都通过检查' }
+    return { behavior: 'allow', reason: 'all subcommands passed permission checks' }
   }
 
   // 默认行为：询问
   return {
     behavior: 'ask',
-    message: `未知命令: ${stripped.slice(0, 50)}`,
-    reason: '需要用户确认',
+    message: `Unknown command: ${stripped.slice(0, 50)}`,
+    reason: 'user confirmation required',
   }
 }
 

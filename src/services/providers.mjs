@@ -119,7 +119,7 @@ function providerOptionsFromConfig(config, providerKey) {
   if (!entry || typeof entry !== 'object') return {}
   const rawOptions = entry.options || {}
   const passthroughOptions = {}
-  for (const key of ['apiKey', 'baseURL', 'baseUrl', 'enterpriseUrl', 'timeout', 'chunkTimeout', 'fetch', 'maxRetries']) {
+  for (const key of ['apiKey', 'baseURL', 'baseUrl', 'enterpriseUrl', 'timeout', 'chunkTimeout', 'fetch', 'maxRetries', 'includeUsage']) {
     if (rawOptions[key] !== undefined) passthroughOptions[key] = rawOptions[key]
   }
   return {
@@ -338,8 +338,8 @@ function getApiKey(provider) {
   const key = provider.options?.apiKey || process.env[provider.apiKeyEnv]
   if (!key) {
     throw new Error(
-      `缺少 ${provider.apiKeyEnv} 环境变量。\n` +
-      `请在 .env 中设置: ${provider.apiKeyEnv}=your-key`
+      `Missing ${provider.apiKeyEnv} environment variable.\n` +
+      `Set ${provider.apiKeyEnv}=your-key in .env`
     )
   }
   return key
@@ -526,11 +526,13 @@ async function createOpenAIStream(provider, model, messages, systemPrompt, tools
   // 转换工具定义
   const openaiTools = toolsToOpenAISchema(tools)
 
+  const includeUsage = provider.options?.includeUsage !== false
   const stream = await client.chat.completions.create({
     model,
     max_tokens: maxTokens,
     messages: openaiMessages,
     ...(openaiTools.length ? { tools: openaiTools } : {}),
+    ...(includeUsage ? { stream_options: { include_usage: true } } : {}),
     stream: true,
   }, { signal })
 
@@ -681,6 +683,10 @@ async function* streamOpenAIProtocol(provider, model, messages, systemPrompt, to
     if (signal?.aborted) {
       yield { type: 'aborted', data: null }
       return
+    }
+
+    if (chunk.usage) {
+      yield { type: 'usage', data: chunk.usage }
     }
 
     const delta = chunk.choices[0]?.delta

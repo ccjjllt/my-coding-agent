@@ -86,13 +86,33 @@ export function getTokenCountFromUsage(usage) {
   )
 }
 
+function firstNumber(...values) {
+  for (const value of values) {
+    if (typeof value === 'number' && Number.isFinite(value)) return value
+  }
+  return 0
+}
+
 export function normalizeUsage(raw) {
   if (!raw) return { inputTokens: 0, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 }
   return {
-    inputTokens: raw.inputTokens || raw.prompt_tokens || raw.promptTokens || 0,
-    outputTokens: raw.outputTokens || raw.completion_tokens || raw.completionTokens || 0,
-    cacheReadInputTokens: raw.cacheReadInputTokens || raw.cached_tokens || raw.promptCacheReadTokens || 0,
-    cacheCreationInputTokens: raw.cacheCreationInputTokens || raw.cache_creation_tokens || 0,
+    inputTokens: firstNumber(raw.inputTokens, raw.input_tokens, raw.prompt_tokens, raw.promptTokens),
+    outputTokens: firstNumber(raw.outputTokens, raw.output_tokens, raw.completion_tokens, raw.completionTokens),
+    cacheReadInputTokens: firstNumber(
+      raw.cacheReadInputTokens,
+      raw.cache_read_input_tokens,
+      raw.cached_tokens,
+      raw.promptCacheReadTokens,
+      raw.prompt_tokens_details?.cached_tokens,
+      raw.input_token_details?.cache_read_input_tokens,
+    ),
+    cacheCreationInputTokens: firstNumber(
+      raw.cacheCreationInputTokens,
+      raw.cache_creation_input_tokens,
+      raw.cache_creation_tokens,
+      raw.promptCacheCreationTokens,
+      raw.input_token_details?.cache_creation_input_tokens,
+    ),
   }
 }
 

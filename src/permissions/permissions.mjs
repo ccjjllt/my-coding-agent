@@ -150,7 +150,7 @@ export class PermissionContext {
         return {
           allowed: false,
           reason: 'config_deny',
-          message: `配置权限拒绝 ${toolName}: ${configured.reason}`,
+          message: `Configured permission denied ${toolName}: ${configured.reason}`,
         }
       }
       if (configured.action === PermissionAction.ALLOW) {
@@ -165,7 +165,7 @@ export class PermissionContext {
           return {
             allowed: false,
             reason: 'external_directory',
-            message: `配置权限拒绝访问工作目录外路径: ${path}`,
+            message: `Configured permission denied access outside the workspace: ${path}`,
           }
         }
       }
@@ -180,13 +180,13 @@ export class PermissionContext {
           return {
             allowed: false,
             reason: 'external_directory',
-            message: `配置权限拒绝读取工作目录外路径: ${filePath}`,
+            message: `Configured permission denied reading outside the workspace: ${filePath}`,
           }
         }
         if (external.action === PermissionAction.ASK) {
           forcedConfirmation = {
             reason: 'external_directory',
-            message: `需要确认读取工作目录外路径: ${filePath}`,
+            message: `Confirmation required to read outside the workspace: ${filePath}`,
           }
         }
       }
@@ -203,7 +203,7 @@ export class PermissionContext {
       return {
         allowed: false,
         reason: 'deny_rule',
-        message: `被规则拒绝: ${toolName}`,
+        message: `Denied by rule: ${toolName}`,
       }
     }
 
@@ -212,7 +212,7 @@ export class PermissionContext {
     if (askMatch) {
       forcedConfirmation = {
         reason: 'ask_rule',
-        message: `需要用户确认: ${toolName}`,
+        message: `User confirmation required: ${toolName}`,
       }
     }
 
@@ -225,7 +225,7 @@ export class PermissionContext {
         return {
           allowed: false,
           reason: 'tool_check',
-          message: result.reason || `工具 ${toolName} 拒绝执行`,
+          message: result.reason || `Tool ${toolName} rejected execution`,
         }
       }
     }
@@ -244,7 +244,7 @@ export class PermissionContext {
       if (bashResult.behavior === 'ask' && this.mode !== 'bypassPermissions') {
         forcedConfirmation = {
           reason: 'bash_ask',
-          message: bashResult.message || `需要用户确认: ${toolName}`,
+          message: bashResult.message || `User confirmation required: ${toolName}`,
         }
       }
     }
@@ -286,7 +286,7 @@ export class PermissionContext {
         return {
           allowed: false,
           reason: 'dontAsk',
-          message: `dontAsk 模式拒绝非只读操作: ${toolName}`,
+          message: `dontAsk mode denied non-read-only operation: ${toolName}`,
         }
       }
     }
@@ -298,7 +298,7 @@ export class PermissionContext {
         return {
           allowed: false,
           reason: 'plan_mode',
-          message: `Plan 模式不允许修改操作: ${toolName}`,
+          message: `Plan mode does not allow mutating operation: ${toolName}`,
         }
       }
     }
@@ -359,7 +359,7 @@ export class PermissionContext {
         return {
           allowed: false,
           reason: 'auto_circuit_breaker',
-          message: 'Auto 模式熔断：拒绝次数过多，请手动确认',
+          message: 'Auto mode circuit breaker: too many denials, manual confirmation required',
         }
       }
 
@@ -368,7 +368,7 @@ export class PermissionContext {
       return {
         allowed: false,
         reason: 'auto_default_deny',
-        message: `Auto 模式拒绝: ${toolName} 不在白名单中`,
+        message: `Auto mode denied ${toolName}: not allowlisted`,
       }
     }
 
@@ -406,7 +406,7 @@ export class PermissionContext {
     return {
       allowed: false,
       reason: 'needs_confirmation',
-      message: `需要用户确认: ${toolName}`,
+      message: `User confirmation required: ${toolName}`,
       suggestions: getSuggestedRules(input?.command || ''),
     }
   }

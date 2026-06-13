@@ -346,6 +346,110 @@ describe('Provider resolution', () => {
     assert.ok(events.some(e => e.type === 'stop' && e.data.reason === 'end_turn'))
   })
 
+  it('requests and emits OpenAI-compatible streaming usage', async () => {
+    let requestBody = null
+    const chunks = [
+      {
+        id: 'chatcmpl-usage',
+        object: 'chat.completion.chunk',
+        choices: [{ index: 0, delta: { content: 'OK' }, finish_reason: null }],
+      },
+      {
+        id: 'chatcmpl-usage',
+        object: 'chat.completion.chunk',
+        choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+      },
+      {
+        id: 'chatcmpl-usage',
+        object: 'chat.completion.chunk',
+        choices: [],
+        usage: {
+          prompt_tokens: 12,
+          completion_tokens: 3,
+          total_tokens: 15,
+          prompt_tokens_details: { cached_tokens: 4 },
+        },
+      },
+    ]
+    const body = chunks.map(c => `data: ${JSON.stringify(c)}\n\n`).join('') + 'data: [DONE]\n\n'
+    const provider = {
+      name: 'Mock OpenAI',
+      baseUrl: 'https://example.test/v1',
+      apiKeyEnv: 'MOCK_OPENAI_KEY',
+      protocol: 'openai',
+      defaultModel: 'mock-model',
+      options: {
+        apiKey: 'mock-key',
+        fetch: async (_url, init) => {
+          requestBody = JSON.parse(init.body)
+          return new Response(body, {
+            status: 200,
+            headers: { 'content-type': 'text/event-stream' },
+          })
+        },
+      },
+    }
+
+    const events = []
+    for await (const event of streamWithProvider({
+      providerKey: 'mock',
+      provider,
+      model: 'mock-model',
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'Say OK' }] }],
+      systemPrompt: 'test',
+      tools: [],
+      maxTokens: 16,
+    })) {
+      events.push(event)
+    }
+
+    assert.deepStrictEqual(requestBody.stream_options, { include_usage: true })
+    assert.deepStrictEqual(events.find(e => e.type === 'usage')?.data, chunks[2].usage)
+  })
+
+  it('can disable OpenAI-compatible streaming usage for providers that reject stream_options', async () => {
+    let requestBody = null
+    const body = 'data: ' + JSON.stringify({
+      id: 'chatcmpl-no-usage',
+      object: 'chat.completion.chunk',
+      choices: [{ index: 0, delta: { content: 'OK' }, finish_reason: null }],
+    }) + '\n\n' + 'data: ' + JSON.stringify({
+      id: 'chatcmpl-no-usage',
+      object: 'chat.completion.chunk',
+      choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+    }) + '\n\n' + 'data: [DONE]\n\n'
+    const provider = {
+      name: 'Mock OpenAI',
+      baseUrl: 'https://example.test/v1',
+      apiKeyEnv: 'MOCK_OPENAI_KEY',
+      protocol: 'openai',
+      defaultModel: 'mock-model',
+      options: {
+        apiKey: 'mock-key',
+        includeUsage: false,
+        fetch: async (_url, init) => {
+          requestBody = JSON.parse(init.body)
+          return new Response(body, {
+            status: 200,
+            headers: { 'content-type': 'text/event-stream' },
+          })
+        },
+      },
+    }
+
+    for await (const _event of streamWithProvider({
+      providerKey: 'mock',
+      provider,
+      model: 'mock-model',
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'Say OK' }] }],
+      systemPrompt: 'test',
+      tools: [],
+      maxTokens: 16,
+    })) {}
+
+    assert.equal(requestBody.stream_options, undefined)
+  })
+
   it('filters provider-emitted think tags from OpenAI-compatible visible text', async () => {
     const chunks = [
       {

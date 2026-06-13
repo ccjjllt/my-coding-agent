@@ -140,4 +140,86 @@ describe('tool orchestration', () => {
     assert.equal(events.filter(e => e.type === 'tool_result').length, 1)
     assert.deepEqual(events.at(-1), { type: 'aborted', data: { reason: 'after first' } })
   })
+
+  it('reports permission check failures as tool errors instead of crashing orchestration', async () => {
+    const tool = {
+      name: 'WriteA',
+      isReadOnly: () => false,
+      call: async () => ({ output: 'should not run' }),
+    }
+    const permission = { check: async () => { throw new Error('permission store unavailable') } }
+
+    const events = []
+    for await (const event of runTools(
+      [{ id: 'toolu_1', name: 'WriteA', input: {} }],
+      [tool],
+      { cwd: process.cwd() },
+      permission,
+    )) {
+      events.push(event)
+    }
+
+    const result = events.find(e => e.type === 'tool_result').data.message.content[0]
+    assert.equal(result.tool_use_id, 'toolu_1')
+    assert.equal(result.is_error, true)
+    assert.match(result.content, /Permission check error: permission store unavailable/)
+  })
+
+  it('accepts string tool outputs as successful output for custom tool compatibility', async () => {
+    const tool = {
+      name: 'ReadOnly',
+      isReadOnly: () => true,
+      call: async () => 'plain string output',
+    }
+
+    const events = []
+    for await (const event of runTools(
+      [{ id: 'toolu_1', name: 'ReadOnly', input: {} }],
+      [tool],
+      { cwd: process.cwd() },
+      allowAll,
+    )) {
+      events.push(event)
+    }
+
+    const result = events.find(e => e.type === 'tool_result').data.message.content[0]
+    assert.equal(result.content, 'plain string output')
+    assert.equal(result.is_error, false)
+  })
+
+  it('bounds read-only tool concurrency while preserving result order', async () => {
+    let running = 0
+    let maxRunning = 0
+    const tool = {
+      name: 'ReadOnly',
+      isReadOnly: () => true,
+      call: async (input) => {
+        running += 1
+        maxRunning = Math.max(maxRunning, running)
+        await new Promise(resolve => setTimeout(resolve, input.delay))
+        running -= 1
+        return { output: input.label }
+      },
+    }
+
+    const events = []
+    for await (const event of runTools(
+      [
+        { id: 'toolu_1', name: 'ReadOnly', input: { label: 'first', delay: 20 } },
+        { id: 'toolu_2', name: 'ReadOnly', input: { label: 'second', delay: 5 } },
+        { id: 'toolu_3', name: 'ReadOnly', input: { label: 'third', delay: 1 } },
+      ],
+      [tool],
+      { cwd: process.cwd(), maxConcurrentReadTools: 2 },
+      allowAll,
+    )) {
+      events.push(event)
+    }
+
+    assert.equal(maxRunning, 2)
+    assert.deepEqual(
+      events.filter(e => e.type === 'tool_result').map(e => e.data.message.content[0].content),
+      ['first', 'second', 'third'],
+    )
+  })
 })

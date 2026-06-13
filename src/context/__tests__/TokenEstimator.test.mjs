@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { estimateTokens as sharedEstimateTokens } from '../../query/tokenCounter.mjs'
+import { estimateTokens as sharedEstimateTokens, normalizeUsage, getTokenCountFromUsage } from '../../query/tokenCounter.mjs'
 import { estimateTokens, estimateBatch, truncateToEstimatedTokens } from '../TokenEstimator.mjs'
 
 describe('TokenEstimator', () => {
@@ -34,5 +34,32 @@ describe('TokenEstimator', () => {
 
     assert.ok(output.endsWith(suffix))
     assert.ok(estimateTokens(output) <= 50)
+  })
+
+  it('normalizes provider usage across Anthropic and OpenAI-compatible shapes', () => {
+    const anthropic = normalizeUsage({
+      input_tokens: 100,
+      output_tokens: 20,
+      cache_read_input_tokens: 30,
+      cache_creation_input_tokens: 40,
+    })
+    assert.deepEqual(anthropic, {
+      inputTokens: 100,
+      outputTokens: 20,
+      cacheReadInputTokens: 30,
+      cacheCreationInputTokens: 40,
+    })
+    assert.equal(getTokenCountFromUsage(anthropic), 190)
+
+    assert.deepEqual(normalizeUsage({
+      prompt_tokens: 11,
+      completion_tokens: 7,
+      prompt_tokens_details: { cached_tokens: 5 },
+    }), {
+      inputTokens: 11,
+      outputTokens: 7,
+      cacheReadInputTokens: 5,
+      cacheCreationInputTokens: 0,
+    })
   })
 })
