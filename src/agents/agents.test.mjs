@@ -1,5 +1,5 @@
-// ============================================================
-// Agent 系统测试
+﻿// ============================================================
+// Agent 绯荤粺娴嬭瘯
 // ============================================================
 
 import { describe, it, beforeEach } from 'node:test'
@@ -31,19 +31,19 @@ describe('AgentRegistry', () => {
     registry = new AgentRegistry()
   })
 
-  it('应注册代', () => {
+  it('搴旀敞鍐屼唬', () => {
     registry.register({ name: 'test', description: 'Test agent', mode: 'primary' })
     assert.ok(registry.has('test'))
   })
 
-  it('注册重复代理应抛出错', () => {
+  it('娉ㄥ唽閲嶅浠ｇ悊搴旀姏鍑洪敊', () => {
     registry.register({ name: 'test', description: 'Test', mode: 'primary' })
     assert.throws(() => {
       registry.register({ name: 'test', description: 'Test', mode: 'primary' })
     })
   })
 
-  it('应批量注册代', () => {
+  it('搴旀壒閲忔敞鍐屼唬', () => {
     registry.registerAll([
       { name: 'a', description: 'A', mode: 'primary' },
       { name: 'b', description: 'B', mode: 'subagent' },
@@ -52,17 +52,17 @@ describe('AgentRegistry', () => {
     assert.ok(registry.has('b'))
   })
 
-  it('应列出所有代', () => {
+  it('搴斿垪鍑烘墍鏈変唬', () => {
     registry.registerAll([
       { name: 'a', description: 'A', mode: 'primary' },
       { name: 'b', description: 'B', mode: 'subagent' },
       { name: 'c', description: 'C', mode: 'primary', hidden: true },
     ])
     const list = registry.list()
-    assert.strictEqual(list.length, 2) // hidden 默认不显
+    assert.strictEqual(list.length, 2) // hidden 榛樿涓嶆樉
     })
 
-  it('应列出主代理', () => {
+  it('搴斿垪鍑轰富浠ｇ悊', () => {
     registry.registerAll([
       { name: 'a', description: 'A', mode: 'primary' },
       { name: 'b', description: 'B', mode: 'subagent' },
@@ -72,7 +72,7 @@ describe('AgentRegistry', () => {
     assert.strictEqual(primaries[0].name, 'a')
   })
 
-  it('应列出子代理', () => {
+  it('搴斿垪鍑哄瓙浠ｇ悊', () => {
     registry.registerAll([
       { name: 'a', description: 'A', mode: 'primary' },
       { name: 'b', description: 'B', mode: 'subagent' },
@@ -82,7 +82,7 @@ describe('AgentRegistry', () => {
     assert.strictEqual(subagents[0].name, 'b')
   })
 
-  it('应搜索代', () => {
+  it('搴旀悳绱唬', () => {
     registry.registerAll([
       { name: 'build', description: 'Build agent', mode: 'primary' },
       { name: 'plan', description: 'Plan agent', mode: 'primary' },
@@ -92,19 +92,19 @@ describe('AgentRegistry', () => {
     assert.strictEqual(results[0].name, 'build')
   })
 
-  it('应设置当前代', () => {
+  it('搴旇缃綋鍓嶄唬', () => {
     registry.register({ name: 'test', description: 'Test', mode: 'primary' })
     const result = registry.setCurrent('test')
     assert.strictEqual(result, true)
     assert.strictEqual(registry.getCurrentName(), 'test')
   })
 
-  it('设置不存在的代理应返?false', () => {
+  it('璁剧疆涓嶅瓨鍦ㄧ殑浠ｇ悊搴旇繑?false', () => {
     const result = registry.setCurrent('nonexistent')
     assert.strictEqual(result, false)
   })
 
-  it('应触?agentChange 事件', () => {
+  it('搴旇Е?agentChange 浜嬩欢', () => {
     let eventFired = false
     registry.on('agentChange', () => { eventFired = true })
 
@@ -113,7 +113,7 @@ describe('AgentRegistry', () => {
     assert.strictEqual(eventFired, true)
   })
 
-  it('应切换到下一个主代理', () => {
+  it('搴斿垏鎹㈠埌涓嬩竴涓富浠ｇ悊', () => {
     registry.registerAll([
       { name: 'build', description: 'Build', mode: 'primary' },
       { name: 'plan', description: 'Plan', mode: 'primary' },
@@ -127,7 +127,7 @@ describe('AgentRegistry', () => {
     assert.strictEqual(next2, 'build')
   })
 
-  it('应获取默认代', () => {
+  it('搴旇幏鍙栭粯璁や唬', () => {
     registry.registerAll([
       { name: 'plan', description: 'Plan', mode: 'primary' },
       { name: 'build', description: 'Build', mode: 'primary' },
@@ -136,7 +136,7 @@ describe('AgentRegistry', () => {
     assert.strictEqual(defaultAgent.name, 'build')
   })
 
-  it('应获取状态摘', () => {
+  it('搴旇幏鍙栫姸鎬佹憳', () => {
     registry.registerAll([
       { name: 'build', description: 'Build', mode: 'primary' },
       { name: 'plan', description: 'Plan', mode: 'primary' },
@@ -162,7 +162,7 @@ describe('AgentLoader', () => {
     })
   })
 
-  it('应从 JSON 配置创建代理', () => {
+  it('搴斾粠 JSON 閰嶇疆鍒涘缓浠ｇ悊', () => {
     const agent = fromJSON('test', {
       description: 'Test agent',
       mode: 'subagent',
@@ -208,7 +208,7 @@ describe('AgentLoader', () => {
     assert.deepStrictEqual(agent.permission, { bash: 'deny' })
   })
 
-  it('缺少名称应抛出错', () => {
+  it('缂哄皯鍚嶇О搴旀姏鍑洪敊', () => {
     assert.throws(() => fromJSON('', {}))
   })
 
@@ -219,7 +219,7 @@ describe('AgentLoader', () => {
     )
   })
 
-  it('应从 Markdown 创建代理', () => {
+  it('搴斾粠 Markdown 鍒涘缓浠ｇ悊', () => {
     const agent = fromMarkdown('review', `---
 description: Code review agent
 mode: subagent
@@ -272,7 +272,7 @@ Search without edits.`)
     assert.strictEqual(agent.permissionMode, 'plan')
   })
 
-  it('应从配置加载代理', async () => {
+  it('搴斾粠閰嶇疆鍔犺浇浠ｇ悊', async () => {
     await loader.load({
       agent: {
         test: {
@@ -286,14 +286,14 @@ Search without edits.`)
     assert.strictEqual(list[0].name, 'test')
   })
 
-  it('禁用的代理应被跳', async () => {
+  it('绂佺敤鐨勪唬鐞嗗簲琚烦', async () => {
     const list = loader._loadFromConfig({
       test: { description: 'Test', disable: true },
     })
     assert.strictEqual(list.length, 0)
   })
 
-  it('应从 Markdown 文件加载代理', async () => {
+  it('搴斾粠 Markdown 鏂囦欢鍔犺浇浠ｇ悊', async () => {
     const agentDir = join(tempDir, '.cc', 'agents')
     mkdirSync(agentDir, { recursive: true })
 
@@ -329,7 +329,7 @@ Review the code.`)
   })
 
   it('fails explicitly when an existing agent markdown file cannot be read as a file', async () => {
-    const agentDir = join(tempDir, '.mimocode', 'agents')
+    const agentDir = join(tempDir, '.chovy', 'agents')
     mkdirSync(join(agentDir, 'broken.md'), { recursive: true })
 
     await assert.rejects(
@@ -346,11 +346,11 @@ Review the code.`)
   })
 })
 
-describe('Claude-compatible custom agent loader', () => {
-  it('loads .claude/agents markdown definitions', () => {
-    const tempDir = mkdtempSync(join(tmpdir(), 'claude-agent-test-'))
+describe('Chovy custom agent loader', () => {
+  it('loads .chovy/agents markdown definitions', () => {
+    const tempDir = mkdtempSync(join(tmpdir(), 'chovy-agent-test-'))
     try {
-      const agentDir = join(tempDir, '.claude', 'agents')
+      const agentDir = join(tempDir, '.chovy', 'agents')
       mkdirSync(agentDir, { recursive: true })
       writeFileSync(join(agentDir, 'review.md'), `---
 agentType: code-review
@@ -372,8 +372,8 @@ Review with care.`)
     }
   })
 
-  it('keeps missing .claude/agents directories compatible', () => {
-    const tempDir = mkdtempSync(join(tmpdir(), 'claude-agent-missing-'))
+  it('keeps missing .chovy/agents directories compatible', () => {
+    const tempDir = mkdtempSync(join(tmpdir(), 'chovy-agent-missing-'))
     try {
       assert.deepStrictEqual(loadCustomAgents(tempDir), [])
     } finally {
@@ -382,9 +382,9 @@ Review with care.`)
   })
 
   it('fails explicitly when an existing custom agent markdown file is malformed', () => {
-    const tempDir = mkdtempSync(join(tmpdir(), 'claude-agent-bad-'))
+    const tempDir = mkdtempSync(join(tmpdir(), 'chovy-agent-bad-'))
     try {
-      const agentDir = join(tempDir, '.claude', 'agents')
+      const agentDir = join(tempDir, '.chovy', 'agents')
       mkdirSync(agentDir, { recursive: true })
       writeFileSync(join(agentDir, 'broken.md'), 'missing frontmatter')
 
@@ -397,15 +397,15 @@ Review with care.`)
     }
   })
 
-  it('fails explicitly when .claude/agents exists but is not a directory', () => {
-    const tempDir = mkdtempSync(join(tmpdir(), 'claude-agent-path-'))
+  it('fails explicitly when .chovy/agents exists but is not a directory', () => {
+    const tempDir = mkdtempSync(join(tmpdir(), 'chovy-agent-path-'))
     try {
-      mkdirSync(join(tempDir, '.claude'), { recursive: true })
-      writeFileSync(join(tempDir, '.claude', 'agents'), 'not a directory')
+      mkdirSync(join(tempDir, '.chovy'), { recursive: true })
+      writeFileSync(join(tempDir, '.chovy', 'agents'), 'not a directory')
 
       assert.throws(
         () => loadCustomAgents(tempDir),
-        /Failed to inspect custom agents directory .*\.claude.*agents.*not a directory/
+        /Failed to inspect custom agents directory .*\.chovy.*agents.*not a directory/
       )
     } finally {
       rmSync(tempDir, { recursive: true, force: true })
@@ -423,7 +423,7 @@ Prompt`, 'bad-turns.md'),
     )
   })
 
-  it('rejects unsafe Claude-compatible agent types', () => {
+  it('rejects unsafe Chovy agent types', () => {
     assert.throws(
       () => parseAgentFromMarkdown(`---
 agentType: ../escape
@@ -564,45 +564,45 @@ describe('Agent runtime provider selection', () => {
 })
 
 describe('Built-in Agents', () => {
-  it('应包含所有内置代', () => {
+  it('搴斿寘鍚墍鏈夊唴缃唬', () => {
     const agents = getBuiltinAgents()
     assert.ok(agents.length >= 7)
   })
 
-  it('应包?Build 代理', () => {
+  it('搴斿寘?Build 浠ｇ悊', () => {
     assert.strictEqual(buildAgent.name, 'build')
     assert.strictEqual(buildAgent.mode, AgentMode.PRIMARY)
   })
 
-  it('应包?Plan 代理', () => {
+  it('搴斿寘?Plan 浠ｇ悊', () => {
     assert.strictEqual(planAgent.name, 'plan')
     assert.strictEqual(planAgent.mode, AgentMode.PRIMARY)
     assert.strictEqual(planAgent.tools.FileWrite, false)
   })
 
-  it('应包?General 代理', () => {
+  it('搴斿寘?General 浠ｇ悊', () => {
     assert.strictEqual(generalAgent.name, 'general')
     assert.strictEqual(generalAgent.mode, AgentMode.SUBAGENT)
   })
 
-  it('应包?Explore 代理', () => {
+  it('搴斿寘?Explore 浠ｇ悊', () => {
     assert.strictEqual(exploreAgent.name, 'explore')
     assert.strictEqual(exploreAgent.mode, AgentMode.SUBAGENT)
     assert.strictEqual(exploreAgent.tools.FileWrite, false)
   })
 
-  it('应过滤可见代', () => {
+  it('搴旇繃婊ゅ彲瑙佷唬', () => {
     const visible = getVisibleBuiltinAgents()
     assert.ok(visible.every(a => !a.hidden))
   })
 
-  it('应获取主代理', () => {
+  it('搴旇幏鍙栦富浠ｇ悊', () => {
     const primaries = getPrimaryAgents()
     assert.ok(primaries.length >= 2)
     assert.ok(primaries.every(a => a.mode === AgentMode.PRIMARY && !a.hidden))
   })
 
-  it('应获取子代理', () => {
+  it('搴旇幏鍙栧瓙浠ｇ悊', () => {
     const subagents = getSubagentAgents()
     assert.ok(subagents.length >= 2)
     assert.ok(subagents.every(a => a.mode === AgentMode.SUBAGENT))

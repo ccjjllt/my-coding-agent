@@ -1,10 +1,10 @@
-# Persistent Memory System Implementation Plan
+﻿# Persistent Memory System Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use compose:subagent (recommended) or compose:execute to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add session-to-session persistent memory with SQLite storage and Markdown files, giving the agent the ability to remember facts, preferences, and decisions across sessions.
 
-**Architecture:** Hybrid storage — SQLite for structured searchable entries, Markdown for human-readable project notes. Two new tools (`MemoryWrite`, `MemorySearch`) + system prompt integration at session start.
+**Architecture:** Hybrid storage 鈥?SQLite for structured searchable entries, Markdown for human-readable project notes. Two new tools (`MemoryWrite`, `MemorySearch`) + system prompt integration at session start.
 
 **Tech Stack:** `better-sqlite3` (SQLite), Node.js built-in `node:test` + `node:assert` for testing.
 
@@ -111,7 +111,7 @@ Expected: FAIL with "Cannot find module" or similar
 import { createHash } from 'crypto'
 import { join } from 'path'
 
-const MEMORY_BASE = '.claude/memory'
+const MEMORY_BASE = '.chovy/memory'
 
 export function projectHash(projectPath) {
   return createHash('sha256')
@@ -139,7 +139,7 @@ git commit -m "feat(memory): add project hash utility"
 
 ---
 
-### Task 3: MemoryStore — SQLite CRUD
+### Task 3: MemoryStore 鈥?SQLite CRUD
 
 **Covers:** [S3]
 
@@ -344,7 +344,7 @@ git commit -m "feat(memory): add MemoryStore with SQLite CRUD operations"
 
 ---
 
-### Task 4: MemoryManager — Orchestration
+### Task 4: MemoryManager 鈥?Orchestration
 
 **Covers:** [S5]
 
@@ -603,7 +603,7 @@ export const MemoryWriteTool = buildTool({
     const { MemoryManager } = await import('../memory/MemoryManager.mjs')
     const { join } = await import('path')
 
-    const baseDir = join(context.cwd, '.claude', 'memory')
+    const baseDir = join(context.cwd, '.chovy', 'memory')
     const manager = new MemoryManager(baseDir)
 
     try {
@@ -682,7 +682,7 @@ export const MemorySearchTool = buildTool({
     const { MemoryManager } = await import('../memory/MemoryManager.mjs')
     const { join } = await import('path')
 
-    const baseDir = join(context.cwd, '.claude', 'memory')
+    const baseDir = join(context.cwd, '.chovy', 'memory')
     const manager = new MemoryManager(baseDir)
 
     try {
@@ -767,7 +767,7 @@ git commit -m "feat(memory): register MemoryWrite and MemorySearch tools"
 
 - [ ] **Step 1: Add memory loading to buildSystemPrompt**
 
-In `buildSystemPrompt()` method, after loading git status and claudeMd, add:
+In `buildSystemPrompt()` method, after loading git status and projectInstructions, add:
 ```javascript
 // Load persistent memories
 if (this._memoryContext === undefined) {
@@ -775,7 +775,7 @@ if (this._memoryContext === undefined) {
   try {
     const { MemoryManager } = await import('../memory/MemoryManager.mjs')
     const { join } = await import('path')
-    const baseDir = join(this.cwd, '.claude', 'memory')
+    const baseDir = join(this.cwd, '.chovy', 'memory')
     const manager = new MemoryManager(baseDir)
     this._memoryContext = await manager.loadContext(this.cwd)
     manager.close()
@@ -841,7 +841,7 @@ async cmdMemory() {
   const { MemoryManager } = await import('../memory/MemoryManager.mjs')
   const { join } = await import('path')
 
-  const baseDir = join(this.engine.cwd, '.claude', 'memory')
+  const baseDir = join(this.engine.cwd, '.chovy', 'memory')
   const manager = new MemoryManager(baseDir)
 
   try {
@@ -878,7 +878,7 @@ git commit -m "feat(memory): update REPL /memory command to show memories"
 
 Add to `.gitignore`:
 ```
-.claude/memory/
+.chovy/memory/
 ```
 
 - [ ] **Step 2: Commit**
@@ -919,18 +919,18 @@ describe('Memory Integration', () => {
     rmSync(tempDir, { recursive: true, force: true })
   })
 
-  it('write → search → load context flow', async () => {
+  it('write 鈫?search 鈫?load context flow', async () => {
     const projectPath = join(tempDir, 'test-project')
 
     // Write memories
-    const mgr1 = new MemoryManager(join(tempDir, '.claude', 'memory'))
+    const mgr1 = new MemoryManager(join(tempDir, '.chovy', 'memory'))
     await mgr1.write({ category: 'fact', content: 'Uses TypeScript', scope: 'project', projectPath })
     await mgr1.write({ category: 'preference', content: 'Prefers functional style', scope: 'global' })
     await mgr1.write({ category: 'decision', content: 'Chose SQLite for memory', scope: 'project', projectPath })
     mgr1.close()
 
     // Search in new manager instance
-    const mgr2 = new MemoryManager(join(tempDir, '.claude', 'memory'))
+    const mgr2 = new MemoryManager(join(tempDir, '.chovy', 'memory'))
     const results = await mgr2.search('TypeScript')
     assert.ok(results.some(m => m.content.includes('TypeScript')))
 

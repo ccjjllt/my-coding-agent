@@ -1,5 +1,5 @@
-// ============================================================
-// RulesLoader - project, global, and Claude-compatible rules
+﻿// ============================================================
+// RulesLoader - project and global Chovy rules
 // ============================================================
 
 import { access, readFile, stat } from 'fs/promises'
@@ -8,11 +8,11 @@ import { dirname, join, parse, resolve } from 'path'
 import { homedir } from 'os'
 import { atomicWriteFile } from '../memory/atomicWrite.mjs'
 
-const RULES_FILES = ['AGENTS.md', 'CLAUDE.md']
+const RULES_FILES = ['AGENTS.md']
 
-const GLOBAL_CONFIG_DIR = join(homedir(), '.config', 'mimocode')
+const GLOBAL_CONFIG_DIR = join(homedir(), '.config', 'chovy')
 const LEGACY_GLOBAL_CONFIG_DIR = join(homedir(), '.config', 'cc')
-const CLAUDE_DIR = join(homedir(), '.claude')
+const CHOVY_DIR = join(homedir(), '.chovy')
 
 async function fileExists(filepath) {
   try {
@@ -51,17 +51,13 @@ export class RulesLoader {
     this.cwd = options.cwd || process.cwd()
     this.globalDir = options.globalDir || GLOBAL_CONFIG_DIR
     this.legacyGlobalDir = options.legacyGlobalDir || LEGACY_GLOBAL_CONFIG_DIR
-    this.claudeDir = options.claudeDir || CLAUDE_DIR
-    this.disableClaudeCode = options.disableClaudeCode || process.env.MIMOCODE_DISABLE_CLAUDE_CODE === '1'
-    this.disableClaudePrompt = options.disableClaudePrompt || process.env.MIMOCODE_DISABLE_CLAUDE_CODE_PROMPT === '1'
+    this.chovyDir = options.chovyDir || CHOVY_DIR
   }
 
   async loadAll() {
     const projectRules = await this.loadProjectRules()
     const globalRules = await this.loadGlobalRules()
-    const claudeRules = this.disableClaudeCode || this.disableClaudePrompt ? '' : await this.loadClaudeRules()
-
-    const allRules = [projectRules, globalRules, claudeRules]
+    const allRules = [projectRules, globalRules]
       .filter(Boolean)
       .join('\n\n---\n\n')
 
@@ -98,24 +94,13 @@ export class RulesLoader {
       }
     }
 
-    if (!this.disableClaudeCode && !this.disableClaudePrompt) {
-      if (!await optionalDirectoryExists(this.claudeDir)) return ''
-      const claudePath = join(this.claudeDir, 'CLAUDE.md')
-      if (await fileExists(claudePath)) {
-        return readExistingRulesFile(claudePath)
-      }
+    if (!await optionalDirectoryExists(this.chovyDir)) return ''
+    const agentsPath = join(this.chovyDir, 'AGENTS.md')
+    if (await fileExists(agentsPath)) {
+      return readExistingRulesFile(agentsPath)
     }
 
     return ''
-  }
-
-  async loadClaudeRules() {
-    if (this.disableClaudeCode || this.disableClaudePrompt) return ''
-
-    if (!await optionalDirectoryExists(this.claudeDir)) return ''
-    const claudePath = join(this.claudeDir, 'CLAUDE.md')
-    if (!await fileExists(claudePath)) return ''
-    return readExistingRulesFile(claudePath)
   }
 
   async findRulesFile(dir) {

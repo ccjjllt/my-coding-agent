@@ -132,7 +132,7 @@ grep -A 10 "DANGEROUS_FILE\|DANGEROUS_DIR" utils/permissions/filesystem.ts | hea
 .mcp.json — MCP服务器列表
 .git/ — 版本控制核心
 .vscode/ / .idea/ — IDE设置
-.claude/ — Claude配置目录
+.chovy/ — Claude配置目录
 三重路径验证：
 
 原始路径检查
@@ -140,13 +140,13 @@ grep -A 10 "DANGEROUS_FILE\|DANGEROUS_DIR" utils/permissions/filesystem.ts | hea
 工作目录归属检查
 6.6 Hint侧通道
 
-head -70 utils/claudeCodeHints.ts
+head -70 utils/chovyCodeHints.ts
 原始注释（这是最精确的设计说明）：
 
 
 /**
- * CLIs and SDKs running under Claude Code can emit a self-closing
- * `<claude-code-hint />` tag to stderr (merged into stdout by the shell
+ * CLIs and SDKs running under Chovy Code can emit a self-closing
+ * `<chovy-code-hint />` tag to stderr (merged into stdout by the shell
  * tools). The harness scans tool output for these tags, strips them before
  * the output reaches the model, and surfaces an install prompt to the
  * user — no inference, no proactive execution.
@@ -159,7 +159,7 @@ head -70 utils/claudeCodeHints.ts
 
 
 // 标签匹配正则——只匹配独占一行的标签
-const HINT_TAG_RE = /^[ \t]*<claude-code-hint\s+([^>]*?)\s*\/>[ \t]*$/gm
+const HINT_TAG_RE = /^[ \t]*<chovy-code-hint\s+([^>]*?)\s*\/>[ \t]*$/gm
 
 // 属性解析
 const ATTR_RE = /(\w+)=(?:"([^"]*)"|([^\s/>]+))/g

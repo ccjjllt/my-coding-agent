@@ -1,4 +1,4 @@
-import { buildTool } from '../types/index.mjs'
+﻿import { buildTool } from '../types/index.mjs'
 import { NotesManager } from '../memory/NotesManager.mjs'
 import { join } from 'path'
 
@@ -20,7 +20,7 @@ export const NoteWriteTool = buildTool({
   searchHint: 'note write scratchpad temporary',
 
   call: async (input, context) => {
-    const baseDir = join(context.cwd, '.claude', 'memory')
+    const baseDir = join(context.cwd, '.chovy', 'memory')
     const manager = new NotesManager(baseDir)
 
     const sessionId = 'current'

@@ -232,7 +232,7 @@ SpawnManager 是另一条独立路径，用于 Actor 生命周期管理。
 
 ---
 
-## 三、与 cc-haha / MiMo-Code 对比
+## 三、与 cc-haha / Chovy Code 对比
 
 | 维度 | cc-haha 模式 | 当前实现 | 差距 |
 |------|-------------|---------|------|

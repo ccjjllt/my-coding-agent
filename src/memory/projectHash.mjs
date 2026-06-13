@@ -1,7 +1,7 @@
-import { createHash } from 'crypto'
+﻿import { createHash } from 'crypto'
 import { join } from 'path'
 
-const MEMORY_BASE = '.claude/memory'
+const MEMORY_BASE = '.chovy/memory'
 
 export function projectHash(projectPath) {
   return createHash('sha256')

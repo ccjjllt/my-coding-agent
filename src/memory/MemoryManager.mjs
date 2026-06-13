@@ -1,4 +1,4 @@
-import { mkdirSync } from 'fs'
+﻿import { mkdirSync } from 'fs'
 import { readFile, mkdir } from 'fs/promises'
 import { dirname, join } from 'path'
 import { MemoryStore } from './MemoryStore.mjs'
@@ -119,7 +119,7 @@ export class MemoryManager {
         }
       }
 
-      // Read project markdown files (baseDir plus legacy .claude/memory path)
+      // Read project markdown files (baseDir plus legacy .chovy/memory path)
       const mdPaths = [
         join(this.baseDir, 'projects', projectHash(projectPath), 'MEMORY.md'),
         join(projectPath, memoryDir(projectPath), 'MEMORY.md'),

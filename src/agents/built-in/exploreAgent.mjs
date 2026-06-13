@@ -22,8 +22,7 @@ export const exploreAgent = builtInAgent({
   // Haiku 速度是 Opus 的 10 倍，成本是 1/10
   model: 'haiku',
 
-  // 跳过 CLAUDE.md — Explore 是只读搜索 Agent，不需要项目规范
-  omitClaudeMd: true,
+  omitProjectInstructions: true,
 
   getSystemPrompt: () => getExploreSystemPrompt(),
 })

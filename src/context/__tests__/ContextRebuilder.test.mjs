@@ -1,4 +1,4 @@
-import { after, before, describe, it } from 'node:test'
+﻿import { after, before, describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs'
 import { mkdir, writeFile } from 'fs/promises'
@@ -37,12 +37,12 @@ describe('ContextRebuilder', () => {
   before(async () => {
     tempDir = makeTempRoot()
 
-    const memoryDir = join(tempDir, '.claude', 'memory', 'sessions', 'ses_1')
+    const memoryDir = join(tempDir, '.chovy', 'memory', 'sessions', 'ses_1')
     await mkdir(memoryDir, { recursive: true })
     await writeFile(join(memoryDir, 'checkpoint.md'), '# Checkpoint\nActive: Test', 'utf-8')
     await writeFile(join(memoryDir, 'notes.md'), 'Note 1\nNote 2', 'utf-8')
 
-    rebuilder = new ContextRebuilder(join(tempDir, '.claude', 'memory'))
+    rebuilder = new ContextRebuilder(join(tempDir, '.chovy', 'memory'))
   })
 
   after(async () => {
@@ -63,11 +63,11 @@ describe('ContextRebuilder', () => {
 
   it('loads hash-scoped project memory for the current project', async () => {
     const hash = projectHash(tempDir)
-    const projectDir = join(tempDir, '.claude', 'memory', 'projects', hash)
+    const projectDir = join(tempDir, '.chovy', 'memory', 'projects', hash)
     await mkdir(projectDir, { recursive: true })
     await writeFile(join(projectDir, 'MEMORY.md'), 'Project uses hash-scoped durable memory.', 'utf-8')
 
-    const scoped = new ContextRebuilder(join(tempDir, '.claude', 'memory'), { cwd: tempDir })
+    const scoped = new ContextRebuilder(join(tempDir, '.chovy', 'memory'), { cwd: tempDir })
     const context = await scoped.rebuild('ses_nonexistent', { contextWindow: 120000, maxOutputTokens: 8192 }, [])
 
     assert.ok(context.includes('Project memory'))
@@ -75,9 +75,9 @@ describe('ContextRebuilder', () => {
   })
 
   it('keeps high-priority context under a tight large-memory budget', async () => {
-    const sessionDir = join(tempDir, '.claude', 'memory', 'sessions', 'ses_pressure')
-    const projectDir = join(tempDir, '.claude', 'memory', 'projects', projectHash(tempDir))
-    const globalDir = join(tempDir, '.claude', 'memory', 'global')
+    const sessionDir = join(tempDir, '.chovy', 'memory', 'sessions', 'ses_pressure')
+    const projectDir = join(tempDir, '.chovy', 'memory', 'projects', projectHash(tempDir))
+    const globalDir = join(tempDir, '.chovy', 'memory', 'global')
     await mkdir(sessionDir, { recursive: true })
     await mkdir(projectDir, { recursive: true })
     await mkdir(globalDir, { recursive: true })
@@ -87,7 +87,7 @@ describe('ContextRebuilder', () => {
     await writeFile(join(sessionDir, 'notes.md'), `LOWER-PRIORITY-NOTES\n${'notes '.repeat(2000)}`, 'utf-8')
     await writeFile(join(globalDir, 'MEMORY.md'), `GLOBAL-MEMORY\n${'global '.repeat(2000)}`, 'utf-8')
 
-    const scoped = new ContextRebuilder(join(tempDir, '.claude', 'memory'), { cwd: tempDir })
+    const scoped = new ContextRebuilder(join(tempDir, '.chovy', 'memory'), { cwd: tempDir })
     const context = await scoped.rebuild('ses_pressure', { contextWindow: 23000, maxOutputTokens: 200 }, [])
 
     assert.ok(context.length > 0)
@@ -97,7 +97,7 @@ describe('ContextRebuilder', () => {
   })
 
   it('fails explicitly when an existing checkpoint path cannot be read as a file', async () => {
-    const memoryRoot = join(tempDir, '.claude', 'memory')
+    const memoryRoot = join(tempDir, '.chovy', 'memory')
     const sessionDir = join(memoryRoot, 'sessions', 'ses_bad_checkpoint')
     mkdirSync(sessionDir, { recursive: true })
     mkdirSync(join(sessionDir, 'checkpoint.md'))
@@ -110,7 +110,7 @@ describe('ContextRebuilder', () => {
   })
 
   it('fails explicitly when persisted task progress cannot be read', async () => {
-    const memoryRoot = join(tempDir, '.claude', 'memory')
+    const memoryRoot = join(tempDir, '.chovy', 'memory')
     const taskDir = join(memoryRoot, 'sessions', 'ses_bad_task_progress', 'tasks', 'task_1')
     mkdirSync(taskDir, { recursive: true })
     mkdirSync(join(taskDir, 'progress.md'))
@@ -123,7 +123,7 @@ describe('ContextRebuilder', () => {
   })
 
   it('rejects unsafe session ids before reading context files', async () => {
-    const memoryRoot = join(tempDir, '.claude', 'memory')
+    const memoryRoot = join(tempDir, '.chovy', 'memory')
     const scoped = new ContextRebuilder(memoryRoot, { cwd: tempDir })
 
     await assert.rejects(
@@ -139,7 +139,7 @@ describe('ContextRebuilder', () => {
   it('fails explicitly on unsafe persisted task progress directory names', async () => {
     const root = makeTempRoot('rebuilder-task-dir-safety-')
     try {
-      const memoryRoot = join(root, '.claude', 'memory')
+      const memoryRoot = join(root, '.chovy', 'memory')
       const taskDir = join(memoryRoot, 'sessions', 'ses_bad_task_name', 'tasks', 'bad task')
       mkdirSync(taskDir, { recursive: true })
       writeFileSync(join(taskDir, 'progress.md'), 'should not be consumed')
@@ -157,7 +157,7 @@ describe('ContextRebuilder', () => {
   it('fails explicitly when the task registry storage path cannot be opened', async () => {
     const root = makeTempRoot('rebuilder-bad-task-store-')
     try {
-      const memoryRoot = join(root, '.claude', 'memory')
+      const memoryRoot = join(root, '.chovy', 'memory')
       const tasksDir = join(memoryRoot, 'tasks')
       mkdirSync(tasksDir, { recursive: true })
       mkdirSync(join(tasksDir, 'tasks.db'))
@@ -176,7 +176,7 @@ describe('ContextRebuilder', () => {
     const root = makeTempRoot('rebuilder-ascii-tasks-')
     let registry
     try {
-      const memoryRoot = join(root, '.claude', 'memory')
+      const memoryRoot = join(root, '.chovy', 'memory')
       const scoped = new ContextRebuilder(memoryRoot, { cwd: root })
       const { TaskRegistry } = await import('../../task/TaskRegistry.mjs')
       registry = new TaskRegistry(join(memoryRoot, 'tasks'))

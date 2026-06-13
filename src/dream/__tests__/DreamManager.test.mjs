@@ -1,4 +1,4 @@
-import { describe, it, before, after } from 'node:test'
+﻿import { describe, it, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync } from 'fs'
 import { join } from 'path'
@@ -33,7 +33,7 @@ describe('DreamManager (real)', () => {
         generateJson: async () => ({
           rules: ['prefer pnpm over npm'],
           architecture: ['QueryEngine drives the loop'],
-          knowledge: ['memory tree lives in .claude/memory'],
+          knowledge: ['memory tree lives in .chovy/memory'],
           patterns: [],
           gotchas: [],
           summary: 'consolidated 3 facts',

@@ -1,4 +1,4 @@
-import { describe, it, before, after } from 'node:test'
+﻿import { describe, it, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { MemoryStore } from '../MemoryStore.mjs'
 import { CheckpointManager } from '../CheckpointManager.mjs'
@@ -20,8 +20,8 @@ describe('Memory System Integration', () => {
     rmSync(tempDir, { recursive: true, force: true })
   })
 
-  it('full memory flow: FTS → checkpoint → notes → task progress', async () => {
-    const baseDir = join(tempDir, '.claude', 'memory')
+  it('full memory flow: FTS 鈫?checkpoint 鈫?notes 鈫?task progress', async () => {
+    const baseDir = join(tempDir, '.chovy', 'memory')
     mkdirSync(baseDir, { recursive: true })
     
     // 1. Create memories with FTS
@@ -64,7 +64,7 @@ describe('Memory System Integration', () => {
   })
 
   it('keeps durable markdown files complete across repeated overwrites', async () => {
-    const baseDir = join(tempDir, '.claude', 'memory-overwrite')
+    const baseDir = join(tempDir, '.chovy', 'memory-overwrite')
     mkdirSync(baseDir, { recursive: true })
 
     const checkpointMgr = new CheckpointManager(baseDir)

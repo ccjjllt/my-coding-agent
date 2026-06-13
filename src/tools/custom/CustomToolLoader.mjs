@@ -1,4 +1,4 @@
-import { readdir, stat } from 'fs/promises'
+﻿import { readdir, stat } from 'fs/promises'
 import { basename, extname, join, resolve } from 'path'
 import { homedir } from 'os'
 import { pathToFileURL } from 'url'
@@ -43,7 +43,7 @@ export function createTool(def) {
 export class CustomToolLoader {
   constructor(options = {}) {
     this.cwd = options.cwd || process.cwd()
-    this.globalDir = options.globalDir || join(homedir(), '.config', 'mimocode')
+    this.globalDir = options.globalDir || join(homedir(), '.config', 'chovy')
     this.legacyGlobalDir = options.legacyGlobalDir || join(homedir(), '.config', 'cc')
     this.tools = new Map()
   }
@@ -56,7 +56,7 @@ export class CustomToolLoader {
       for (const [name, tool] of globalTools) tools.set(name, tool)
     }
 
-    for (const dir of [join(this.cwd, '.cc', 'tools'), join(this.cwd, '.mimocode', 'tools')]) {
+    for (const dir of [join(this.cwd, '.cc', 'tools'), join(this.cwd, '.chovy', 'tools')]) {
       const projectTools = await this.loadFromDirectory(dir)
       for (const [name, tool] of projectTools) tools.set(name, tool)
     }

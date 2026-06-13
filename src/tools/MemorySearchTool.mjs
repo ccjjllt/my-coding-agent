@@ -1,4 +1,4 @@
-import { buildTool } from '../types/index.mjs'
+﻿import { buildTool } from '../types/index.mjs'
 
 export const MemorySearchTool = buildTool({
   name: 'MemorySearch',
@@ -35,7 +35,7 @@ export const MemorySearchTool = buildTool({
     const { getMemoryManager } = await import('../memory/sharedManager.mjs')
     const { join } = await import('path')
 
-    const baseDir = join(context.cwd, '.claude', 'memory')
+    const baseDir = join(context.cwd, '.chovy', 'memory')
     const manager = getMemoryManager(baseDir)
 
     const results = await manager.search(input.query, {

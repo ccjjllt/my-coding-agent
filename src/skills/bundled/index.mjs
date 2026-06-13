@@ -14,7 +14,7 @@ export function initBundledSkills() {
   register(defineSkill({ name: 'search', description: 'Search codebase', aliases: ['s', 'find'], allowedTools: ['Grep', 'Glob', 'FileRead'], context: 'fork', agent: 'Explore', getPromptForCommand: (args) => [{ type: 'text', text: 'Search for: ' + args }] }))
   register(defineSkill({ name: 'verify', description: 'Verify implementation', aliases: ['vf'], allowedTools: ['FileRead', 'Grep', 'Bash'], context: 'fork', agent: 'verification', getPromptForCommand: (args) => [{ type: 'text', text: 'Verify the implementation: ' + (args || 'recent changes') }] }))
   register(defineSkill({ name: 'status', description: 'Project status', aliases: ['st'], allowedTools: ['Bash'], getPromptForCommand: () => [{ type: 'text', text: 'Show the project status.' }] }))
-  register(defineSkill({ name: 'ppt', description: 'Generate PowerPoint presentation', aliases: ['slides'], allowedTools: ['Bash', 'FileRead', 'FileWrite'], getPromptForCommand: (args) => [{ type: 'text', text: 'Generate PPT about: ' + args + '. Run: node bin/ppt.mjs ' + args }] }))
+  register(defineSkill({ name: 'ppt', description: 'Generate PowerPoint presentation', aliases: ['slides'], allowedTools: ['FileRead', 'FileWrite', 'Bash'], getPromptForCommand: (args) => [{ type: 'text', text: 'Create a PowerPoint deck about: ' + args + '. Use Chovy Code tools to write a polished .pptx artifact in the workspace.' }] }))
   return bundledSkills
 }
 export function getBundledSkills() { if (bundledSkills.size === 0) initBundledSkills(); return bundledSkills }

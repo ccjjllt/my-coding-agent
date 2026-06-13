@@ -15,7 +15,7 @@ export const SECTION_MARKERS = {
   TONE: '## Tone and Style',
   DIRECTORY: '## Current Working Directory',
   TOOLS: '## Available Tools',
-  CLAUDE_MD: '## CLAUDE.md Project Instructions',
+  PROJECT_INSTRUCTIONS: '## Project Instructions',
   MODEL_INFO: '## Model Info',
   MCP_SERVERS: '## MCP Servers',
   ADDITIONAL: '## Additional Instructions',
@@ -26,7 +26,7 @@ export const SECTION_MARKERS = {
 
 /**
  * Static system prompt content (被 Prompt Cache 缓存的部分)
- * 约 800+ 行 — 这是 Claude Code 的核心提示词工程经验
+ * 约 800+ 行 — 这是 Chovy Code 的核心提示词工程经验
  */
 export function buildStaticPromptContent(tools) {
   return `
@@ -157,7 +157,7 @@ function generateToolUsageRules(tools) {
 /**
  * 动态提示词内容 (每次会话不同)
  */
-export function buildDynamicPromptContent({ cwd, gitStatus, claudeMd, modelInfo, mcpServers, appendPrompt, coordinatorPrompt, scratchpadDir, memoryContext, sessionContext }) {
+export function buildDynamicPromptContent({ cwd, gitStatus, projectInstructions, modelInfo, mcpServers, appendPrompt, coordinatorPrompt, scratchpadDir, memoryContext, sessionContext }) {
   const sections = []
 
   // 工作目录
@@ -168,9 +168,9 @@ export function buildDynamicPromptContent({ cwd, gitStatus, claudeMd, modelInfo,
     sections.push(`## Git Status\n${formatGitStatus(gitStatus)}`)
   }
 
-  // CLAUDE.md 项目指令
-  if (claudeMd) {
-    sections.push(`${SECTION_MARKERS.CLAUDE_MD}\n${claudeMd}`)
+  // Project instructions
+  if (projectInstructions) {
+    sections.push(`${SECTION_MARKERS.PROJECT_INSTRUCTIONS}\n${projectInstructions}`)
   }
 
   // 模型信息
@@ -245,7 +245,7 @@ IMPORTANT:
  * Coordinator 系统提示词模板
  * 纯编排者，不做实现，只派任务
  */
-export const COORDINATOR_SYSTEM_PROMPT_TEMPLATE = `You are a Coordinator Agent: a pure orchestrator for Claude-Code-style multi-agent work.
+export const COORDINATOR_SYSTEM_PROMPT_TEMPLATE = `You are a Coordinator Agent: a pure orchestrator for Chovy Code multi-agent work.
 
 Core contract:
 - Do not implement code, edit files, or perform detailed exploration yourself when worker agents can do it.

@@ -1,5 +1,5 @@
 ﻿// ============================================================
-// Claude Code 椋庢牸 REPL 鈥?浣跨敤 QueryEngine
+// Chovy Code 椋庢牸 REPL 鈥?浣跨敤 QueryEngine
 // ============================================================
 
 import { createInterface } from 'readline'
@@ -746,7 +746,7 @@ export class REPL {
 
   async cmdRecall(query) {
     if (!query) { console.log(c.gray('\nUsage: /recall <query>\n')); return }
-    const memoryDir = join(this.cwd || process.cwd(), '.claude', 'memory')
+    const memoryDir = join(this.cwd || process.cwd(), '.chovy', 'memory')
     let llm = null
     try { llm = createLLMClient() } catch {}
     const results = await recallMemories(query, memoryDir, { llmClient: llm, limit: 5 })
@@ -827,23 +827,23 @@ export class REPL {
   }
 
   async cmdInit() {
-    const p = join(this.engine.cwd, 'CLAUDE.md')
+    const p = join(this.engine.cwd, 'AGENTS.md')
     try {
       const info = await stat(p)
-      if (!info.isFile()) throw new Error(`CLAUDE.md path exists but is not a file: ${p}`)
+      if (!info.isFile()) throw new Error(`AGENTS.md path exists but is not a file: ${p}`)
       console.log(c.gray(`\nExists: ${p}\n`))
       return
     } catch (err) {
-      if (err?.code !== 'ENOENT') throw new Error(`Failed to inspect CLAUDE.md path ${p}: ${err.message}`, { cause: err })
+      if (err?.code !== 'ENOENT') throw new Error(`Failed to inspect AGENTS.md path ${p}: ${err.message}`, { cause: err })
     }
-    await atomicWriteFile(p, '# CLAUDE.md\n\n## Project\n\n## Stack\n\n## Commands\n```bash\n# build\n# test\n```\n', 'utf-8')
+    await atomicWriteFile(p, '# AGENTS.md\n\n## Project\n\n## Stack\n\n## Commands\n```bash\n# build\n# test\n```\n', 'utf-8')
     console.log(c.green(`\n[ok] Created: ${p}\n`))
   }
 
   async cmdMemory() {
     const { MemoryManager } = await import('../memory/MemoryManager.mjs')
 
-    const baseDir = join(this.engine.cwd, '.claude', 'memory')
+    const baseDir = join(this.engine.cwd, '.chovy', 'memory')
     const manager = new MemoryManager(baseDir)
 
     try {

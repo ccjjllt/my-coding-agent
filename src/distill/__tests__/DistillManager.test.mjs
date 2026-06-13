@@ -1,4 +1,4 @@
-import { describe, it, before, after } from 'node:test'
+﻿import { describe, it, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, existsSync, readFileSync, mkdirSync, readdirSync } from 'fs'
 import { join } from 'path'
@@ -14,7 +14,7 @@ describe('DistillManager (real)', () => {
   after(() => rmSync(dir, { recursive: true, force: true }))
 
   it('packages shortlisted skills into SKILL.md', async () => {
-    const skillsDir = join(dir, '.claude', 'skills')
+    const skillsDir = join(dir, '.chovy', 'skills')
     const mgr = new DistillManager({
       skillsDir,
       llm: {

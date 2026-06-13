@@ -1,6 +1,6 @@
 # Interaction, Session, and Context Redesign
 
-This note records the Chovy Code refactor direction after studying MiMo Code docs, MiMo-Code-main, and cc-haha-main. It extracts architectural ideas without copying implementation details.
+This note records the Chovy Code refactor direction after studying local reference coding-agent implementations. It extracts architectural ideas without copying implementation details.
 
 ## Design Targets
 
@@ -11,11 +11,11 @@ This note records the Chovy Code refactor direction after studying MiMo Code doc
 
 ## Reference Takeaways
 
-MiMo Code docs emphasize a compact product contract: `@file` references, `!shell`, slash commands, mode switching, interruption, project-scoped persisted sessions, `--continue`, `--session`, `--fork`, `/sessions`, `/compact`, JSON import/export, and configurable compaction.
+Reference coding-agent docs emphasize a compact product contract: `@file` references, `!shell`, slash commands, mode switching, interruption, project-scoped persisted sessions, `--continue`, `--session`, `--fork`, `/sessions`, `/compact`, JSON import/export, and configurable compaction.
 
-MiMo-Code-main shows a stronger separation between prompt/composer behavior and session APIs: user input is routed as prompt, command, or shell intent; session APIs own create/load/fork/list/summarize behavior.
+The reference runtime shows a stronger separation between prompt/composer behavior and session APIs: user input is routed as prompt, command, or shell intent; session APIs own create/load/fork/list/summarize behavior.
 
-cc-haha-main shows why long-running coding agents need durable transcript/search/context machinery, prompt cache stability, and explicit session resumption semantics. The key lesson is not the UI shape, but that storage, prompt assembly, and context trimming must stay independently testable.
+The reference desktop agent shows why long-running coding agents need durable transcript/search/context machinery, prompt cache stability, and explicit session resumption semantics. The key lesson is not the UI shape, but that storage, prompt assembly, and context trimming must stay independently testable.
 
 ## Chovy Architecture
 
@@ -23,11 +23,11 @@ cc-haha-main shows why long-running coding agents need durable transcript/search
 
 `src/input/InputProcessor.mjs` normalizes raw input into:
 
-- `command`: slash commands remain routed through REPL command handlers.
+- `command`: slash commands remain routed through TUI command handlers.
 - `shell`: `!command` executes locally and appends the result back into session context.
 - `prompt`: normal user text, optionally expanded with safe workspace-local `@file` references.
 
-This keeps both REPL and TUI logic simple and gives future desktop frontends a shared parser.
+This keeps the TUI logic simple and gives future desktop frontends a shared parser.
 
 ### Session Runtime Bridge
 
@@ -42,32 +42,31 @@ It supports:
 - Save and reload runtime messages.
 - List/export sessions via CLI.
 
-The bridge intentionally does full message replacement on save for now. That is simple, deterministic, and safe enough for the current single-process REPL/TUI paths. A later streaming/event model can move to append-only persistence.
+The bridge intentionally does full message replacement on save for now. That is simple, deterministic, and safe enough for the current single-process TUI path. A later streaming/event model can move to append-only persistence.
 
 ### Context Layer
 
 QueryEngine still owns immediate token pressure checks and LLM summarization. `SessionRuntimeBridge` persists `compactSummary` as a first-class compaction part, so `/compact`, auto-compact, resume, and export share the same boundary state instead of treating summaries as ordinary chat text.
 
-## Current CLI Contract
+## Current TUI Contract
 
-- `node bin/agent.mjs chat --continue`
-- `node bin/agent.mjs chat --session <id>`
-- `node bin/agent.mjs chat --session <id> --fork`
-- `node bin/agent.mjs sessions --list --max-count 20`
-- `node bin/agent.mjs sessions --list --format json`
-- `node bin/agent.mjs sessions --export <id> --out session.json`
-- `node bin/agent.mjs sessions --import session.json`
+- `node bin/tui.mjs --continue`
+- `node bin/tui.mjs --session <id>`
+- `node bin/tui.mjs --session <id> --fork`
+- `/sessions` lists stored sessions in the TUI.
+- `/resume <id>` restores a session in the TUI.
+- `/export <path>` exports the active session from the TUI.
 
-Inside REPL and TUI:
+Inside the TUI:
 
 - `/new` creates a fresh persisted session; `/clear` clears the current session context and persists that cleared tail.
 - `/sessions`, `/resume`, and `/continue` list stored sessions and switch context.
 - `!command` runs a shell command and adds command output to the conversation.
 - `@path/to/file` attaches workspace-local file content to the prompt.
 
-The standalone TUI entrypoint also accepts `--continue`, `--session <id>`, and `--fork`, using the same `SessionRuntimeBridge` as the REPL.
+The TUI entrypoint accepts `--continue`, `--session <id>`, and `--fork`, using `SessionRuntimeBridge` as the single product session path.
 
 ## Remaining Work
 
-- Move or deprecate the legacy `conversations` command after existing JSON conversation users have a migration path.
+- Keep old conversation JSON import/export as internal migration tooling only if a future release needs it.
 - Consider append-only persistence for streaming/tool events if concurrent frontends become a requirement.

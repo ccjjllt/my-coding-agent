@@ -26,7 +26,7 @@ grep -n "SYSTEM_PROMPT_DYNAMIC_BOUNDARY" constants/prompts.ts
 
 静态部分（标记之前）——被API缓存：
 
-Claude Code身份介绍
+Chovy Code身份介绍
 工具使用规范（"用Read不用cat，用Edit不用sed"）
 代码修改准则（"不要添加超出要求的功能"）
 安全操作准则（"仔细考虑操作的可逆性"）
@@ -35,7 +35,7 @@ Claude Code身份介绍
 动态部分（标记之后）——每次会话不同：
 
 当前工作目录和Git状态
-CLAUDE.md内容注入
+AGENTS.md内容注入
 模型信息和知识截止日期
 MCP服务器列表
 Scratchpad目录路径

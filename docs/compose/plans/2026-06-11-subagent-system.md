@@ -701,7 +701,7 @@ export const ActorTool = buildTool({
   searchHint: 'actor spawn subagent background parallel',
 
   call: async (input, context) => {
-    const baseDir = join(context.cwd, '.claude', 'memory')
+    const baseDir = join(context.cwd, '.chovy', 'memory')
     const manager = new SpawnManager(baseDir)
     const op = input.operation
     const sessionId = op.session_id || 'current'
@@ -824,7 +824,7 @@ export const WorkflowTool = buildTool({
   searchHint: 'workflow run orchestrate parallel',
 
   call: async (input, context) => {
-    const baseDir = join(context.cwd, '.claude', 'memory')
+    const baseDir = join(context.cwd, '.chovy', 'memory')
     const manager = new SpawnManager(baseDir)
     const op = input.operation
 

@@ -46,7 +46,7 @@ export function parseTUIArgs(argv) {
 
 export function renderTUIEntrypointHelp(defaultCwd = process.cwd()) {
   return [
-    'Usage: chovy-tui [options] [project]',
+    'Usage: chovy [options] [project]',
     '',
     'Start the Chovy Code full-screen terminal UI.',
     '',

@@ -81,7 +81,7 @@ describe('provider smoke script', () => {
   it('honors project config model before automatic provider key ordering in live mode', async () => {
     const result = await runScript(['--live'], {
       setup: cwd => {
-        writeFileSync(resolve(cwd, 'mimocode.json'), JSON.stringify({ model: 'minimax/MiniMax-M2.7' }))
+        writeFileSync(resolve(cwd, 'chovy.json'), JSON.stringify({ model: 'minimax/MiniMax-M2.7' }))
       },
     })
 

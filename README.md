@@ -1,6 +1,6 @@
 # Chovy Code
 
-Chovy Code is a pure JavaScript coding agent inspired by Claude Code. It supports interactive chat, one-shot runs, a terminal UI, multi-provider LLM backends, tool execution, permission modes, sessions, sub-agents, and package-level release checks.
+Chovy Code is a pure JavaScript coding agent centered on a single terminal UI. It supports multi-provider LLM backends, tool execution, permission modes, sessions, sub-agents, and package-level release checks through the same Chovy runtime path.
 
 ## Requirements
 
@@ -29,21 +29,17 @@ MINIMAX_API_KEY=your-key
 ## Commands
 
 ```bash
-node bin/agent.mjs chat
-node bin/agent.mjs run "inspect this project and summarize risks"
-node bin/agent.mjs run "fix the bug" --mode build --permission acceptEdits
-node bin/agent.mjs tui
-node bin/agent.mjs providers
-node bin/ppt.mjs "release plan"
+node bin/tui.mjs
+node bin/tui.mjs --model minimax/MiniMax-M2.7
+node bin/tui.mjs --mode build --permission acceptEdits D:/work/project
 ```
 
 Installed package bins:
 
 ```bash
 chovy --help
-chovy-agent --help
-chovy-tui --help
-chovy-ppt --help
+chovycode --help
+cc --help
 ```
 
 ## Provider Selection
@@ -51,10 +47,10 @@ chovy-ppt --help
 Use `-m` or config `model` values in `provider/model` form:
 
 ```bash
-node bin/agent.mjs run "hello" -m anthropic/claude-sonnet-4-20250514
-node bin/agent.mjs run "hello" -m mimo_anthropic/mimo-v2.5-pro
-node bin/agent.mjs run "hello" -m deepseek/deepseek-chat
-node bin/agent.mjs run "hello" -m minimax/MiniMax-M2.7
+node bin/tui.mjs -m anthropic/claude-sonnet-4-20250514
+node bin/tui.mjs -m mimo_anthropic/mimo-v2.5-pro
+node bin/tui.mjs -m deepseek/deepseek-chat
+node bin/tui.mjs -m minimax/MiniMax-M2.7
 ```
 
 Supported built-in providers:
@@ -93,9 +89,8 @@ The default provider smoke path is offline and deterministic. The live path is o
 
 ## Architecture
 
-- `bin/agent.mjs`: main CLI for chat, run, TUI forwarding, providers, sessions, and conversations.
-- `bin/tui.mjs`: full-screen terminal UI entrypoint.
-- `src/query/QueryEngine.mjs`: main runtime loop used by REPL/TUI/run.
+- `bin/tui.mjs`: the only product entrypoint; all workflows start in the full-screen terminal UI.
+- `src/query/QueryEngine.mjs`: main runtime loop used by the TUI and sub-agent runtime.
 - `src/query/query.mjs`: shared provider stream parser.
 - `src/services/providers.mjs`: Anthropic and OpenAI-compatible provider adapters.
 - `src/services/tool-orchestration.mjs`: read-only tool parallelism and write-tool serialization.

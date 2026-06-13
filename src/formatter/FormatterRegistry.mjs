@@ -1,38 +1,38 @@
-// ============================================================
-// FormatterRegistry �?格式化工具注册表
-// 管理格式化工具注册、查找、按扩展名匹�?// ============================================================
+﻿// ============================================================
+// FormatterRegistry 锟?鏍煎紡鍖栧伐鍏锋敞鍐岃〃
+// 绠＄悊鏍煎紡鍖栧伐鍏锋敞鍐屻€佹煡鎵俱€佹寜鎵╁睍鍚嶅尮锟?// ============================================================
 
 import { EventEmitter } from 'events'
 import { extname } from 'path'
 
 /**
- * 格式化工具定
+ * 鏍煎紡鍖栧伐鍏峰畾
    * @typedef {Object} FormatterDef
- * @property {string} name - 工具名称
- * @property {string[]} extensions - 支持的文件扩展名
- * @property {string[]} command - 执行命令
- * @property {Object} [environment] - 环境变量
- * @property {boolean} [disabled] - 是否禁用
- * @property {string} [configFile] - 配置文件路径
+ * @property {string} name - 宸ュ叿鍚嶇О
+ * @property {string[]} extensions - 鏀寔鐨勬枃浠舵墿灞曞悕
+ * @property {string[]} command - 鎵ц鍛戒护
+ * @property {Object} [environment] - 鐜鍙橀噺
+ * @property {boolean} [disabled] - 鏄惁绂佺敤
+ * @property {string} [configFile] - 閰嶇疆鏂囦欢璺緞
  */
 
 /**
- * 格式化工具注册表
- * - 管理所有格式化工具
- * - 按扩展名匹配工具
- * - 支持自定义工�? */
+ * 鏍煎紡鍖栧伐鍏锋敞鍐岃〃
+ * - 绠＄悊鎵€鏈夋牸寮忓寲宸ュ叿
+ * - 鎸夋墿灞曞悕鍖归厤宸ュ叿
+ * - 鏀寔鑷畾涔夊伐锟? */
 export class FormatterRegistry extends EventEmitter {
   constructor() {
     super()
-    /** @type {Map<string, FormatterDef>} 工具映射 */
+    /** @type {Map<string, FormatterDef>} 宸ュ叿鏄犲皠 */
     this.formatters = new Map()
-    /** @type {boolean} 全局禁用 */
+    /** @type {boolean} 鍏ㄥ眬绂佺敤 */
     this.globalDisabled = false
   }
 
   /**
-   * 注册格式化工
-   * @param {FormatterDef} formatter - 工具定义
+   * 娉ㄥ唽鏍煎紡鍖栧伐
+   * @param {FormatterDef} formatter - 宸ュ叿瀹氫箟
    */
   register(formatter) {
     if (!formatter.name) throw new Error('Formatter must have a name')
@@ -44,8 +44,7 @@ export class FormatterRegistry extends EventEmitter {
   }
 
   /**
-   * 覆盖或新增格式化工具。
-   * @param {string} name
+   * 瑕嗙洊鎴栨柊澧炴牸寮忓寲宸ュ叿銆?   * @param {string} name
    * @param {Partial<FormatterDef>} config
    */
   upsert(name, config = {}) {
@@ -58,8 +57,7 @@ export class FormatterRegistry extends EventEmitter {
   }
 
   /**
-   * 应用 mimocode.json 中的 formatter 配置。
-   * @param {object|false} config
+   * 搴旂敤 chovy.json 涓殑 formatter 閰嶇疆銆?   * @param {object|false} config
    */
   applyConfig(config) {
     if (config === false) {
@@ -85,8 +83,8 @@ export class FormatterRegistry extends EventEmitter {
   }
 
   /**
-   * 批量注册格式化工
-   * @param {FormatterDef[]} formatters - 工具列表
+   * 鎵归噺娉ㄥ唽鏍煎紡鍖栧伐
+   * @param {FormatterDef[]} formatters - 宸ュ叿鍒楄〃
    */
   registerAll(formatters) {
     for (const formatter of formatters) {
@@ -95,8 +93,8 @@ export class FormatterRegistry extends EventEmitter {
   }
 
   /**
-   * 获取格式化工
-   * @param {string} name - 工具名称
+   * 鑾峰彇鏍煎紡鍖栧伐
+   * @param {string} name - 宸ュ叿鍚嶇О
    * @returns {FormatterDef|undefined}
    */
   get(name) {
@@ -104,8 +102,8 @@ export class FormatterRegistry extends EventEmitter {
   }
 
   /**
-   * 检查工具是否存
-   * @param {string} name - 工具名称
+   * 妫€鏌ュ伐鍏锋槸鍚﹀瓨
+   * @param {string} name - 宸ュ叿鍚嶇О
    * @returns {boolean}
    */
   has(name) {
@@ -113,8 +111,8 @@ export class FormatterRegistry extends EventEmitter {
   }
 
   /**
-   * 删除格式化工
-   * @param {string} name - 工具名称
+   * 鍒犻櫎鏍煎紡鍖栧伐
+   * @param {string} name - 宸ュ叿鍚嶇О
    */
   unregister(name) {
     this.formatters.delete(name)
@@ -122,7 +120,7 @@ export class FormatterRegistry extends EventEmitter {
   }
 
   /**
-   * 列出所有格式化工具
+   * 鍒楀嚭鎵€鏈夋牸寮忓寲宸ュ叿
    * @returns {FormatterDef[]}
    */
   list() {
@@ -130,7 +128,7 @@ export class FormatterRegistry extends EventEmitter {
   }
 
   /**
-   * 列出所有启用的格式化工
+   * 鍒楀嚭鎵€鏈夊惎鐢ㄧ殑鏍煎紡鍖栧伐
    * @returns {FormatterDef[]}
    */
   listEnabled() {
@@ -139,9 +137,9 @@ export class FormatterRegistry extends EventEmitter {
   }
 
   /**
-   * 根据文件扩展名查找匹配的格式化工
-   * @param {string} filePath - 文件路径
-   * @returns {FormatterDef[]} 匹配的工具列�?   */
+   * 鏍规嵁鏂囦欢鎵╁睍鍚嶆煡鎵惧尮閰嶇殑鏍煎紡鍖栧伐
+   * @param {string} filePath - 鏂囦欢璺緞
+   * @returns {FormatterDef[]} 鍖归厤鐨勫伐鍏峰垪锟?   */
   findByExtension(filePath) {
     if (this.globalDisabled) return []
 
@@ -152,17 +150,17 @@ export class FormatterRegistry extends EventEmitter {
   }
 
   /**
-   * 根据文件扩展名查找第一个匹配的格式化工
-   * @param {string} filePath - 文件路径
-   * @returns {FormatterDef|null} 匹配的工�?   */
+   * 鏍规嵁鏂囦欢鎵╁睍鍚嶆煡鎵剧涓€涓尮閰嶇殑鏍煎紡鍖栧伐
+   * @param {string} filePath - 鏂囦欢璺緞
+   * @returns {FormatterDef|null} 鍖归厤鐨勫伐锟?   */
   findFirstByExtension(filePath) {
     const matches = this.findByExtension(filePath)
     return matches.length > 0 ? matches[0] : null
   }
 
   /**
-   * 搜索格式化工
-   * @param {string} query - 搜索关键
+   * 鎼滅储鏍煎紡鍖栧伐
+   * @param {string} query - 鎼滅储鍏抽敭
    * @returns {FormatterDef[]}
    */
   search(query) {
@@ -174,8 +172,8 @@ export class FormatterRegistry extends EventEmitter {
   }
 
   /**
-   * 设置全局禁用
-   * @param {boolean} disabled - 是否禁用
+   * 璁剧疆鍏ㄥ眬绂佺敤
+   * @param {boolean} disabled - 鏄惁绂佺敤
    */
   setGlobalDisabled(disabled) {
     this.globalDisabled = disabled
@@ -183,9 +181,9 @@ export class FormatterRegistry extends EventEmitter {
   }
 
   /**
-   * 禁用特定工具
-   * @param {string} name - 工具名称
-   * @param {boolean} disabled - 是否禁用
+   * 绂佺敤鐗瑰畾宸ュ叿
+   * @param {string} name - 宸ュ叿鍚嶇О
+   * @param {boolean} disabled - 鏄惁绂佺敤
    */
   setDisabled(name, disabled) {
     const formatter = this.formatters.get(name)
@@ -196,7 +194,7 @@ export class FormatterRegistry extends EventEmitter {
   }
 
   /**
-   * 获取支持的扩展名列表
+   * 鑾峰彇鏀寔鐨勬墿灞曞悕鍒楄〃
    * @returns {string[]}
    */
   getAllExtensions() {
@@ -210,7 +208,7 @@ export class FormatterRegistry extends EventEmitter {
   }
 
   /**
-   * 获取状态摘
+   * 鑾峰彇鐘舵€佹憳
    * @returns {object}
    */
   getStatus() {
@@ -223,11 +221,11 @@ export class FormatterRegistry extends EventEmitter {
   }
 }
 
-// 单例
+// 鍗曚緥
 let _instance = null
 
 /**
- * 获取格式化工具注册表单例
+ * 鑾峰彇鏍煎紡鍖栧伐鍏锋敞鍐岃〃鍗曚緥
  */
 export function getFormatterRegistry() {
   if (!_instance) {
@@ -237,7 +235,7 @@ export function getFormatterRegistry() {
 }
 
 /**
- * 重置格式化工具注册表（用于测试）
+ * 閲嶇疆鏍煎紡鍖栧伐鍏锋敞鍐岃〃锛堢敤浜庢祴璇曪級
  */
 export function resetFormatterRegistry() {
   _instance = null

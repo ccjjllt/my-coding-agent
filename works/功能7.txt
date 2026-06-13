@@ -16,7 +16,7 @@ Notification	通知发送时	通知内容
 UserPromptSubmit	用户输入时	用户文本
 SessionStart/End	会话开始/结束	会话信息
 7.3 钩子配置
-在.claude/settings.json中配置：
+在.chovy/settings.json中配置：
 
 
 {

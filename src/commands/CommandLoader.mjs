@@ -1,4 +1,4 @@
-import { readdir, readFile, stat } from 'fs/promises'
+﻿import { readdir, readFile, stat } from 'fs/promises'
 import { basename, extname, join } from 'path'
 import { homedir } from 'os'
 import { fromJSON, fromMarkdown } from './CommandDefinition.mjs'
@@ -8,7 +8,7 @@ const BUILTIN_COMMANDS = {
   init: {
     name: 'init',
     description: 'Initialize AGENTS.md for the project',
-    template: 'Create a comprehensive CLAUDE.md file for this project. Analyze the codebase structure, dependencies, and conventions.',
+    template: 'Create a comprehensive AGENTS.md file for this project. Analyze the codebase structure, dependencies, and conventions.',
     source: 'builtin',
   },
   review: {
@@ -33,7 +33,7 @@ function isMissingPathError(err) {
 export class CommandLoader {
   constructor(options = {}) {
     this.cwd = options.cwd || process.cwd()
-    this.globalDir = options.globalDir || join(homedir(), '.config', 'mimocode')
+    this.globalDir = options.globalDir || join(homedir(), '.config', 'chovy')
     this.legacyGlobalDir = options.legacyGlobalDir || join(homedir(), '.config', 'cc')
     this.commands = new Map()
   }
@@ -45,7 +45,7 @@ export class CommandLoader {
     await this._loadFromDirectory(join(this.legacyGlobalDir, 'commands'))
     await this._loadFromDirectory(join(this.globalDir, 'commands'))
     await this._loadFromDirectory(join(this.cwd, '.cc', 'commands'))
-    await this._loadFromDirectory(join(this.cwd, '.mimocode', 'commands'))
+    await this._loadFromDirectory(join(this.cwd, '.chovy', 'commands'))
     await this._loadFromDirectory(join(this.cwd, 'commands'))
 
     if (config?.command) {

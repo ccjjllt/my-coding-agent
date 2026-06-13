@@ -1,12 +1,11 @@
-# Chovy Agent Framework Optimization Notes
+﻿# Chovy Agent Framework Optimization Notes
 
 This note records the design choices behind the multi-agent, memory, compose, and self-evolution upgrades. It is intentionally implementation-oriented so future changes can preserve the contracts.
 
 ## References Reviewed
 
-- `D:/Desktop/MiMo-Code-main`: useful patterns around provider-compatible agent configuration, workflow events, agent modes, and compaction settings.
-- `D:/Desktop/cc-haha-main`: useful patterns around Claude-Code-style sidechain agents, `agentID` isolation, task notifications, checkpoint-first context rebuild, and background dream/distill passes.
-- High-star open-source scan through GitHub search: `shareAI-lab/learn-claude-code`, `iOfficeAI/AionUi`, `can1357/oh-my-pi`, `affaan-m/ECC`, `thedotmack/claude-mem`, and `colbymchenry/codegraph`. The recurring ideas worth adopting are: explicit workflow phases, persistent memory manifests, local-first context indexes, bounded sub-agent execution, and visible worker notifications.
+- Local external coding-agent references: useful patterns around provider-compatible agent configuration, workflow events, agent modes, compaction settings, sidechain agents, worker isolation, task notifications, checkpoint-first context rebuild, and background dream/distill passes.
+- High-star open-source scans: the recurring ideas worth adopting are explicit workflow phases, persistent memory manifests, local-first context indexes, bounded sub-agent execution, and visible worker notifications.
 
 The implementation below is not a copy of those projects. It adapts the ideas to Chovy's existing ESM modules and test style.
 
@@ -17,7 +16,7 @@ The implementation below is not a copy of those projects. It adapts the ideas to
 - `CoordinatorTool` dispatches batches of worker tasks through `src/swarm/Coordinator.mjs`.
 - Read-only tasks run in parallel; write tasks run serially.
 - Read-only worker fan-out is bounded by `maxConcurrentWorkers` (default 4), and mixed read/write results are returned in the original input order for stable UI/log correlation.
-- Every worker is registered in `ActorRegistry`, writes a transcript under `.claude/memory/actors/<actorId>/transcript.md`, and returns a `<task-notification>` block to the parent.
+- Every worker is registered in `ActorRegistry`, writes a transcript under `.chovy/memory/actors/<actorId>/transcript.md`, and returns a `<task-notification>` block to the parent.
 - Runtime provider/model/session context now flows from `QueryEngine` into tool calls, then into `Coordinator` and `runAgent`, so sub-agents do not silently fall back to an unrelated default model.
 - Parent permission context now flows through all sub-agent orchestration paths (`Agent`, `Coordinator`, `Actor`, `Workflow`, `Compose`, forked `Skill`, `SpawnManager`, and workflow agent steps). Sub-agents inherit parent allow/deny/ask/config rules by default instead of starting in `bypassPermissions`; explicit agent `permissionMode` only overrides the mode while keeping inherited rules.
 - `SpawnManager` now uses `AbortController` as the single in-flight cancellation source, cleans up controllers after foreground and background runs, and refuses late cancellation requests for terminal actors so completed/failed/cancelled state cannot be rewritten to `cancelling`.
@@ -30,9 +29,9 @@ The implementation below is not a copy of those projects. It adapts the ideas to
 ### Near-Infinite Context
 
 - `QueryEngine` now carries a real `sessionId` instead of always reading `current`.
-- After each completed turn, `_saveCheckpoint()` writes `.claude/memory/sessions/<sessionId>/checkpoint.md` with active intent, current work, recent tools, and turn metadata.
+- After each completed turn, `_saveCheckpoint()` writes `.chovy/memory/sessions/<sessionId>/checkpoint.md` with active intent, current work, recent tools, and turn metadata.
 - `ContextRebuilder` injects checkpoint, notes, task progress, global memory, and project memory into the dynamic system prompt budget.
-- Project memory is now read from the hash-scoped path used by `MemoryManager` and `DreamManager`: `.claude/memory/projects/<projectHash>/MEMORY.md`, with the older `projects/global/MEMORY.md` path kept as fallback.
+- Project memory is now read from the hash-scoped path used by `MemoryManager` and `DreamManager`: `.chovy/memory/projects/<projectHash>/MEMORY.md`, with the older `projects/global/MEMORY.md` path kept as fallback.
 - Per-turn selective recall remains separate from rebuilt context, so large memory trees stay on disk and only relevant slices enter the prompt.
 - Token estimation is centralized in `src/query/tokenCounter.mjs`; context readers, injectors, rebuilders, session compaction, and compact-engine truncation all use the shared estimator.
 - Long context truncation is token-aware instead of character-ratio based, so mixed English/CJK memory and tool output stay within the requested budget more consistently.
@@ -40,7 +39,7 @@ The implementation below is not a copy of those projects. It adapts the ideas to
 
 ### Compose Mode
 
-- `ComposeRun` persists `spec.json/md`, `plan.json/md`, `transcript.md`, and `verify.md` under `.claude/memory/compose/<runId>/`.
+- `ComposeRun` persists `spec.json/md`, `plan.json/md`, `transcript.md`, and `verify.md` under `.chovy/memory/compose/<runId>/`.
 - `ComposeTool` now passes the current provider/model and parent messages into per-step sub-agents.
 - The intended flow is design-first: produce SPEC, produce DAG PLAN, execute implementation steps, verify acceptance.
 - Compose plan output is validated as a bounded DAG before implementation starts: step ids must be unique and safe, dependencies must point to known steps, cycles are structural failures, and plans are capped at seven steps.

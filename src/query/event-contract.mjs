@@ -1,4 +1,4 @@
-// Stable runtime event contracts for engine, tool orchestration, and CLI JSONL output.
+// Stable runtime event contracts for engine and tool orchestration.
 
 function event(dataFields = [], options = {}) {
   return {
@@ -33,20 +33,6 @@ export const TOOL_EVENT_CONTRACT = Object.freeze({
   tool_start: event(['name', 'id'], { description: 'A serial tool call started.' }),
   tool_result: event(['block', 'message'], { description: 'A tool call finished with a transcript message.' }),
   aborted: event(['reason'], { description: 'Tool execution stopped because the signal was aborted.' }),
-})
-
-export const CLI_JSON_EVENT_CONTRACT = Object.freeze({
-  run_start: event([], {
-    topLevelFields: ['sessionId', 'provider', 'model', 'mode', 'restoredMessages'],
-    description: 'JSONL run metadata emitted before engine events.',
-  }),
-  ...ENGINE_EVENT_CONTRACT,
-  share: event([], { description: 'A session share artifact was written.' }),
-  run_complete: event([], {
-    topLevelFields: ['sessionId', 'stats', 'tokenUsage'],
-    description: 'JSONL run summary emitted after session persistence.',
-  }),
-  error: event([], { topLevelFields: ['error'], description: 'Fatal run error.' }),
 })
 
 export function getEventTypes(contract) {

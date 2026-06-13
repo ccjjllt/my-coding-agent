@@ -10,7 +10,7 @@ npm run verify
 
 This command must pass locally. It covers:
 
-- CLI syntax checks for `agent`, `tui`, `ppt`, and release scripts.
+- TUI syntax checks for `bin/tui.mjs` and release scripts.
 - UTF-8 validation for `.mjs`, `.js`, `.json`, and `.md` files under `bin/`, `src/`, `scripts/`, and `docs/`.
 - `.env.example` validation that rejects non-placeholder provider API keys.
 - Package publication metadata validation, including non-empty `description`, `license`, and `keywords`, an explicit `engines.node` range, branded bin names, and required release files.
@@ -18,14 +18,14 @@ This command must pass locally. It covers:
 - Full `node --test` regression suite.
 - `npm audit --audit-level=moderate`.
 - Offline provider stream smoke.
-- Install-from-tarball smoke for `chovy`, `chovy-agent`, `chovy-tui`, and `chovy-ppt` bins.
+- Install-from-tarball smoke for `chovy`, `chovycode`, and `cc` bins.
 - `npm pack --dry-run --json` package-content validation.
-- Runtime event contract regressions for engine events, tool orchestration events, and CLI JSONL wrapper events.
+- Runtime event contract regressions for engine events and tool orchestration events.
 - Provider retry regressions for controlled pre-output stream creation retry, 401 no-retry behavior, `Retry-After` handling, cancellable retry waits, and OpenAI-compatible request signal propagation.
 - REPL/TUI runtime status regressions for cancellation, context blocking, compaction failure, and max-turn terminal states.
 - Large transcript compaction, tool-result truncation, and budgeted context rebuild regressions.
 - Sub-agent cancellation propagation regressions for coordinator dispatch and worker runtime aborts.
-- CLI precedence regressions proving explicit `--model` and `--mode` override config defaults.
+- TUI precedence regressions proving explicit `--model` and `--mode` override config defaults.
 - SpawnManager background cancellation and safe cleanup regressions.
 - Dream/Distill regressions proving non-empty consolidation/distillation inputs require a configured LLM and valid JSON, while genuinely empty inputs remain successful no-ops.
 - Generated asset durability regressions for atomic `MEMORY.md`, `SKILL.md`, and `TODO.md` writes.
@@ -60,7 +60,7 @@ This command must pass locally. It covers:
 - Bash command-safety regressions for compound commands, command/process substitution, output redirection, unsafe environment assignments, destructive subcommands, read-only command prefix-boundary matching, and explicit allow/ask/deny precedence.
 - BashTool output/startup/classification regressions for command-boundary read-only detection, output byte limits, invalid shell startup errors, foreground timeout behavior, abort handling, and shell/exit metadata.
 - Full-screen TUI failure-rendering regressions proving abort/error turns are visibly rendered as failure state in the layout, not only tracked as runtime terminal events.
-- JSONL preflight error stability for machine-readable `chovy run --format json` integrations.
+- TUI entrypoint smoke coverage proving help exits cleanly without starting the full-screen app.
 
 ## Optional Live Provider Gate
 
@@ -89,7 +89,7 @@ Prefer `mimo_anthropic/mimo-v2.5-pro` for the MiMo release smoke; the OpenAI-com
 npm pack --dry-run --json
 ```
 
-The package must include `README.md`, `AGENTS.md`, `LICENSE`, `package.json`, and `bin/agent.mjs`, alongside the whitelisted `assets/`, `bin/`, `scripts/`, `src/`, top-level `docs/*.md`, and `docs/compose/` markdown trees. It must not include `.env`, `.git`, `node_modules`, `package-lock.json`, internal `docs/external-audits/` artifacts, `src/**/*.test.mjs`, or `src/**/__tests__/` test trees.
+The package must include `README.md`, `AGENTS.md`, `LICENSE`, `package.json`, and `bin/tui.mjs`, alongside the whitelisted `assets/`, `bin/`, `scripts/`, `src/`, top-level `docs/*.md`, and `docs/compose/` markdown trees. It must not include `.env`, `.git`, `node_modules`, `package-lock.json`, internal `docs/external-audits/` artifacts, `src/**/*.test.mjs`, or `src/**/__tests__/` test trees.
 
 `package.json` must declare product metadata, the supported Node.js engine range, the product license, and keep `prepublishOnly` wired to `node scripts/verify.mjs`, so accidental npm publication runs the same release gate as local validation.
 
@@ -108,7 +108,7 @@ For MiniMax 2.7, set `MINIMAX_API_KEY` in `.env` and use the official model id `
 Run it explicitly with:
 
 ```bash
-node bin/agent.mjs run "hello" -m minimax/MiniMax-M2.7
+node bin/tui.mjs -m minimax/MiniMax-M2.7
 node scripts/provider-smoke.mjs --live --model minimax/MiniMax-M2.7 --attempts 5
 ```
 
@@ -134,7 +134,7 @@ MiMo Anthropic-compatible remains available when that provider is the intended r
 
 ## Runtime Event Contract
 
-SDK, TUI, and `chovy run --format json` consumers should treat `docs/event-contract.md` and `src/query/event-contract.mjs` as the public event contract. Event compatibility is additive: consumers must ignore unknown events and fields, while removing or renaming stable fields requires a version bump.
+TUI and internal Chovy runtime consumers should treat `docs/event-contract.md` and `src/query/event-contract.mjs` as the public event contract. Event compatibility is additive: consumers must ignore unknown events and fields, while removing or renaming stable fields requires a version bump.
 
 ## Known Remaining Maturity Work
 

@@ -1,4 +1,4 @@
-import { describe, it } from 'node:test'
+﻿import { describe, it } from 'node:test'
 import assert from 'node:assert'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'fs'
 import { join } from 'path'
@@ -18,28 +18,28 @@ import { defineSkill, loadSkillsFromDir } from '../skills/SkillDefinition.mjs'
 import { CustomToolLoader } from '../tools/custom/CustomToolLoader.mjs'
 import { validateConfig } from '../config/ConfigSchema.mjs'
 
-describe('MiMo compatibility paths', () => {
-  it('loads .mimocode commands after legacy commands', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'mimo-commands-'))
+describe('Chovy compatibility paths', () => {
+  it('loads .chovy commands after legacy commands', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'chovy-commands-'))
     try {
       mkdirSync(join(dir, '.cc', 'commands'), { recursive: true })
-      mkdirSync(join(dir, '.mimocode', 'commands'), { recursive: true })
+      mkdirSync(join(dir, '.chovy', 'commands'), { recursive: true })
       writeFileSync(join(dir, '.cc', 'commands', 'deploy.md'), 'legacy deploy')
-      writeFileSync(join(dir, '.mimocode', 'commands', 'deploy.md'), 'mimo deploy')
+      writeFileSync(join(dir, '.chovy', 'commands', 'deploy.md'), 'chovy deploy')
 
       const loader = new CommandLoader({ cwd: dir, globalDir: join(dir, 'global') })
       await loader.load()
-      assert.strictEqual(loader.get('deploy').template, 'mimo deploy')
+      assert.strictEqual(loader.get('deploy').template, 'chovy deploy')
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
   })
 
-  it('loads .mimocode agents', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'mimo-agents-'))
+  it('loads .chovy agents', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'chovy-agents-'))
     try {
-      mkdirSync(join(dir, '.mimocode', 'agents'), { recursive: true })
-      writeFileSync(join(dir, '.mimocode', 'agents', 'audit.md'), `---
+      mkdirSync(join(dir, '.chovy', 'agents'), { recursive: true })
+      writeFileSync(join(dir, '.chovy', 'agents', 'audit.md'), `---
 description: Audit code
 mode: subagent
 ---
@@ -54,18 +54,18 @@ Audit the code.`)
     }
   })
 
-  it('loads .mimocode skills after legacy skills', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'mimo-skills-'))
+  it('loads .chovy skills after legacy skills', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'chovy-skills-'))
     try {
       mkdirSync(join(dir, '.chovy-code', 'skills', 'review'), { recursive: true })
-      mkdirSync(join(dir, '.mimocode', 'skills', 'review'), { recursive: true })
+      mkdirSync(join(dir, '.chovy', 'skills', 'review'), { recursive: true })
       writeFileSync(join(dir, '.chovy-code', 'skills', 'review', 'SKILL.md'), `---
 name: review
 description: Legacy review
 ---
 
 legacy`)
-      writeFileSync(join(dir, '.mimocode', 'skills', 'review', 'SKILL.md'), `---
+      writeFileSync(join(dir, '.chovy', 'skills', 'review', 'SKILL.md'), `---
 name: review
 description: MiMo review
 ---
@@ -80,9 +80,9 @@ mimo`)
   })
 
   it('skips skill directories without SKILL.md', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'mimo-skills-missing-'))
+    const dir = mkdtempSync(join(tmpdir(), 'chovy-skills-missing-'))
     try {
-      mkdirSync(join(dir, '.mimocode', 'skills', 'empty'), { recursive: true })
+      mkdirSync(join(dir, '.chovy', 'skills', 'empty'), { recursive: true })
 
       const skills = loadSkillsFromDir(dir)
       assert.strictEqual(skills.has('empty'), false)
@@ -92,10 +92,10 @@ mimo`)
   })
 
   it('fails explicitly on invalid skill markdown', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'mimo-skills-invalid-'))
+    const dir = mkdtempSync(join(tmpdir(), 'chovy-skills-invalid-'))
     try {
-      mkdirSync(join(dir, '.mimocode', 'skills', 'broken'), { recursive: true })
-      writeFileSync(join(dir, '.mimocode', 'skills', 'broken', 'SKILL.md'), 'missing frontmatter')
+      mkdirSync(join(dir, '.chovy', 'skills', 'broken'), { recursive: true })
+      writeFileSync(join(dir, '.chovy', 'skills', 'broken', 'SKILL.md'), 'missing frontmatter')
 
       assert.throws(
         () => loadSkillsFromDir(dir),
@@ -118,10 +118,10 @@ mimo`)
   })
 
   it('rejects unsafe skill names from SKILL.md frontmatter', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'mimo-skills-unsafe-name-'))
+    const dir = mkdtempSync(join(tmpdir(), 'chovy-skills-unsafe-name-'))
     try {
-      mkdirSync(join(dir, '.mimocode', 'skills', 'escape'), { recursive: true })
-      writeFileSync(join(dir, '.mimocode', 'skills', 'escape', 'SKILL.md'), `---
+      mkdirSync(join(dir, '.chovy', 'skills', 'escape'), { recursive: true })
+      writeFileSync(join(dir, '.chovy', 'skills', 'escape', 'SKILL.md'), `---
 name: ../escape
 description: Bad skill
 ---
@@ -138,14 +138,14 @@ bad`)
   })
 
   it('fails explicitly when a skill source path cannot be listed', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'mimo-skills-list-error-'))
+    const dir = mkdtempSync(join(tmpdir(), 'chovy-skills-list-error-'))
     try {
-      mkdirSync(join(dir, '.mimocode'), { recursive: true })
-      writeFileSync(join(dir, '.mimocode', 'skills'), 'not a directory')
+      mkdirSync(join(dir, '.chovy'), { recursive: true })
+      writeFileSync(join(dir, '.chovy', 'skills'), 'not a directory')
 
       assert.throws(
         () => loadSkillsFromDir(dir),
-        /Failed to list skill directory.*\.mimocode.*skills/
+        /Failed to list skill directory.*\.chovy.*skills/
       )
     } finally {
       rmSync(dir, { recursive: true, force: true })
@@ -153,12 +153,12 @@ bad`)
   })
 })
 
-describe('MiMo custom tools', () => {
-  it('loads .mimocode tools and supports single-file multiple exports', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'mimo-tools-'))
+describe('Chovy custom tools', () => {
+  it('loads .chovy tools and supports single-file multiple exports', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'chovy-tools-'))
     try {
-      mkdirSync(join(dir, '.mimocode', 'tools'), { recursive: true })
-      writeFileSync(join(dir, '.mimocode', 'tools', 'math.mjs'), `
+      mkdirSync(join(dir, '.chovy', 'tools'), { recursive: true })
+      writeFileSync(join(dir, '.chovy', 'tools', 'math.mjs'), `
         export const add = { description: 'Add', execute: async () => 3 }
         export const multiply = { description: 'Multiply', execute: async () => 6 }
       `)
@@ -183,10 +183,10 @@ describe('MiMo custom tools', () => {
   })
 })
 
-describe('MiMo template and config behavior', () => {
+describe('Chovy template and config behavior', () => {
   it('resolves home file references in command templates', async () => {
-    const homeDir = mkdtempSync(join(tmpdir(), 'mimo-template-home-'))
-    const file = join(homeDir, `mimo-template-${Date.now()}.txt`)
+    const homeDir = mkdtempSync(join(tmpdir(), 'chovy-template-home-'))
+    const file = join(homeDir, `chovy-template-${Date.now()}.txt`)
     try {
       writeFileSync(file, 'Home content here')
       const template = new CommandTemplate({ silent: true, homeDir })

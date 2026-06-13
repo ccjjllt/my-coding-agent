@@ -1,4 +1,4 @@
-import { buildTool } from '../types/index.mjs'
+﻿import { buildTool } from '../types/index.mjs'
 import { CheckpointManager } from '../memory/CheckpointManager.mjs'
 import { join } from 'path'
 
@@ -26,7 +26,7 @@ export const CheckpointSaveTool = buildTool({
   searchHint: 'checkpoint save state session',
 
   call: async (input, context) => {
-    const baseDir = join(context.cwd, '.claude', 'memory')
+    const baseDir = join(context.cwd, '.chovy', 'memory')
     const manager = new CheckpointManager(baseDir)
     
     const sessionId = `ses_${Date.now().toString(36)}`

@@ -31,7 +31,7 @@ export function getEffectiveContextWindowSize(model: string): number {
   let contextWindow = getContextWindowForModel(model)
 
   // 允许通过环境变量覆盖
-  const autoCompactWindow = process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW
+  const autoCompactWindow = process.env.CHOVY_AUTO_COMPACT_WINDOW
   if (autoCompactWindow) {
     const parsed = parseInt(autoCompactWindow, 10)
     if (!isNaN(parsed) && parsed > 0) {

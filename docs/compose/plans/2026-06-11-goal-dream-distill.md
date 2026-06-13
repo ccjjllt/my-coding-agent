@@ -535,7 +535,7 @@ export const DreamTool = buildTool({
   searchHint: 'dream memory extract knowledge consolidate',
 
   call: async (input, context) => {
-    const baseDir = join(context.cwd, '.claude', 'memory')
+    const baseDir = join(context.cwd, '.chovy', 'memory')
     const manager = new DreamManager(baseDir)
     const op = input.operation
 

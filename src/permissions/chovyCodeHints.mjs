@@ -15,7 +15,7 @@ const SUPPORTED_TYPES = new Set(['plugin'])
 /**
  * 标签匹配正则 — 只匹配独占一行的标签
  */
-const HINT_TAG_RE = /^[ \t]*<claude-code-hint\s+([^>]*?)\s*\/>[ \t]*$/gm
+const HINT_TAG_RE = /^[ \t]*<chovy-code-hint\s+([^>]*?)\s*\/>[ \t]*$/gm
 
 /**
  * 属性解析正则
@@ -23,7 +23,7 @@ const HINT_TAG_RE = /^[ \t]*<claude-code-hint\s+([^>]*?)\s*\/>[ \t]*$/gm
 const ATTR_RE = /(\w+)=(?:"([^"]*)"|([^\s/>]+))/g
 
 /**
- * @typedef {Object} ClaudeCodeHint
+ * @typedef {Object} ChovyCodeHint
  * @property {number} v - 规范版本
  * @property {string} type - 提示类型（如 'plugin'）
  * @property {string} value - 插件标识（如 'name@marketplace'）
@@ -32,7 +32,7 @@ const ATTR_RE = /(\w+)=(?:"([^"]*)"|([^\s/>]+))/g
 
 /**
  * 单槽存储 — 每会话最多一个提示（防止 AI 轰炸用户）
- * @type {ClaudeCodeHint|null}
+ * @type {ChovyCodeHint|null}
  */
 let pendingHint = null
 
@@ -52,9 +52,9 @@ let shownThisSession = false
  *
  * @param {string} output - 工具输出
  * @param {string} command - 执行的命令
- * @returns {{hints: ClaudeCodeHint[], stripped: string}}
+ * @returns {{hints: ChovyCodeHint[], stripped: string}}
  */
-export function extractClaudeCodeHints(output, command) {
+export function extractChovyCodeHints(output, command) {
   const hints = []
   let stripped = output
 
@@ -100,7 +100,7 @@ export function extractClaudeCodeHints(output, command) {
 
 /**
  * 设置待展示的提示（覆盖之前的）
- * @param {ClaudeCodeHint} hint
+ * @param {ChovyCodeHint} hint
  */
 export function setPendingHint(hint) {
   // 单槽存储 — 只保留最新的
@@ -123,7 +123,7 @@ export function markShownThisSession() {
 
 /**
  * 获取待展示的提示快照
- * @returns {ClaudeCodeHint|null}
+ * @returns {ChovyCodeHint|null}
  */
 export function getPendingHintSnapshot() {
   return pendingHint
@@ -144,7 +144,7 @@ export function hasShownHintThisSession() {
  * @returns {string} 剥离后的输出
  */
 export function processToolOutput(output, command) {
-  const { hints, stripped } = extractClaudeCodeHints(output, command)
+  const { hints, stripped } = extractChovyCodeHints(output, command)
 
   // 存储第一个有效的 hint（单槽）
   if (hints.length > 0 && !shownThisSession) {

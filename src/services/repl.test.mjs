@@ -205,30 +205,30 @@ describe('REPL export path boundaries', () => {
 })
 
 describe('REPL init path diagnostics', () => {
-  it('creates CLAUDE.md atomically when the file is missing', async () => {
+  it('creates AGENTS.md atomically when the file is missing', async () => {
     const root = await mkdtemp(join(tmpdir(), 'chovy-repl-init-'))
     const repl = makeReplCommandInstance({ engine: { cwd: root } })
 
     try {
       await withMutedConsole(() => repl.cmdInit())
 
-      const content = await readFile(join(root, 'CLAUDE.md'), 'utf-8')
-      assert.match(content, /# CLAUDE\.md/)
+      const content = await readFile(join(root, 'AGENTS.md'), 'utf-8')
+      assert.match(content, /# AGENTS\.md/)
       assert.deepEqual((await readdir(root)).filter(file => file.startsWith('.') && file.endsWith('.tmp')), [])
     } finally {
       await rm(root, { recursive: true, force: true })
     }
   })
 
-  it('fails instead of overwriting when CLAUDE.md path is not a file', async () => {
+  it('fails instead of overwriting when AGENTS.md path is not a file', async () => {
     const root = await mkdtemp(join(tmpdir(), 'chovy-repl-init-dir-'))
-    await mkdir(join(root, 'CLAUDE.md'))
+    await mkdir(join(root, 'AGENTS.md'))
     const repl = makeReplCommandInstance({ engine: { cwd: root } })
 
     try {
       await assert.rejects(
         () => withMutedConsole(() => repl.cmdInit()),
-        /Failed to inspect CLAUDE\.md path.*not a file/,
+        /Failed to inspect AGENTS\.md path.*not a file/,
       )
     } finally {
       await rm(root, { recursive: true, force: true })

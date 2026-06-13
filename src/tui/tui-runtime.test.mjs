@@ -73,7 +73,7 @@ describe('TUI runtime helpers', () => {
       timeout: 3000,
     })
     assert.equal(result.status, 0, result.stderr)
-    assert.match(result.stdout, /Usage: chovy-tui \[options\] \[project\]/)
+    assert.match(result.stdout, /Usage: chovy \[options\] \[project\]/)
     assert.match(result.stdout, /--continue/)
   })
 
@@ -167,7 +167,7 @@ describe('TUI full-screen failure rendering', () => {
   })
 
   it('renders and accepts file reference suggestions', async () => {
-    const rootDir = await mkdtemp(join(tmpdir(), 'chovy-tui-suggest-'))
+    const rootDir = await mkdtemp(join(tmpdir(), 'chovy-suggest-'))
     const cwd = join(rootDir, 'workspace')
     await mkdir(join(cwd, 'src'), { recursive: true })
     await writeFile(join(cwd, 'src', 'agent.mjs'), 'export const ok = true\n', 'utf-8')
@@ -239,7 +239,7 @@ describe('TUI command handler', () => {
   })
 
   it('exports session JSON after awaiting the session bridge', async () => {
-    const rootDir = await mkdtemp(join(tmpdir(), 'chovy-tui-command-'))
+    const rootDir = await mkdtemp(join(tmpdir(), 'chovy-command-'))
     const cwd = join(rootDir, 'workspace')
     await mkdir(cwd, { recursive: true })
     const bridge = new SessionRuntimeBridge({ cwd, manager: new SessionManager({ dataDir: rootDir, cwd }).init() })
@@ -264,7 +264,7 @@ describe('TUI command handler', () => {
   })
 
   it('rejects TUI session export paths outside the workspace', async () => {
-    const rootDir = await mkdtemp(join(tmpdir(), 'chovy-tui-export-boundary-'))
+    const rootDir = await mkdtemp(join(tmpdir(), 'chovy-export-boundary-'))
     const cwd = join(rootDir, 'workspace')
     await mkdir(cwd, { recursive: true })
     const outside = join(rootDir, 'outside-session.json')
@@ -288,7 +288,7 @@ describe('TUI command handler', () => {
   })
 
   it('creates AGENTS.md through the atomic write path without temp files', async () => {
-    const rootDir = await mkdtemp(join(tmpdir(), 'chovy-tui-init-'))
+    const rootDir = await mkdtemp(join(tmpdir(), 'chovy-init-'))
     const cwd = join(rootDir, 'workspace')
     await mkdir(cwd, { recursive: true })
 

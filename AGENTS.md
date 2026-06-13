@@ -2,26 +2,24 @@
 
 ## Project Overview
 
-A from-scratch coding agent inspired by Claude Code. Pure JavaScript (ESM `.mjs`), no TypeScript compilation. The `tsconfig.json` exists only for editor type-checking via JSDoc annotations.
+A from-scratch Chovy Code agent. Pure JavaScript (ESM `.mjs`), no TypeScript compilation. The `tsconfig.json` exists only for editor type-checking via JSDoc annotations.
 
 ## Quick Start
 
 ```bash
 npm install
 cp .env.example .env   # then set at least one API key
-node bin/agent.mjs chat          # interactive REPL
-node bin/agent.mjs run "prompt"  # single-shot execution
-node bin/ppt.mjs "topic"         # generate a PPT
+node bin/tui.mjs                 # full-screen Chovy TUI
+node bin/tui.mjs --model minimax/MiniMax-M2.7
 ```
 
 ## Commands
 
 | What | Command |
 |------|---------|
-| Interactive chat | `node bin/agent.mjs chat` |
-| Single execution | `node bin/agent.mjs run "prompt"` |
-| List providers | `node bin/agent.mjs providers` |
-| Manage conversations | `node bin/agent.mjs conversations -l` |
+| Chovy TUI | `node bin/tui.mjs` |
+| Chovy TUI with model | `node bin/tui.mjs -m minimax/MiniMax-M2.7` |
+| Chovy TUI with project | `node bin/tui.mjs D:/work/project` |
 | Full test suite | `npm test` |
 | Release verification | `npm run verify` |
 
@@ -29,13 +27,11 @@ node bin/ppt.mjs "topic"         # generate a PPT
 
 ### Entry Points
 
-- `bin/agent.mjs` - Main CLI (chat, run, providers, conversations)
-- `bin/tui.mjs` - Terminal UI entry point
-- `bin/ppt.mjs` - Standalone PPT generator using `pptxgenjs`
+- `bin/tui.mjs` - The only product entry point; all user workflows start in the Chovy terminal UI
 
 ### Core Loop
 
-`QueryEngine` (`src/query/QueryEngine.mjs`) is the primary engine used by the REPL. It:
+`QueryEngine` (`src/query/QueryEngine.mjs`) is the primary engine used by the TUI. It:
 1. Builds a 5-layer system prompt (override -> coordinator -> agent -> custom -> default)
 2. Calls the LLM via `streamWithProvider()`
 3. Executes tool calls via `runTools()` (read-only tools run concurrently, write tools serial)
@@ -78,7 +74,7 @@ Canonical modes: `default`, `bypassPermissions`, `dontAsk`, `auto`, `acceptEdits
 
 ### Sub-Agent System
 
-`src/agents/` provides built-in agent types: `general-purpose`, `Explore`, `Plan`, `verification`, `claude-code-guide`. Agents are launched via `AgentTool` and can run sync or background.
+`src/agents/` provides built-in agent types: `general-purpose`, `Explore`, `Plan`, `verification`, `chovy-code-guide`. Agents are launched via `AgentTool` and can run sync or background.
 
 ### Feature Flags
 

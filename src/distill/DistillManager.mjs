@@ -1,6 +1,6 @@
-// ============================================================
+﻿// ============================================================
 // DistillManager - "package repeated workflows into reusable assets"
-// Inspired by MiMo-Code distill.txt.
+// Chovy distillation manager.
 //
 // Workflow:
 //   Phase 0: read recent conversations from ConversationStore
@@ -8,7 +8,7 @@
 //   Phase 2: for each shortlisted skill -> write a SKILL.md
 //   Phase 3: report what was added / extended / skipped
 //
-// Outputs (under <cwd>/.claude/skills/<slug>/SKILL.md):
+// Outputs (under <cwd>/.chovy/skills/<slug>/SKILL.md):
 //   ---
 //   name: <slug>
 //   description: <one-line description>
@@ -134,7 +134,7 @@ export class DistillManager {
   }
 
   _resolveSkillsDir(cwd) {
-    return this.baseDirOverride || join(cwd, '.claude', 'skills')
+    return this.baseDirOverride || join(cwd, '.chovy', 'skills')
   }
 
   async run(cwd) {

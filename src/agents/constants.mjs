@@ -55,6 +55,6 @@ export const AGENT_COLORS = {
   'Explore': 'green',
   'Plan': 'yellow',
   'verification': 'red',
-  'claude-code-guide': 'blue',
+  'chovy-code-guide': 'blue',
   'statusline-setup': 'magenta',
 }

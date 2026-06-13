@@ -1,4 +1,4 @@
-// ============================================================
+﻿// ============================================================
 // MemoryRecallTool - selectively recall project memory files
 // for the current query. Wraps recallMemories().
 // ============================================================
@@ -26,7 +26,7 @@ export const MemoryRecallTool = buildTool({
   searchHint: 'memory recall search relevant knowledge cross-session',
 
   call: async (input, context) => {
-    const memoryDir = join(context.cwd, '.claude', 'memory')
+    const memoryDir = join(context.cwd, '.chovy', 'memory')
     const limit = input.limit || 5
     const useLLM = input.useLLM !== false && !!findConfiguredProvider()
 

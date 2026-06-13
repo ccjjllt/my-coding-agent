@@ -1,5 +1,5 @@
-// ============================================================
-// 权限决策引擎 — 6 层安检的 "安全大脑"（核心重点）
+﻿// ============================================================
+// 鏉冮檺鍐崇瓥寮曟搸 鈥?6 灞傚畨妫€鐨?"瀹夊叏澶ц剳"锛堟牳蹇冮噸鐐癸級
 // ============================================================
 
 import { allow, deny, ask } from './PermissionResult.mjs'
@@ -14,53 +14,53 @@ import { permissionModeFromString } from './PermissionMode.mjs'
 
 /**
  * @typedef {Object} PermissionContextConfig
- * @property {string} mode - 权限模式
- * @property {Array} [allowRules] - 允许规则
- * @property {Array} [denyRules] - 拒绝规则
- * @property {Array} [askRules] - 询问规则
- * @property {string} [cwd] - 工作目录
- * @property {string[]} [allowedDirectories] - 允许的目录
+ * @property {string} mode - 鏉冮檺妯″紡
+ * @property {Array} [allowRules] - 鍏佽瑙勫垯
+ * @property {Array} [denyRules] - 鎷掔粷瑙勫垯
+ * @property {Array} [askRules] - 璇㈤棶瑙勫垯
+ * @property {string} [cwd] - 宸ヤ綔鐩綍
+ * @property {string[]} [allowedDirectories] - 鍏佽鐨勭洰褰?
  */
 
 /**
- * 权限上下文 — 管理所有权限规则和状态
+ * 鏉冮檺涓婁笅鏂?鈥?绠＄悊鎵€鏈夋潈闄愯鍒欏拰鐘舵€?
  */
 export class PermissionContext {
   /**
-   * @param {string} mode - 权限模式
-   * @param {object} [options] - 配置选项
+   * @param {string} mode - 鏉冮檺妯″紡
+   * @param {object} [options] - 閰嶇疆閫夐」
    */
   constructor(mode = 'default', options = {}) {
     this.mode = permissionModeFromString(mode)
     this.options = options
 
-    /** @type {Array} 允许规则 */
+    /** @type {Array} 鍏佽瑙勫垯 */
     this.allowRules = options.allowRules || []
 
-    /** @type {Array} 拒绝规则 */
+    /** @type {Array} 鎷掔粷瑙勫垯 */
     this.denyRules = options.denyRules || []
 
-    /** @type {Array} 询问规则 */
+    /** @type {Array} 璇㈤棶瑙勫垯 */
     this.askRules = options.askRules || []
 
-    /** @type {string} 工作目录 */
+    /** @type {string} 宸ヤ綔鐩綍 */
     this.cwd = options.cwd || process.cwd()
 
-    /** @type {string[]} 允许的目录 */
+    /** @type {string[]} 鍏佽鐨勭洰褰?*/
     this.allowedDirectories = options.allowedDirectories || []
 
-    /** @type {Array} 从 mimocode/chovy 配置解析出的规则 */
+    /** @type {Array} 浠?CHOVY/chovy 閰嶇疆瑙ｆ瀽鍑虹殑瑙勫垯 */
     this.configRuleset = options.configRuleset || fromConfig(options.permission || options.permissionConfig || {})
 
-    /** @type {Map<string, boolean>} 缓存的权限决策 */
+    /** @type {Map<string, boolean>} 缂撳瓨鐨勬潈闄愬喅绛?*/
     this.decisions = new Map()
 
-    /** @type {Object} 拒绝熔断器状态 */
+    /** @type {Object} 鎷掔粷鐔旀柇鍣ㄧ姸鎬?*/
     this.denialState = createDenialTrackingState()
   }
 
   /**
-   * 获取允许规则
+   * 鑾峰彇鍏佽瑙勫垯
    * @returns {Array}
    */
   getAllowRules() {
@@ -68,7 +68,7 @@ export class PermissionContext {
   }
 
   /**
-   * 获取拒绝规则
+   * 鑾峰彇鎷掔粷瑙勫垯
    * @returns {Array}
    */
   getDenyRules() {
@@ -76,7 +76,7 @@ export class PermissionContext {
   }
 
   /**
-   * 获取询问规则
+   * 鑾峰彇璇㈤棶瑙勫垯
    * @returns {Array}
    */
   getAskRules() {
@@ -92,7 +92,7 @@ export class PermissionContext {
   }
 
   /**
-   * 添加允许规则
+   * 娣诲姞鍏佽瑙勫垯
    * @param {object} rule
    */
   addAllowRule(rule) {
@@ -100,7 +100,7 @@ export class PermissionContext {
   }
 
   /**
-   * 添加拒绝规则
+   * 娣诲姞鎷掔粷瑙勫垯
    * @param {object} rule
    */
   addDenyRule(rule) {
@@ -108,33 +108,33 @@ export class PermissionContext {
   }
 
   /**
-   * 记录一次成功
+   * 璁板綍涓€娆℃垚鍔?
    */
   recordSuccess() {
     this.denialState = recordSuccess(this.denialState)
   }
 
   /**
-   * 记录一次拒绝
+   * 璁板綍涓€娆℃嫆缁?
    */
   recordDenial() {
     this.denialState = recordDenial(this.denialState)
   }
 
   /**
-   * 检查工具调用是否有权限
+   * 妫€鏌ュ伐鍏疯皟鐢ㄦ槸鍚︽湁鏉冮檺
    *
-   * 六层安检流程：
-   * 1. 工具级规则（deny → ask → checkPermissions → 安全检查）
-   * 2. 权限模式过滤（bypass → 放行，dontAsk → 拒绝）
-   * 3. 模式转换（dontAsk + ask → 拒绝）
-   * 4. Auto 模式分类器
-   * 5. 用户钩子（待实现）
-   * 6. 用户交互
+   * 鍏眰瀹夋娴佺▼锛?
+   * 1. 宸ュ叿绾ц鍒欙紙deny 鈫?ask 鈫?checkPermissions 鈫?瀹夊叏妫€鏌ワ級
+   * 2. 鏉冮檺妯″紡杩囨护锛坆ypass 鈫?鏀捐锛宒ontAsk 鈫?鎷掔粷锛?
+   * 3. 妯″紡杞崲锛坉ontAsk + ask 鈫?鎷掔粷锛?
+   * 4. Auto 妯″紡鍒嗙被鍣?
+   * 5. 鐢ㄦ埛閽╁瓙锛堝緟瀹炵幇锛?
+   * 6. 鐢ㄦ埛浜や簰
    *
-   * @param {object} tool - 工具定义
-   * @param {object} input - 工具输入
-   * @param {object} [context] - 额外上下文
+   * @param {object} tool - 宸ュ叿瀹氫箟
+   * @param {object} input - 宸ュ叿杈撳叆
+   * @param {object} [context] - 棰濆涓婁笅鏂?
    * @returns {Promise<{allowed: boolean, reason?: string, message?: string}>}
    */
   async check(tool, input, context = {}) {
@@ -142,7 +142,7 @@ export class PermissionContext {
     let configuredAllow = false
     let forcedConfirmation = null
 
-    // 配置文件权限规则：最后匹配优先，ask 继续进入交互/模式层。
+    // 閰嶇疆鏂囦欢鏉冮檺瑙勫垯锛氭渶鍚庡尮閰嶄紭鍏堬紝ask 缁х画杩涘叆浜や簰/妯″紡灞傘€?
     if (this.configRuleset.length > 0) {
       const configured = evaluateConfiguredPermission(toolName, input, this.configRuleset)
       if (configured.action === PermissionAction.DENY) {
@@ -192,11 +192,11 @@ export class PermissionContext {
       }
     }
 
-    // ─────────────────────────────────────────
-    // 第 1 层：工具级规则
-    // ─────────────────────────────────────────
+    // 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
+    // 绗?1 灞傦細宸ュ叿绾ц鍒?
+    // 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
 
-    // 1a. 检查 deny 规则
+    // 1a. 妫€鏌?deny 瑙勫垯
     const denyMatch = findMatchingRule(toolName, this.denyRules, toolName)
     if (denyMatch) {
       this.recordDenial()
@@ -207,7 +207,7 @@ export class PermissionContext {
       }
     }
 
-    // 1b. 检查 ask 规则
+    // 1b. 妫€鏌?ask 瑙勫垯
     const askMatch = findMatchingRule(toolName, this.askRules, toolName)
     if (askMatch) {
       forcedConfirmation = {
@@ -216,11 +216,11 @@ export class PermissionContext {
       }
     }
 
-    // 1c. 工具自身的安全检查
+    // 1c. 宸ュ叿鑷韩鐨勫畨鍏ㄦ鏌?
     if (tool.checkPermission) {
       const result = await tool.checkPermission(input)
       if (result && !result.allowed) {
-        // 1d. 工具拒绝 — 对所有模式免疫
+        // 1d. 宸ュ叿鎷掔粷 鈥?瀵规墍鏈夋ā寮忓厤鐤?
         this.recordDenial()
         return {
           allowed: false,
@@ -230,7 +230,7 @@ export class PermissionContext {
       }
     }
 
-    // 1e. Bash 命令的精细权限检查（对所有模式免疫）
+    // 1e. Bash 鍛戒护鐨勭簿缁嗘潈闄愭鏌ワ紙瀵规墍鏈夋ā寮忓厤鐤級
     if (toolName === 'Bash' && input?.command) {
       const bashResult = bashToolHasPermission(input.command, this)
       if (bashResult.behavior === 'deny') {
@@ -249,7 +249,7 @@ export class PermissionContext {
       }
     }
 
-    // 1f. 文件路径安全检查（对所有模式免疫）
+    // 1f. 鏂囦欢璺緞瀹夊叏妫€鏌ワ紙瀵规墍鏈夋ā寮忓厤鐤級
     if (['FileWrite', 'FileEdit', 'NotebookEdit'].includes(toolName)) {
       const filePath = input?.file_path || input?.path
       if (filePath) {
@@ -265,21 +265,21 @@ export class PermissionContext {
       }
     }
 
-    // ─────────────────────────────────────────
-    // 第 2 层：权限模式过滤
-    // ─────────────────────────────────────────
+    // 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
+    // 绗?2 灞傦細鏉冮檺妯″紡杩囨护
+    // 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
 
-    // 2a. bypassPermissions 模式 — 几乎全部放行
+    // 2a. bypassPermissions 妯″紡 鈥?鍑犱箮鍏ㄩ儴鏀捐
     if (this.mode === 'bypassPermissions') {
       this.recordSuccess()
       return { allowed: true, reason: 'bypass' }
     }
 
-    // ─────────────────────────────────────────
-    // 第 3 层：模式转换
-    // ─────────────────────────────────────────
+    // 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
+    // 绗?3 灞傦細妯″紡杞崲
+    // 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
 
-    // dontAsk 模式 — 需确认的操作直接拒绝
+    // dontAsk 妯″紡 鈥?闇€纭鐨勬搷浣滅洿鎺ユ嫆缁?
     if (this.mode === 'dontAsk') {
       if (!tool.isReadOnly || !tool.isReadOnly(input)) {
         this.recordDenial()
@@ -291,7 +291,7 @@ export class PermissionContext {
       }
     }
 
-    // plan 模式 — 只能看不能改
+    // plan 妯″紡 鈥?鍙兘鐪嬩笉鑳芥敼
     if (this.mode === 'plan') {
       if (!tool.isReadOnly || !tool.isReadOnly(input)) {
         this.recordDenial()
@@ -312,7 +312,7 @@ export class PermissionContext {
       }
     }
 
-    // 3c. 检查 allow 规则。显式确认和模式限制已经在上方处理。
+    // 3c. 妫€鏌?allow 瑙勫垯銆傛樉寮忕‘璁ゅ拰妯″紡闄愬埗宸茬粡鍦ㄤ笂鏂瑰鐞嗐€?
     const allowMatch = findMatchingRule(toolName, this.allowRules, toolName)
     if (allowMatch) {
       this.recordSuccess()
@@ -324,24 +324,24 @@ export class PermissionContext {
       return { allowed: true, reason: 'config_allow' }
     }
 
-    // ─────────────────────────────────────────
-    // 第 4 层：Auto 模式分类器
-    // ─────────────────────────────────────────
+    // 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
+    // 绗?4 灞傦細Auto 妯″紡鍒嗙被鍣?
+    // 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
 
     if (this.mode === 'auto') {
-      // 4a. 安全工具白名单
+      // 4a. 瀹夊叏宸ュ叿鐧藉悕鍗?
       if (isAutoModeAllowlistedTool(toolName)) {
         this.recordSuccess()
         return { allowed: true, reason: 'auto_allowlisted' }
       }
 
-      // 4b. 只读操作
+      // 4b. 鍙鎿嶄綔
       if (tool.isReadOnly && tool.isReadOnly(input)) {
         this.recordSuccess()
         return { allowed: true, reason: 'auto_readonly' }
       }
 
-      // 4c. acceptEdits 快路径
+      // 4c. acceptEdits 蹇矾寰?
       if (['FileWrite', 'FileEdit', 'NotebookEdit'].includes(toolName)) {
         const filePath = input?.file_path || input?.path
         if (filePath) {
@@ -353,9 +353,9 @@ export class PermissionContext {
         }
       }
 
-      // 4d. 熔断检查
+      // 4d. 鐔旀柇妫€鏌?
       if (shouldFallbackToPrompting(this.denialState)) {
-        // 回退到用户确认
+        // 鍥為€€鍒扮敤鎴风‘璁?
         return {
           allowed: false,
           reason: 'auto_circuit_breaker',
@@ -363,7 +363,7 @@ export class PermissionContext {
         }
       }
 
-      // 4e. 默认拒绝（Auto 模式下的安全策略）
+      // 4e. 榛樿鎷掔粷锛圓uto 妯″紡涓嬬殑瀹夊叏绛栫暐锛?
       this.recordDenial()
       return {
         allowed: false,
@@ -372,11 +372,11 @@ export class PermissionContext {
       }
     }
 
-    // ─────────────────────────────────────────
-    // 第 5-6 层：用户交互
-    // ─────────────────────────────────────────
+    // 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
+    // 绗?5-6 灞傦細鐢ㄦ埛浜や簰
+    // 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
 
-    // acceptEdits 模式 — 文件操作自动通过
+    // acceptEdits 妯″紡 鈥?鏂囦欢鎿嶄綔鑷姩閫氳繃
     if (this.mode === 'acceptEdits') {
       if (['FileWrite', 'FileEdit', 'NotebookEdit'].includes(toolName)) {
         const filePath = input?.file_path || input?.path
@@ -390,19 +390,19 @@ export class PermissionContext {
       }
     }
 
-    // 只读操作始终允许
+    // 鍙鎿嶄綔濮嬬粓鍏佽
     if (tool.isReadOnly && tool.isReadOnly(input)) {
       this.recordSuccess()
       return { allowed: true, reason: 'readonly' }
     }
 
-    // 需要用户确认
+    // 闇€瑕佺敤鎴风‘璁?
     if (context.autoApprove) {
       this.recordSuccess()
       return { allowed: true, reason: 'auto_approve' }
     }
 
-    // 返回需要询问的状态
+    // 杩斿洖闇€瑕佽闂殑鐘舵€?
     return {
       allowed: false,
       reason: 'needs_confirmation',
@@ -412,7 +412,7 @@ export class PermissionContext {
   }
 
   /**
-   * 更新权限模式
+   * 鏇存柊鏉冮檺妯″紡
    * @param {string} newMode
    */
   setMode(newMode) {
@@ -420,7 +420,7 @@ export class PermissionContext {
   }
 
   /**
-   * 获取当前状态摘要
+   * 鑾峰彇褰撳墠鐘舵€佹憳瑕?
    * @returns {object}
    */
   getStatus() {

@@ -93,7 +93,7 @@ Tool: FileRead[0m
 [90m  Done[0m
 [90m  Done[0m
 [90m  Done[0m
-Now I have a comprehensive picture. Let me also check one more thing - the `MiMo-Code-main` reference for context handling.[33m
+Now I have a comprehensive picture. Let me also check one more thing - the `Chovy-Code-reference` reference for context handling.[33m
 Tool: Read[0m
 [33m
 Tool: Glob[0m
@@ -122,7 +122,7 @@ Tool: Glob[0m
 | MemoryRecall | `src/memory/MemoryRecall.mjs` |
 | Agent Loop | `src/services/agent-loop.mjs` |
 
-参考: MiMo-Code-main (`packages/opencode/src/session/compaction.ts`, `overflow.ts`), cc-haha-main (`src/services/compact/compact.ts`, `autoCompact.ts`, `microCompact.ts`, `reactiveCompact.ts`)
+参考: Chovy-Code-reference (`packages/opencode/src/session/compaction.ts`, `overflow.ts`), cc-haha-main (`src/services/compact/compact.ts`, `autoCompact.ts`, `microCompact.ts`, `reactiveCompact.ts`)
 
 ---
 
@@ -194,8 +194,8 @@ Tool: Glob[0m
 
 `compactEngine.recordCompactSuccess/Failure` 被 `compactEngine.compactConversation` 内部调用，但 `autoCompact.mjs` 的熔断器与 `compactEngine` 的熔断器是**独立的两套**。
 
-**对比 MiMo-Code:**
-- MiMo-Code 用 Effect-TS 将 `SessionCompaction` 统一为单一 Service，所有路径 (auto/manual/partial/overflow) 走同一管线
+**对比 Chovy Code:**
+- Chovy Code 用 Effect-TS 将 `SessionCompaction` 统一为单一 Service，所有路径 (auto/manual/partial/overflow) 走同一管线
 
 **修复建议:**
 - 选定 `compactEngine` 作为唯一压缩实现
@@ -274,8 +274,8 @@ Tool: Glob[0m
   ```
   固定每 5 turns checkpoint，不考虑上下文压力。
 
-**对比 MiMo-Code:**
-- MiMo-Code 在 compaction 前自动 checkpoint，确保 compaction 失败时可恢复
+**对比 Chovy Code:**
+- Chovy Code 在 compaction 前自动 checkpoint，确保 compaction 失败时可恢复
 - cc-haha 有 `reactiveCompact` 在 API 返回 413 时自动触发
 
 **修复建议:**
@@ -337,8 +337,8 @@ Tool: Glob[0m
 - `compactEngine.mjs` 不引用 `tokenBudget.mjs`
 - `TokenBudget.shouldContinue()` 和 `hasDiminishingReturns()` 未被任何调用方使用
 
-**对比 MiMo-Code:**
-- MiMo-Code 有 `preserveRecentBudget()` 动态计算保留预算，与模型和配置联动
+**对比 Chovy Code:**
+- Chovy Code 有 `preserveRecentBudget()` 动态计算保留预算，与模型和配置联动
 
 **修复建议:**
 - 将 `TokenBudget` 集成到 `AgentLoop.run()` 中，用于控制最大 turns
@@ -358,7 +358,7 @@ Tool: Glob[0m
 
 **对比 cc-haha:**
 - cc-haha 有 `getContextWindowForModel(model, sdkBetas)` 支持 beta 特性动态覆盖
-- cc-haha 有 `CLAUDE_CODE_AUTO_COMPACT_WINDOW` 环境变量覆盖（当前项目也有但只在 `getEffectiveContextWindow` 中）
+- cc-haha 有 `CHOVY_AUTO_COMPACT_WINDOW` 环境变量覆盖（当前项目也有但只在 `getEffectiveContextWindow` 中）
 
 **修复建议:**
 - 模型匹配改为大小写不敏感 (`toLowerCase()`)

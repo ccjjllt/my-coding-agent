@@ -1,4 +1,4 @@
-import { describe, it, before, after } from 'node:test'
+﻿import { describe, it, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { MemoryManager } from '../MemoryManager.mjs'
 import { mkdtempSync, rmSync, mkdirSync } from 'fs'
@@ -16,9 +16,9 @@ describe('Memory Integration', () => {
     rmSync(tempDir, { recursive: true, force: true })
   })
 
-  it('write → search → load context flow', async () => {
+  it('write 鈫?search 鈫?load context flow', async () => {
     const projectPath = join(tempDir, 'test-project')
-    const memDir = join(tempDir, '.claude', 'memory')
+    const memDir = join(tempDir, '.chovy', 'memory')
     mkdirSync(memDir, { recursive: true })
 
     const mgr1 = new MemoryManager(memDir)

@@ -128,7 +128,7 @@ describe('ConfigLoader', () => {
   })
 
   it('JSONC 注释解析不应破坏 URL 字符串', async () => {
-    const configPath = join(tempDir, 'mimocode.jsonc')
+    const configPath = join(tempDir, 'chovy.jsonc')
     writeFileSync(configPath, `{
       "model": "mimo/mimo-v2.5-pro",
       "provider": {
@@ -147,8 +147,8 @@ describe('ConfigLoader', () => {
   it('更靠近 cwd 的项目配置应覆盖父目录配置', async () => {
     const child = join(tempDir, 'child')
     mkdirSync(child)
-    writeFileSync(join(tempDir, 'mimocode.json'), JSON.stringify({ model: 'parent/model' }))
-    writeFileSync(join(child, 'mimocode.json'), JSON.stringify({ model: 'child/model' }))
+    writeFileSync(join(tempDir, 'chovy.json'), JSON.stringify({ model: 'parent/model' }))
+    writeFileSync(join(child, 'chovy.json'), JSON.stringify({ model: 'child/model' }))
 
     const childLoader = new ConfigLoader({ cwd: child, globalDir: join(tempDir, 'global') })
     const config = await childLoader.loadProject()
@@ -156,7 +156,7 @@ describe('ConfigLoader', () => {
   })
 
   it('环境变量应覆盖项目配置', async () => {
-    writeFileSync(join(tempDir, 'mimocode.json'), JSON.stringify({ model: 'project/model' }))
+    writeFileSync(join(tempDir, 'chovy.json'), JSON.stringify({ model: 'project/model' }))
     process.env.CHOVY_MODEL = 'env/model'
     try {
       const config = await loader.load()
@@ -186,7 +186,7 @@ describe('ConfigLoader', () => {
 
   it('resolves relative file references from config files', async () => {
     writeFileSync(join(tempDir, 'api-key.txt'), 'secret-key\n')
-    writeFileSync(join(tempDir, 'mimocode.json'), JSON.stringify({ apiKey: '{file:api-key.txt}' }))
+    writeFileSync(join(tempDir, 'chovy.json'), JSON.stringify({ apiKey: '{file:api-key.txt}' }))
 
     const config = await loader.loadProject()
 
@@ -194,7 +194,7 @@ describe('ConfigLoader', () => {
   })
 
   it('fails explicitly when config file references cannot be read', async () => {
-    writeFileSync(join(tempDir, 'mimocode.json'), JSON.stringify({ apiKey: '{file:missing-key.txt}' }))
+    writeFileSync(join(tempDir, 'chovy.json'), JSON.stringify({ apiKey: '{file:missing-key.txt}' }))
 
     await assert.rejects(
       () => loader.loadProject(),
@@ -204,7 +204,7 @@ describe('ConfigLoader', () => {
 
   it('fails explicitly when config environment references are missing', async () => {
     delete process.env.MISSING_CHOVY_CONFIG_SECRET
-    writeFileSync(join(tempDir, 'mimocode.json'), JSON.stringify({ apiKey: '{env:MISSING_CHOVY_CONFIG_SECRET}' }))
+    writeFileSync(join(tempDir, 'chovy.json'), JSON.stringify({ apiKey: '{env:MISSING_CHOVY_CONFIG_SECRET}' }))
 
     await assert.rejects(
       () => loader.loadProject(),

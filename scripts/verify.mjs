@@ -32,7 +32,7 @@ const REQUIRED_PACKAGE_PATHS = [
   'AGENTS.md',
   'LICENSE',
   'package.json',
-  'bin/agent.mjs',
+  'bin/tui.mjs',
 ]
 const EXAMPLE_SECRET_KEYS = [
   'ANTHROPIC_API_KEY',
@@ -42,17 +42,15 @@ const EXAMPLE_SECRET_KEYS = [
   'MINIMAX_API_KEY',
   'MIMO_API_KEY',
 ]
-const REQUIRED_BIN_NAMES = ['chovy', 'chovy-agent', 'chovy-tui', 'chovy-ppt']
-const FORBIDDEN_BIN_NAMES = ['agent']
+const REQUIRED_BIN_NAMES = ['chovy', 'chovycode', 'cc']
+const FORBIDDEN_BIN_NAMES = ['agent', 'chovy-agent', 'chovy-tui', 'chovy-ppt']
 
 const checks = [
   ['utf8', null, null],
   ['env-example', null, null],
   ['package-metadata', null, null],
   ['esm', null, null],
-  ['syntax', process.execPath, ['--check', 'bin/agent.mjs']],
   ['syntax:tui', process.execPath, ['--check', 'bin/tui.mjs']],
-  ['syntax:ppt', process.execPath, ['--check', 'bin/ppt.mjs']],
   ['syntax:install-smoke', process.execPath, ['--check', 'scripts/install-smoke.mjs']],
   ['syntax:provider-smoke', process.execPath, ['--check', 'scripts/provider-smoke.mjs']],
   ['test', npmTestExecutable, npmTestArgs],

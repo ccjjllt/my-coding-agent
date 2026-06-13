@@ -1,5 +1,5 @@
-// ============================================================
-// 技能定义 — 技能类型和加载器
+﻿// ============================================================
+// 鎶€鑳藉畾涔?鈥?鎶€鑳界被鍨嬪拰鍔犺浇鍣?
 // ============================================================
 
 import { join } from 'path'
@@ -8,7 +8,7 @@ import { existsSync, readFileSync, readdirSync } from 'fs'
 import { assertSafeExtensionName } from '../utils/extensionNames.mjs'
 
 /**
- * 创建技能定义
+ * 鍒涘缓鎶€鑳藉畾涔?
  * @param {object} def
  * @returns {object}
  */
@@ -45,9 +45,9 @@ export function defineSkill(def) {
 }
 
 /**
- * 从 SKILL.md 解析技能
- * @param {string} content - 文件内容
- * @param {string} skillDir - 技能目录名
+ * 浠?SKILL.md 瑙ｆ瀽鎶€鑳?
+ * @param {string} content - 鏂囦欢鍐呭
+ * @param {string} skillDir - 鎶€鑳界洰褰曞悕
  * @returns {object|null}
  */
 export function parseSkillFromMarkdown(content, skillDir, filePath = null) {
@@ -102,19 +102,19 @@ export function parseSkillFromMarkdown(content, skillDir, filePath = null) {
 }
 
 /**
- * 技能加载路径
+ * 鎶€鑳藉姞杞借矾寰?
  */
 const SKILL_SOURCES = [
   { name: 'legacy-user', path: join(homedir(), '.chovy-code', 'skills') },
-  { name: 'claude-user', path: join(homedir(), '.claude', 'skills') },
-  { name: 'user', path: join(homedir(), '.config', 'mimocode', 'skills') },
+  { name: 'claude-user', path: join(homedir(), '.chovy', 'skills') },
+  { name: 'user', path: join(homedir(), '.config', 'chovy', 'skills') },
   { name: 'legacy-project', path: '.chovy-code/skills' },
-  { name: 'project', path: '.mimocode/skills' },
+  { name: 'project', path: '.chovy/skills' },
 ]
 
 /**
- * 从目录加载技能
- * @param {string} cwd - 工作目录
+ * 浠庣洰褰曞姞杞芥妧鑳?
+ * @param {string} cwd - 宸ヤ綔鐩綍
  * @returns {Map<string, object>}
  */
 export function loadSkillsFromDir(cwd) {

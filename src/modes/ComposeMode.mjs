@@ -1,282 +1,120 @@
-// ============================================================
-// ComposeMode �?组合模式技能编�?// 管理技能库、技能选择、工作流执行
+﻿// ============================================================
+// ComposeMode 锟?缁勫悎妯″紡鎶€鑳界紪锟?// 绠＄悊鎶€鑳藉簱銆佹妧鑳介€夋嫨銆佸伐浣滄祦鎵ц
 // ============================================================
 
 import { EventEmitter } from 'events'
 import { getModeRegistry } from './ModeRegistry.mjs'
 
 /**
- * 技能定
+ * 鎶€鑳藉畾
    * @typedef {Object} SkillDefinition
- * @property {string} name - 技能名�?(compose:xxx)
- * @property {string} description - 技能描
-   * @property {string} category - 技能类�?(test/debug/collaborate/meta)
- * @property {string[]} triggers - 触发关键
-   * @property {Function} handler - 技能处理函�? */
+ * @property {string} name - 鎶€鑳藉悕锟?(compose:xxx)
+ * @property {string} description - 鎶€鑳芥弿
+   * @property {string} category - 鎶€鑳界被锟?(test/debug/collaborate/meta)
+ * @property {string[]} triggers - 瑙﹀彂鍏抽敭
+   * @property {Function} handler - 鎶€鑳藉鐞嗗嚱锟? */
 
-/**
- * 内置技能定�? */
 const BUILTIN_SKILLS = {
-  'compose:tdd': {
-    name: 'compose:tdd',
-    description: '测试驱动开发工作流',
-    category: 'test',
-    triggers: ['tdd', 'test-driven', 'test driven'],
-    handler: async (input, context) => ({
-      instructions: [
-        '1. 编写失败的测�',
-        '2. 编写最小实现使测试通过',
-        '3. 重构代码',
-        '4. 重复',
-      ],
-      tools: ['FileWrite', 'FileEdit', 'Bash'],
-    }),
-  },
+  'compose:tdd': skill('compose:tdd', 'Test-driven development workflow', 'test', ['tdd', 'test-driven', 'test driven'], [
+    'Write the smallest failing test that captures the behavior.',
+    'Implement the minimal code needed to pass.',
+    'Refactor while keeping tests green.',
+    'Repeat until the requested behavior is complete.',
+  ], ['FileWrite', 'FileEdit', 'Bash']),
+  'compose:debug': skill('compose:debug', 'Systematic debugging workflow', 'debug', ['debug', 'fix', 'bug', 'error'], [
+    'Reproduce the failure or collect the closest observable evidence.',
+    'Isolate the smallest failing path.',
+    'Identify the root cause before editing.',
+    'Patch the issue and add a regression check when practical.',
+    'Verify the fix with targeted tests.',
+  ], ['Bash', 'FileRead', 'FileEdit', 'Grep', 'Glob']),
+  'compose:verify': skill('compose:verify', 'Pre-finish verification workflow', 'debug', ['verify', 'validate', 'check'], [
+    'Run the most relevant targeted tests first.',
+    'Check syntax and configuration boundaries touched by the change.',
+    'Inspect edge cases and user-facing failure states.',
+    'Summarize remaining risk with concrete evidence.',
+  ], ['Bash', 'FileRead']),
+  'compose:brainstorm': skill('compose:brainstorm', 'Collaborative option exploration', 'collaborate', ['brainstorm', 'ideas', 'explore options'], [
+    'Clarify the goal and constraints.',
+    'Offer several viable approaches with tradeoffs.',
+    'Recommend the smallest useful next step.',
+  ], ['AskUserQuestion']),
+  'compose:plan': skill('compose:plan', 'Implementation planning workflow', 'collaborate', ['plan', 'strategy', 'approach', '制定', '实施', '实施计', '鍒跺畾', '瀹炴柦', '疄鏂借', '鍒跺畾涓€涓疄鏂借'], [
+    'Analyze the request and the current code shape.',
+    'Break the work into ordered tasks.',
+    'Identify risks, tests, and rollback points.',
+    'Produce a concise implementation plan.',
+  ], ['FileWrite', 'FileEdit', 'AskUserQuestion']),
+  'compose:execute': skill('compose:execute', 'Execute an approved plan', 'collaborate', ['execute', 'implement', 'build'], [
+    'Read the plan and current repository state.',
+    'Apply changes step by step.',
+    'Keep progress visible through todos or status updates.',
+    'Verify each meaningful stage before moving on.',
+  ], ['FileRead', 'FileWrite', 'FileEdit', 'Bash', 'TodoWrite']),
+  'compose:parallel': skill('compose:parallel', 'Parallel sub-agent decomposition', 'collaborate', ['parallel', 'concurrent', 'simultaneous'], [
+    'Identify independent read-only or bounded tasks.',
+    'Assign each worker a self-contained prompt and deliverable.',
+    'Merge results into one decision path.',
+  ], ['Agent']),
+  'compose:review': skill('compose:review', 'Code review workflow', 'collaborate', ['review', 'code review', 'pr review'], [
+    'Collect changed files and relevant context.',
+    'Prioritize bugs, regressions, security, and missing tests.',
+    'Report findings with file and line references.',
+  ], ['Bash', 'FileRead', 'Grep', 'Glob']),
+  'compose:feedback': skill('compose:feedback', 'Apply review feedback', 'collaborate', ['feedback', 'apply changes', 'address comments'], [
+    'Parse feedback into actionable items.',
+    'Address the highest-risk items first.',
+    'Verify fixes and note any intentionally deferred work.',
+  ], ['FileEdit', 'FileRead', 'Bash']),
+  'compose:worktree': skill('compose:worktree', 'Isolated git worktree workflow', 'collaborate', ['worktree', 'git worktree', 'isolate'], [
+    'Create or select an isolated worktree.',
+    'Run the requested implementation there.',
+    'Verify and summarize changes before cleanup.',
+  ], ['Bash']),
+  'compose:merge': skill('compose:merge', 'Branch integration workflow', 'collaborate', ['merge', 'integrate', 'finish branch'], [
+    'Ensure tests pass on the source branch.',
+    'Update the target branch and resolve conflicts.',
+    'Merge, verify, and clean up temporary state.',
+  ], ['Bash', 'FileRead']),
+  'compose:subagent': skill('compose:subagent', 'Delegate work to sub-agents', 'collaborate', ['subagent', 'delegate', 'spawn agent'], [
+    'Split the task into sub-agent scopes.',
+    'Select agent types and tool boundaries.',
+    'Monitor results and combine only verified findings.',
+  ], ['Agent']),
+  'compose:new-skill': skill('compose:new-skill', 'Create a reusable Chovy skill', 'meta', ['new skill', 'create skill', 'skill'], [
+    'Define the skill name, trigger, and purpose.',
+    'Write clear execution instructions and allowed tools.',
+    'Add focused tests or usage examples.',
+  ], ['FileWrite', 'FileEdit']),
+  'compose:design': skill('compose:design', 'Design-first compose workflow', 'collaborate', ['design first', 'spec plan', 'compose design'], [
+    'Use Compose to create a SPEC with goals, constraints, risks, and acceptance criteria.',
+    'Create a PLAN before implementation.',
+    'Write artifacts under .chovy/memory/compose/<runId>/.',
+    'Run VERIFY and preserve traceable context.',
+  ], ['Compose', 'FileRead', 'FileWrite', 'TodoWrite']),
+  'compose:multiagent': skill('compose:multiagent', 'Chovy multi-agent coordination workflow', 'collaborate', ['multiagent', 'multi-agent', 'swarm', 'coordinator'], [
+    'Split the task into self-contained worker prompts with readOnly, agentType, and deliverable fields.',
+    'Use Coordinator for dispatch: read-only work may run in parallel, write work stays serial.',
+    'Require structured worker results and synthesize rather than replacing worker implementation.',
+    'Base the final answer on worker evidence and verification results.',
+  ], ['Coordinator', 'Agent', 'TodoWrite']),
+}
 
-  'compose:debug': {
-    name: 'compose:debug',
-    description: '系统化调试方法论',
-    category: 'debug',
-    triggers: ['debug', 'fix', 'bug', 'error'],
-    handler: async (input, context) => ({
-      instructions: [
-        '1. 复现问题',
-        '2. 隔离最小复现案�',
-        '3. 分析根因',
-        '4. 实现修复',
-        '5. 验证修复',
-        '6. 编写回归测试',
-      ],
-      tools: ['Bash', 'FileRead', 'FileEdit', 'Grep', 'Glob'],
-    }),
-  },
-
-  'compose:verify': {
-    name: 'compose:verify',
-    description: '完成前验�',
-    category: 'debug',
-    triggers: ['verify', 'validate', 'check'],
-    handler: async (input, context) => ({
-      instructions: [
-        '1. 运行所有相关测�',
-        '2. 检查类型错�',
-        '3. 检�?lint 错误',
-        '4. 验证功能正确�',
-        '5. 检查边界情�',
-      ],
-      tools: ['Bash', 'FileRead'],
-    }),
-  },
-
-  'compose:brainstorm': {
-    name: 'compose:brainstorm',
-    description: '与用户头脑风�',
-    category: 'collaborate',
-    triggers: ['brainstorm', 'ideas', 'explore options'],
-    handler: async (input, context) => ({
-      instructions: [
-        '1. 理解需求和约束',
-        '2. 提出多种方案',
-        '3. 评估各方案优�',
-        '4. 与用户确认方�',
-      ],
-      tools: ['AskUserQuestion'],
-    }),
-  },
-
-  'compose:plan': {
-    name: 'compose:plan',
-    description: '撰写实施计划',
-    category: 'collaborate',
-    triggers: ['plan', 'strategy', 'approach', '计划', '规划', '实施计', '实施计划'],
-    handler: async (input, context) => ({
-      instructions: [
-        '1. 分析任务需�',
-        '2. 拆解为子任务',
-        '3. 估算复杂�',
-        '4. 编写计划文档',
-        '5. 请求用户批准',
-      ],
-      tools: ['FileWrite', 'FileEdit', 'AskUserQuestion'],
-    }),
-  },
-
-  'compose:execute': {
-    name: 'compose:execute',
-    description: '执行已批准的计划',
-    category: 'collaborate',
-    triggers: ['execute', 'implement', 'build'],
-    handler: async (input, context) => ({
-      instructions: [
-        '1. 读取计划文档',
-        '2. 按步骤执�',
-        '3. 每步完成后验�',
-        '4. 记录进度',
-        '5. 完成后总结',
-      ],
-      tools: ['FileRead', 'FileWrite', 'FileEdit', 'Bash', 'TodoWrite'],
-    }),
-  },
-
-  'compose:parallel': {
-    name: 'compose:parallel',
-    description: '派发并行代理',
-    category: 'collaborate',
-    triggers: ['parallel', 'concurrent', 'simultaneous'],
-    handler: async (input, context) => ({
-      instructions: [
-        '1. 识别可并行的任务',
-        '2. 为每个任务创建子代理',
-        '3. 同时执行',
-        '4. 等待所有完�',
-        '5. 合并结果',
-      ],
-      tools: ['Agent'],
-    }),
-  },
-
-  'compose:review': {
-    name: 'compose:review',
-    description: '请求代码审查',
-    category: 'collaborate',
-    triggers: ['review', 'code review', 'pr review'],
-    handler: async (input, context) => ({
-      instructions: [
-        '1. 收集变更文件',
-        '2. 分析代码质量',
-        '3. 检查潜在问�',
-        '4. 提出改进建议',
-        '5. 总结审查意见',
-      ],
-      tools: ['Bash', 'FileRead', 'Grep', 'Glob'],
-    }),
-  },
-
-  'compose:feedback': {
-    name: 'compose:feedback',
-    description: '接收并应用审查反�',
-    category: 'collaborate',
-    triggers: ['feedback', 'apply changes', 'address comments'],
-    handler: async (input, context) => ({
-      instructions: [
-        '1. 解析审查意见',
-        '2. 分类优先�',
-        '3. 逐项实现修改',
-        '4. 验证修改',
-        '5. 更新审查状�',
-      ],
-      tools: ['FileEdit', 'FileRead', 'Bash'],
-    }),
-  },
-
-  'compose:worktree': {
-    name: 'compose:worktree',
-    description: '�?git worktree 中工�',
-    category: 'collaborate',
-    triggers: ['worktree', 'git worktree', 'isolate'],
-    handler: async (input, context) => ({
-      instructions: [
-        '1. 创建 worktree',
-        '2. 切换�?worktree',
-        '3. 执行工作',
-        '4. 提交变更',
-        '5. 清理 worktree',
-      ],
-      tools: ['Bash'],
-    }),
-  },
-
-  'compose:merge': {
-    name: 'compose:merge',
-    description: '完成开发分�',
-    category: 'collaborate',
-    triggers: ['merge', 'integrate', 'finish branch'],
-    handler: async (input, context) => ({
-      instructions: [
-        '1. 确保测试通过',
-        '2. 更新目标分支',
-        '3. 解决冲突',
-        '4. 合并分支',
-        '5. 清理分支',
-      ],
-      tools: ['Bash', 'FileRead'],
-    }),
-  },
-
-  'compose:subagent': {
-    name: 'compose:subagent',
-    description: '子代理驱动开�',
-    category: 'collaborate',
-    triggers: ['subagent', 'delegate', 'spawn agent'],
-    handler: async (input, context) => ({
-      instructions: [
-        '1. 分析任务',
-        '2. 拆分为子任务',
-        '3. 为每个子任务创建子代�',
-        '4. 监控执行',
-        '5. 合并结果',
-      ],
-      tools: ['Agent'],
-    }),
-  },
-
-  'compose:new-skill': {
-    name: 'compose:new-skill',
-    description: '编写新技�',
-    category: 'meta',
-    triggers: ['new skill', 'create skill', 'skill'],
-    handler: async (input, context) => ({
-      instructions: [
-        '1. 定义技能名称和描述',
-        '2. 设计触发条件',
-        '3. 编写执行逻辑',
-        '4. 测试技�',
-        '5. 注册技�',
-      ],
-      tools: ['FileWrite', 'FileEdit'],
-    }),
-  },
-
-  'compose:design': {
-    name: 'compose:design',
-    description: '设计优先的 Compose 编排流程',
-    category: 'collaborate',
-    triggers: ['design first', 'spec plan', 'compose design', '先设计', '设计再编码', '编排'],
-    handler: async (input, context) => ({
-      instructions: [
-        '1. 使用 Compose 工具生成 SPEC，明确目标、约束、验收标准和风险',
-        '2. 基于 SPEC 生成可拓扑排序的 PLAN，先设计再编码',
-        '3. 按步骤 IMPLEMENT，并将产物写入 .claude/memory/compose/<runId>/',
-        '4. 执行 VERIFY，检查验收标准并记录失败项',
-        '5. 将 spec.json、plan.json、verify.json 和 transcript.md 作为可追溯上下文保留',
-      ],
-      tools: ['Compose', 'FileRead', 'FileWrite', 'TodoWrite'],
-    }),
-  },
-
-  'compose:multiagent': {
-    name: 'compose:multiagent',
-    description: 'Claude Code 风格多智能体协作编排',
-    category: 'collaborate',
-    triggers: ['multiagent', 'multi-agent', 'swarm', 'coordinator', '多智能体', '协作', '分派'],
-    handler: async (input, context) => ({
-      instructions: [
-        '1. 将任务拆成自包含 worker prompt，标注 readOnly、agentType 和交付物',
-        '2. 使用 Coordinator 工具分派任务：只读任务并行，写任务串行',
-        '3. 每个 worker 必须产出结构化结果，Coordinator 只综合，不替 worker 实现',
-        '4. 汇总 <task-notification> XML，说明 actor、状态、产物和错误',
-        '5. 最终答复只基于 worker 结果和验证证据合成',
-      ],
-      tools: ['Coordinator', 'Agent', 'TodoWrite'],
-    }),
-  },
+function skill(name, description, category, triggers, instructions, tools) {
+  return {
+    name,
+    description,
+    category,
+    triggers,
+    handler: async () => ({ instructions, tools }),
+  }
 }
 
 /**
- * 组合模式管理
-   * - 管理技能库
- * - 根据输入选择技
-   * - 执行技能工作流
+ * 缁勫悎妯″紡绠＄悊
+   * - 绠＄悊鎶€鑳藉簱
+ * - 鏍规嵁杈撳叆閫夋嫨鎶€
+   * - 鎵ц鎶€鑳藉伐浣滄祦
  */
 export class ComposeMode extends EventEmitter {
   constructor() {
@@ -288,7 +126,7 @@ export class ComposeMode extends EventEmitter {
   }
 
   /**
-   * 注册内置技�?   */
+   * 娉ㄥ唽鍐呯疆鎶€锟?   */
   _registerBuiltin() {
     for (const [name, def] of Object.entries(BUILTIN_SKILLS)) {
       this.skills.set(name, { ...def })
@@ -296,7 +134,7 @@ export class ComposeMode extends EventEmitter {
   }
 
   /**
-   * 注册自定义技�?   */
+   * 娉ㄥ唽鑷畾涔夋妧锟?   */
   registerSkill(name, definition) {
     if (this.skills.has(name)) {
       throw new Error(`Skill "${name}" already exists`)
@@ -311,19 +149,19 @@ export class ComposeMode extends EventEmitter {
   }
 
   /**
-   * 获取技能定�?   */
+   * 鑾峰彇鎶€鑳藉畾锟?   */
   getSkill(name) {
     return this.skills.get(name)
   }
 
   /**
-   * 列出所有技�?   */
+   * 鍒楀嚭鎵€鏈夋妧锟?   */
   listSkills() {
     return Array.from(this.skills.values())
   }
 
   /**
-   * 按类别列出技�?   */
+   * 鎸夌被鍒垪鍑烘妧锟?   */
   listSkillsByCategory() {
     const categories = {}
     for (const skill of this.skills.values()) {
@@ -334,9 +172,9 @@ export class ComposeMode extends EventEmitter {
   }
 
   /**
-   * 根据输入匹配技
-   * @param {string} input - 用户输入
-   * @returns {SkillDefinition|null} 匹配的技�?   */
+   * 鏍规嵁杈撳叆鍖归厤鎶€
+   * @param {string} input - 鐢ㄦ埛杈撳叆
+   * @returns {SkillDefinition|null} 鍖归厤鐨勬妧锟?   */
   matchSkill(input) {
     const lower = input.toLowerCase()
     for (const skill of this.skills.values()) {
@@ -350,9 +188,9 @@ export class ComposeMode extends EventEmitter {
   }
 
   /**
-   * 根据 Compose 模式的技能列表匹
-   * @param {string} input - 用户输入
-   * @returns {SkillDefinition|null} 匹配的技�?   */
+   * 鏍规嵁 Compose 妯″紡鐨勬妧鑳藉垪琛ㄥ尮
+   * @param {string} input - 鐢ㄦ埛杈撳叆
+   * @returns {SkillDefinition|null} 鍖归厤鐨勬妧锟?   */
   matchFromComposeSkills(input) {
     const composeSkills = this.registry.getSkills('compose')
     const lower = input.toLowerCase()
@@ -371,11 +209,11 @@ export class ComposeMode extends EventEmitter {
   }
 
   /**
-   * 执行技
-   * @param {string} skillName - 技能名
-   * @param {object} input - 输入参数
-   * @param {object} context - 上下文（tools, session, etc.
-   * @returns {Promise<object>} 执行结果
+   * 鎵ц鎶€
+   * @param {string} skillName - 鎶€鑳藉悕
+   * @param {object} input - 杈撳叆鍙傛暟
+   * @param {object} context - 涓婁笅鏂囷紙tools, session, etc.
+   * @returns {Promise<object>} 鎵ц缁撴灉
    */
   async executeSkill(skillName, input, context = {}) {
     const skill = this.skills.get(skillName)
@@ -396,9 +234,9 @@ export class ComposeMode extends EventEmitter {
   }
 
   /**
-   * 自动选择并执行技
-   * @param {string} input - 用户输入
-   * @param {object} context - 上下
+   * 鑷姩閫夋嫨骞舵墽琛屾妧
+   * @param {string} input - 鐢ㄦ埛杈撳叆
+   * @param {object} context - 涓婁笅
    * @returns {Promise<{ skill: string, result: object } | null>}
    */
   async autoExecute(input, context) {
@@ -410,7 +248,7 @@ export class ComposeMode extends EventEmitter {
   }
 
   /**
-   * 获取技能帮助信�?   */
+   * 鑾峰彇鎶€鑳藉府鍔╀俊锟?   */
   getSkillsHelp() {
     const categories = this.listSkillsByCategory()
     const lines = ['', '  Compose Skills', '']
@@ -435,11 +273,11 @@ export class ComposeMode extends EventEmitter {
   }
 }
 
-// 单例
+// 鍗曚緥
 let _instance = null
 
 /**
- * 获取组合模式管理器单�? */
+ * 鑾峰彇缁勫悎妯″紡绠＄悊鍣ㄥ崟锟? */
 export function getComposeMode() {
   if (!_instance) {
     _instance = new ComposeMode()
@@ -448,7 +286,7 @@ export function getComposeMode() {
 }
 
 /**
- * 重置组合模式管理器（用于测试�? */
+ * 閲嶇疆缁勫悎妯″紡绠＄悊鍣紙鐢ㄤ簬娴嬭瘯锟? */
 export function resetComposeMode() {
   _instance = null
 }

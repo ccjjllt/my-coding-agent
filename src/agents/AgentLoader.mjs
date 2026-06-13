@@ -1,4 +1,4 @@
-import { readdir, readFile, stat } from 'fs/promises'
+﻿import { readdir, readFile, stat } from 'fs/promises'
 import { basename, extname, join } from 'path'
 import { homedir } from 'os'
 import { AgentMode } from './AgentRegistry.mjs'
@@ -11,7 +11,7 @@ function isMissingPathError(err) {
 export class AgentLoader {
   constructor(options = {}) {
     this.cwd = options.cwd || process.cwd()
-    this.globalDir = options.globalDir || join(homedir(), '.config', 'mimocode')
+    this.globalDir = options.globalDir || join(homedir(), '.config', 'chovy')
     this.legacyGlobalDir = options.legacyGlobalDir || join(homedir(), '.config', 'cc')
   }
 
@@ -21,7 +21,7 @@ export class AgentLoader {
     agents.push(...await this._loadFromDirectory(join(this.legacyGlobalDir, 'agents')))
     agents.push(...await this._loadFromDirectory(join(this.globalDir, 'agents')))
     agents.push(...await this._loadFromDirectory(join(this.cwd, '.cc', 'agents')))
-    agents.push(...await this._loadFromDirectory(join(this.cwd, '.mimocode', 'agents')))
+    agents.push(...await this._loadFromDirectory(join(this.cwd, '.chovy', 'agents')))
     agents.push(...await this._loadFromDirectory(join(this.cwd, 'agents')))
 
     if (config?.agent) {

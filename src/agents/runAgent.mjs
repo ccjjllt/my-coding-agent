@@ -84,7 +84,7 @@ function buildAgentSystemPrompt(agentDef, options = {}) {
 
   const basePrompt = buildAgentPrompt(agentSpecificPrompt, agentTools, {
     cwd: options.cwd || process.cwd(),
-    omitClaudeMd: agentDef.omitClaudeMd || false,
+    omitProjectInstructions: agentDef.omitProjectInstructions || false,
   })
   parts.push(basePrompt)
 

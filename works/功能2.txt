@@ -57,7 +57,7 @@ QueryEngine.ts
 query.ts
   ├── 计算Token数量
   ├── 检查是否需要Auto Compact
-  ├── 追加内存文件（CLAUDE.md等）
+  ├── 追加内存文件（AGENTS.md等）
   ├── 调用 claude.messages.create()  # API请求
   ├── 处理流式响应
   ├── 提取 tool_use / text 块

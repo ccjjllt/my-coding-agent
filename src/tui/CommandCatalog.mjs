@@ -45,7 +45,7 @@ export const BUILTIN_COMMANDS = [
   { name: 'plan', description: 'Toggle plan mode', category: COMMAND_CATEGORIES.WORKFLOW, method: 'cmdPlan' },
   { name: 'think', description: 'Set thinking/system hint', aliases: ['thinking'], category: COMMAND_CATEGORIES.WORKFLOW, method: 'cmdThink', usage: '/think [text|off]' },
   { name: 'review', description: 'Review changes', category: COMMAND_CATEGORIES.WORKFLOW, method: 'cmdReview', usage: '/review [path]' },
-  { name: 'init', description: 'Create AGENTS.md/CLAUDE.md guidance', category: COMMAND_CATEGORIES.WORKFLOW, method: 'cmdInit', keybind: '<leader>i' },
+  { name: 'init', description: 'Create AGENTS.md project guidance', category: COMMAND_CATEGORIES.WORKFLOW, method: 'cmdInit', keybind: '<leader>i' },
   { name: 'memory', description: 'Show stored memories', category: COMMAND_CATEGORIES.WORKFLOW, method: 'cmdMemory' },
   { name: 'dream', description: 'Run memory consolidation', category: COMMAND_CATEGORIES.WORKFLOW, method: 'cmdDream' },
   { name: 'distill', description: 'Mine repeated workflows', category: COMMAND_CATEGORIES.WORKFLOW, method: 'cmdDistill' },

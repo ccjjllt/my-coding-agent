@@ -8,7 +8,7 @@
 //   4. Verify    - independent verifier confirms acceptance
 //
 // Each phase persists its artifact under
-//   .claude/memory/compose/<runId>/{spec,plan,verify}.md
+//   .chovy/memory/compose/<runId>/{spec,plan,verify}.md
 // so context can be reloaded across sessions and so the user can
 // inspect the design before code is touched.
 // ============================================================
@@ -201,7 +201,7 @@ function validatePlan(plan) {
 export class ComposeRun {
   constructor(options = {}) {
     this.cwd = options.cwd || process.cwd()
-    this.baseDir = options.baseDir || join(this.cwd, '.claude', 'memory', 'compose')
+    this.baseDir = options.baseDir || join(this.cwd, '.chovy', 'memory', 'compose')
     this.runId = options.runId || newRunId()
     this.dir = join(this.baseDir, this.runId)
     this.llm = options.llm || createLLMClient({ providerKey: options.providerKey, model: options.model })

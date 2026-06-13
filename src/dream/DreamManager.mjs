@@ -1,6 +1,6 @@
-// ============================================================
+﻿// ============================================================
 // DreamManager - Memory consolidation
-// Inspired by MiMo-Code dream.txt + cc-haha memdir.
+// Chovy dream-mode memory manager.
 //
 // Workflow:
 //   Phase 0  locate memory tree + sessions
@@ -197,7 +197,7 @@ export class DreamManager {
   }
 
   _resolveBaseDir(cwd) {
-    return this.baseDirOverride || join(cwd, '.claude', 'memory')
+    return this.baseDirOverride || join(cwd, '.chovy', 'memory')
   }
 
   /**

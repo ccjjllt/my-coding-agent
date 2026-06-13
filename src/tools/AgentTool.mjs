@@ -1,5 +1,5 @@
-// ============================================================
-// AgentTool — 启动子 Agent（完整版）
+﻿// ============================================================
+// AgentTool 鈥?鍚姩瀛?Agent锛堝畬鏁寸増锛?
 // ============================================================
 
 import { buildTool } from '../types/index.mjs'
@@ -29,7 +29,7 @@ Available agent types:
 - Explore: Fast read-only code search. Use for finding files, patterns, understanding codebases. Very fast (Haiku model).
 - Plan: Software architect. Produces implementation plans with critical files and risks. Read-only.
 - verification: Adversarial verification specialist. Runs in background. Checks correctness, completeness, regressions.
-- claude-code-guide: Documentation lookup. Answers questions about Claude Code features.
+- chovy-code-guide: Documentation lookup. Answers questions about Chovy Code features.
 
 When to use:
 - Fan out independent work to multiple agents in parallel
@@ -51,7 +51,7 @@ When to use:
       },
       subagent_type: {
         type: 'string',
-        description: 'Agent type. Built-ins include general-purpose, Explore, Plan, verification, claude-code-guide; project custom agents are also allowed.',
+        description: 'Agent type. Built-ins include general-purpose, Explore, Plan, verification, chovy-code-guide; project custom agents are also allowed.',
       },
       model: {
         type: 'string',
@@ -85,7 +85,7 @@ When to use:
 
     const agentType = input.subagent_type || 'general-purpose'
 
-    // 1. 查找 Agent 定义
+    // 1. 鏌ユ壘 Agent 瀹氫箟
     const configuredAgent = await getConfiguredAgent(agentType, context)
     const agentDef = mergeAgentDef(
       getBuiltInAgent(agentType) || getAgentDefinition(agentType, context.cwd || process.cwd()),
@@ -94,20 +94,20 @@ When to use:
 
     if (!agentDef) {
       return {
-        output: `Unknown agent type: "${agentType}". Available: general-purpose, Explore, Plan, verification, claude-code-guide`,
+        output: `Unknown agent type: "${agentType}". Available: general-purpose, Explore, Plan, verification, chovy-code-guide`,
         isError: true,
       }
     }
 
-    // 2. 显示颜色
+    // 2. 鏄剧ず棰滆壊
     const color = agentDef.color || AGENT_COLORS[agentType] || 'white'
 
-    // 3. 后台执行
+    // 3. 鍚庡彴鎵ц
     if (input.run_in_background || agentDef.background) {
       return await runInBackground(agentDef, input, context, onProgress)
     }
 
-    // 4. 同步执行
+    // 4. 鍚屾鎵ц
     const result = await runAgentSync({
       prompt: input.prompt,
       agentDef,
@@ -128,10 +128,10 @@ When to use:
 })
 
 /**
- * 后台执行 Agent
+ * 鍚庡彴鎵ц Agent
  */
 async function runInBackground(agentDef, input, context, onProgress) {
-  const baseDir = join(context.cwd || process.cwd(), '.claude', 'memory')
+  const baseDir = join(context.cwd || process.cwd(), '.chovy', 'memory')
   const acquired = acquireSpawnManager(baseDir, { factory: context?.spawnManagerFactory })
   const manager = acquired.manager
   let backgroundStarted = false

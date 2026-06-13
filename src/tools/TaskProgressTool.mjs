@@ -1,4 +1,4 @@
-import { buildTool } from '../types/index.mjs'
+﻿import { buildTool } from '../types/index.mjs'
 import { TaskProgressManager } from '../memory/TaskProgressManager.mjs'
 import { join } from 'path'
 
@@ -28,7 +28,7 @@ export const TaskProgressTool = buildTool({
   searchHint: 'task progress track status',
 
   call: async (input, context) => {
-    const baseDir = join(context.cwd, '.claude', 'memory')
+    const baseDir = join(context.cwd, '.chovy', 'memory')
     const manager = new TaskProgressManager(baseDir)
     
     const sessionId = 'current'

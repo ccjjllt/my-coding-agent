@@ -1,4 +1,4 @@
-import { join } from 'path'
+﻿import { join } from 'path'
 
 import { buildTool } from '../types/index.mjs'
 import { TaskRegistry } from '../task/TaskRegistry.mjs'
@@ -39,7 +39,7 @@ export const TaskTool = buildTool({
   searchHint: 'task create list start done block',
 
   call: async (input, context) => {
-    const baseDir = join(context.cwd, '.claude', 'memory', 'tasks')
+    const baseDir = join(context.cwd, '.chovy', 'memory', 'tasks')
     const registry = new TaskRegistry(baseDir)
     const op = input.operation
     const sessionId = op.session_id || context.sessionId || 'current'

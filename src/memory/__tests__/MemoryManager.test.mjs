@@ -1,4 +1,4 @@
-import { describe, it, before, after } from 'node:test'
+﻿import { describe, it, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { MemoryManager } from '../MemoryManager.mjs'
 import { existsSync, mkdtempSync, rmSync } from 'fs'
@@ -106,7 +106,7 @@ describe('MemoryManager', () => {
   it('persists and reloads a large project memory set without losing critical entries', async () => {
     const soakDir = mkdtempSync(join(tmpdir(), 'memmgr-soak-'))
     const projectPath = join(soakDir, 'project')
-    const memDir = join(soakDir, '.claude', 'memory')
+    const memDir = join(soakDir, '.chovy', 'memory')
 
     const writer = new MemoryManager(memDir)
     try {

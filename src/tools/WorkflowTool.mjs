@@ -1,4 +1,4 @@
-// ============================================================
+﻿// ============================================================
 // WorkflowTool - multi-agent workflow orchestration tool.
 // ============================================================
 
@@ -55,7 +55,7 @@ export const WorkflowTool = buildTool({
   searchHint: 'workflow run orchestrate parallel',
 
   call: async (input, context) => {
-    const baseDir = join(context.cwd, '.claude', 'memory')
+    const baseDir = join(context.cwd, '.chovy', 'memory')
     const acquired = acquireManager(context, baseDir)
     const manager = acquired.manager
     const op = input.operation

@@ -30,14 +30,13 @@
     "LICENSE"
   ],
   "bin": {
-    "chovy": "./bin/agent.mjs",
-    "chovy-agent": "./bin/agent.mjs",
-    "chovy-tui": "./bin/tui.mjs",
-    "chovy-ppt": "./bin/ppt.mjs"
+    "chovy": "./bin/tui.mjs",
+    "chovycode": "./bin/tui.mjs",
+    "cc": "./bin/tui.mjs"
   },
   "scripts": {
-    "start": "node bin/agent.mjs",
-    "dev": "node --watch bin/agent.mjs",
+    "start": "node bin/tui.mjs",
+    "dev": "node --watch bin/tui.mjs",
     "test": "node --test src/**/*.test.mjs",
     "smoke:providers": "node scripts/provider-smoke.mjs",
     "smoke:providers:matrix": "node scripts/provider-smoke.mjs --matrix",

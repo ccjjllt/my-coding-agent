@@ -1,4 +1,4 @@
-import { describe, it, before, after } from 'node:test'
+﻿import { describe, it, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { estimateTokens } from '../TokenEstimator.mjs'
 import { getPressureLevel, getUsableTokens, isOverflow } from '../OverflowDetector.mjs'
@@ -16,7 +16,7 @@ describe('Smart Context Integration', () => {
   before(async () => {
     tempDir = mkdtempSync(join(tmpdir(), 'context-integration-'))
     
-    const memoryDir = join(tempDir, '.claude', 'memory', 'sessions', 'ses_1')
+    const memoryDir = join(tempDir, '.chovy', 'memory', 'sessions', 'ses_1')
     await mkdir(memoryDir, { recursive: true })
     await writeFile(join(memoryDir, 'checkpoint.md'), '# Checkpoint\n\n## Active Intent\nBuilding context system', 'utf-8')
     await writeFile(join(memoryDir, 'notes.md'), '## [2026-06-11]\nNote about context management', 'utf-8')
@@ -42,14 +42,14 @@ describe('Smart Context Integration', () => {
     assert.equal(isOverflow(tokens, model), false)
 
     // 3. Budgeted reading
-    const checkpointPath = join(tempDir, '.claude', 'memory', 'sessions', 'ses_1', 'checkpoint.md')
+    const checkpointPath = join(tempDir, '.chovy', 'memory', 'sessions', 'ses_1', 'checkpoint.md')
     const readResult = await readBudgeted(checkpointPath, 1000)
     assert.ok(readResult)
     assert.ok(readResult.text.includes('Building context system'))
     assert.equal(readResult.truncated, false)
 
     // 4. Context rebuild
-    const rebuilder = new ContextRebuilder(join(tempDir, '.claude', 'memory'))
+    const rebuilder = new ContextRebuilder(join(tempDir, '.chovy', 'memory'))
     const context = await rebuilder.rebuild('ses_1', model, ['Recent message'])
     assert.ok(context.length > 0)
     assert.ok(context.includes('Building context system'))
@@ -74,7 +74,7 @@ describe('Smart Context Integration', () => {
     assert.equal(isOverflow(highTokens, model), true)
 
     // BudgetedReader should handle truncation with small budget
-    const checkpointPath = join(tempDir, '.claude', 'memory', 'sessions', 'ses_1', 'checkpoint.md')
+    const checkpointPath = join(tempDir, '.chovy', 'memory', 'sessions', 'ses_1', 'checkpoint.md')
     const smallBudget = await readBudgeted(checkpointPath, 5)
     assert.ok(smallBudget)
     assert.ok(smallBudget.truncated)
@@ -95,7 +95,7 @@ describe('Smart Context Integration', () => {
 
   it('rebuilder handles missing session gracefully', async () => {
     const model = { contextWindow: 120000, maxOutputTokens: 8192 }
-    const rebuilder = new ContextRebuilder(join(tempDir, '.claude', 'memory'))
+    const rebuilder = new ContextRebuilder(join(tempDir, '.chovy', 'memory'))
     const context = await rebuilder.rebuild('ses_nonexistent', model)
     assert.equal(typeof context, 'string')
     assert.equal(context, '')

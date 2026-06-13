@@ -1,4 +1,4 @@
-import { buildTool } from '../types/index.mjs'
+﻿import { buildTool } from '../types/index.mjs'
 import { CheckpointManager } from '../memory/CheckpointManager.mjs'
 import { join } from 'path'
 
@@ -20,7 +20,7 @@ export const CheckpointLoadTool = buildTool({
   searchHint: 'checkpoint load restore session',
 
   call: async (input, context) => {
-    const baseDir = join(context.cwd, '.claude', 'memory')
+    const baseDir = join(context.cwd, '.chovy', 'memory')
     const manager = new CheckpointManager(baseDir)
     
     const content = await manager.load(input.sessionId)

@@ -1,5 +1,5 @@
-// ============================================================
-// System Prompt Builder — 5 层优先级 + 静态/动态分区
+﻿// ============================================================
+// System Prompt Builder 鈥?5 灞備紭鍏堢骇 + 闈欐€?鍔ㄦ€佸垎鍖?
 // ============================================================
 
 import { readFile } from 'fs/promises'
@@ -13,30 +13,30 @@ import {
 } from './constants.mjs'
 
 // ============================================================
-// 优先级枚举（数字越大优先级越低）
+// 浼樺厛绾ф灇涓撅紙鏁板瓧瓒婂ぇ浼樺厛绾ц秺浣庯級
 // ============================================================
 export const PRIORITY = {
-  OVERRIDE: 0,    // 覆盖一切（loop 模式等）
-  COORDINATOR: 1, // 多 Agent 协调
-  AGENT: 2,       // 子 Agent 专属指令
-  CUSTOM: 3,      // 用户 --system-prompt 传入
-  DEFAULT: 4,     // 标准 prompt + Append 追加
+  OVERRIDE: 0,    // 瑕嗙洊涓€鍒囷紙loop 妯″紡绛夛級
+  COORDINATOR: 1, // 澶?Agent 鍗忚皟
+  AGENT: 2,       // 瀛?Agent 涓撳睘鎸囦护
+  CUSTOM: 3,      // 鐢ㄦ埛 --system-prompt 浼犲叆
+  DEFAULT: 4,     // 鏍囧噯 prompt + Append 杩藉姞
 }
 
 // ============================================================
-// 默认系统 Prompt (Layer 4)
+// 榛樿绯荤粺 Prompt (Layer 4)
 // ============================================================
 
 /**
- * 构建默认系统提示词
- * 包含静态部分（被缓存）+ 动态部分（每次不同）
+ * 鏋勫缓榛樿绯荤粺鎻愮ず璇?
+ * 鍖呭惈闈欐€侀儴鍒嗭紙琚紦瀛橈級+ 鍔ㄦ€侀儴鍒嗭紙姣忔涓嶅悓锛?
  */
 export function buildDefaultPrompt(tools, options = {}) {
   const {
     cwd = process.cwd(),
     appendPrompt = '',
     gitStatus = null,
-    claudeMd = '',
+    projectInstructions = '',
     modelInfo = '',
     mcpServers = '',
     coordinatorPrompt = '',
@@ -49,7 +49,7 @@ export function buildDefaultPrompt(tools, options = {}) {
   const dynamicContent = buildDynamicPromptContent({
     cwd,
     gitStatus,
-    claudeMd,
+    projectInstructions,
     modelInfo,
     mcpServers,
     appendPrompt,
@@ -63,7 +63,7 @@ export function buildDefaultPrompt(tools, options = {}) {
 }
 
 // ============================================================
-// Coordinator 系统 Prompt (Layer 1)
+// Coordinator 绯荤粺 Prompt (Layer 1)
 // ============================================================
 
 export function buildCoordinatorPrompt(teamContext = '') {
@@ -75,27 +75,27 @@ export function buildCoordinatorPrompt(teamContext = '') {
 }
 
 // ============================================================
-// Agent 系统 Prompt (Layer 2)
+// Agent 绯荤粺 Prompt (Layer 2)
 // ============================================================
 
 export function buildAgentPrompt(agentPrompt, tools, options = {}) {
-  const { cwd = process.cwd(), omitClaudeMd = false } = options
+  const { cwd = process.cwd() } = options
 
   const sections = []
 
-  // Agent 模板 + 专属指令
+  // Agent 妯℃澘 + 涓撳睘鎸囦护
   sections.push(AGENT_SYSTEM_PROMPT_TEMPLATE)
   if (agentPrompt) {
     sections.push(`## Your Specific Instructions\n${agentPrompt}`)
   }
 
-  // Agent 的工具列表
+  // Agent 鐨勫伐鍏峰垪琛?
   if (tools && tools.length) {
     const toolDesc = tools.map(t => `- **${t.name}**: ${t.description || ''}`).join('\n')
     sections.push(`## Available Tools\n${toolDesc}`)
   }
 
-  // Agent 的工作目录
+  // Agent 鐨勫伐浣滅洰褰?
   sections.push(`Working directory: ${cwd}`)
   sections.push(`Current date: ${new Date().toISOString().split('T')[0]}`)
 
@@ -103,7 +103,7 @@ export function buildAgentPrompt(agentPrompt, tools, options = {}) {
 }
 
 // ============================================================
-// 自定义系统 Prompt (Layer 3)
+// 鑷畾涔夌郴缁?Prompt (Layer 3)
 // ============================================================
 
 export function buildCustomPrompt(customSystemPrompt, appendPrompt) {
@@ -118,7 +118,7 @@ export function buildCustomPrompt(customSystemPrompt, appendPrompt) {
 }
 
 // ============================================================
-// 覆盖系统 Prompt (Layer 0)
+// 瑕嗙洊绯荤粺 Prompt (Layer 0)
 // ============================================================
 
 export function buildOverridePrompt(overridePrompt) {
@@ -126,30 +126,30 @@ export function buildOverridePrompt(overridePrompt) {
 }
 
 // ============================================================
-// 核心：构建有效的系统 Prompt (5 层优先级)
+// 鏍稿績锛氭瀯寤烘湁鏁堢殑绯荤粺 Prompt (5 灞備紭鍏堢骇)
 // ============================================================
 
 /**
- * 构建最终系统提示词
+ * 鏋勫缓鏈€缁堢郴缁熸彁绀鸿瘝
  *
- * 优先级（高→低）：
- *   Layer 0: Override System Prompt（loop 模式等覆盖一切）
- *   Layer 1: Coordinator System Prompt（多 Agent 协调）
- *   Layer 2: Agent System Prompt（子 Agent 专属指令）
- *   Layer 3: Custom System Prompt（用户通过 --system-prompt 传入）
- *   Layer 4: Default System Prompt（标准 prompt + Append 追加）
+ * 浼樺厛绾э紙楂樷啋浣庯級锛?
+ *   Layer 0: Override System Prompt锛坙oop 妯″紡绛夎鐩栦竴鍒囷級
+ *   Layer 1: Coordinator System Prompt锛堝 Agent 鍗忚皟锛?
+ *   Layer 2: Agent System Prompt锛堝瓙 Agent 涓撳睘鎸囦护锛?
+ *   Layer 3: Custom System Prompt锛堢敤鎴烽€氳繃 --system-prompt 浼犲叆锛?
+ *   Layer 4: Default System Prompt锛堟爣鍑?prompt + Append 杩藉姞锛?
  *
- * 高优先级层覆盖低优先级层。非最高层的内容被截断并附加。
+ * 楂樹紭鍏堢骇灞傝鐩栦綆浼樺厛绾у眰銆傞潪鏈€楂樺眰鐨勫唴瀹硅鎴柇骞堕檮鍔犮€?
  *
  * @param {object} params
- * @param {Array}  params.tools - 工具列表
- * @param {string} params.cwd - 工作目录
+ * @param {Array}  params.tools - 宸ュ叿鍒楄〃
+ * @param {string} params.cwd - 宸ヤ綔鐩綍
  * @param {string} [params.overrideSystemPrompt] - Layer 0
  * @param {string} [params.coordinatorPrompt] - Layer 1
  * @param {string} [params.agentPrompt] - Layer 2
  * @param {string} [params.customSystemPrompt] - Layer 3
- * @param {string} [params.appendSystemPrompt] - Layer 4 追加
- * @returns {string} 最终系统提示词
+ * @param {string} [params.appendSystemPrompt] - Layer 4 杩藉姞
+ * @returns {string} 鏈€缁堢郴缁熸彁绀鸿瘝
  */
 export function buildEffectiveSystemPrompt({
   tools = [],
@@ -160,7 +160,7 @@ export function buildEffectiveSystemPrompt({
   customSystemPrompt = '',
   appendSystemPrompt = '',
 }) {
-  // Layer 0: Override — 完全覆盖
+  // Layer 0: Override 鈥?瀹屽叏瑕嗙洊
   if (overrideSystemPrompt) {
     return buildOverridePrompt(overrideSystemPrompt)
   }
@@ -189,13 +189,13 @@ export function buildEffectiveSystemPrompt({
 }
 
 // ============================================================
-// 辅助：读取 CLAUDE.md
+// Read Chovy project instructions.
 // ============================================================
 
-export async function readClaudeMd(cwd) {
+export async function readChovyProjectInstructions(cwd) {
   const paths = [
-    join(cwd, 'CLAUDE.md'),
-    join(cwd, '.claude', 'CLAUDE.md'),
+    join(cwd, 'AGENTS.md'),
+    join(cwd, '.chovy', 'AGENTS.md'),
   ]
 
   const contents = []
@@ -207,14 +207,14 @@ export async function readClaudeMd(cwd) {
       }
     } catch (err) {
       if (err?.code === 'ENOENT') continue
-      throw new Error(`Failed to read CLAUDE.md context from ${p}: ${err.message}`, { cause: err })
+      throw new Error(`Failed to read project instructions from ${p}: ${err.message}`, { cause: err })
     }
   }
   return contents.join('\n\n')
 }
 
 // ============================================================
-// 辅助：获取 Git 状态
+// 杈呭姪锛氳幏鍙?Git 鐘舵€?
 // ============================================================
 
 export function getGitStatus(cwd) {
@@ -234,7 +234,7 @@ export function getGitStatus(cwd) {
 }
 
 // ============================================================
-// 辅助：获取模型信息
+// 杈呭姪锛氳幏鍙栨ā鍨嬩俊鎭?
 // ============================================================
 
 export function getModelInfo(model) {

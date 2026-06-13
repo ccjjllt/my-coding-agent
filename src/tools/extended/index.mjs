@@ -35,7 +35,7 @@ const LegacyWebFetchTool = buildTool({
     const { url, format = 'text' } = input
     try {
       const response = await fetch(url, {
-        headers: { 'User-Agent': 'MiMo-Code/1.0' },
+        headers: { 'User-Agent': 'Chovy-Code/1.0' },
       })
       const content = await response.text()
       return { output: content.slice(0, 50000) }

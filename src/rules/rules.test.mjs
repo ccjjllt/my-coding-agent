@@ -1,4 +1,4 @@
-import { beforeEach, describe, it, mock } from 'node:test'
+﻿import { beforeEach, describe, it, mock } from 'node:test'
 import assert from 'node:assert'
 import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'fs'
 import { join } from 'path'
@@ -13,7 +13,7 @@ describe('RulesLoader', () => {
 
   beforeEach(() => {
     tempDir = mkdtempSync(join(tmpdir(), 'rules-test-'))
-    loader = new RulesLoader({ cwd: tempDir, globalDir: join(tempDir, 'global'), claudeDir: join(tempDir, '.claude') })
+    loader = new RulesLoader({ cwd: tempDir, globalDir: join(tempDir, 'global'), chovyDir: join(tempDir, '.chovy') })
   })
 
   it('loads AGENTS.md from the project directory', async () => {
@@ -27,7 +27,7 @@ describe('RulesLoader', () => {
     mkdirSync(subDir, { recursive: true })
     writeFileSync(join(tempDir, 'AGENTS.md'), '# Parent Rules')
 
-    const subLoader = new RulesLoader({ cwd: subDir, globalDir: join(tempDir, 'global'), claudeDir: join(tempDir, '.claude') })
+    const subLoader = new RulesLoader({ cwd: subDir, globalDir: join(tempDir, 'global'), chovyDir: join(tempDir, '.chovy') })
     const rules = await subLoader.loadProjectRules()
     assert.ok(rules.includes('Parent Rules'))
   })
@@ -81,7 +81,7 @@ describe('RulesLoader', () => {
   it('fails loudly when a rules path cannot be inspected', async () => {
     const blocker = join(tempDir, 'global')
     writeFileSync(blocker, 'not a directory')
-    const blockedLoader = new RulesLoader({ cwd: tempDir, globalDir: blocker, legacyGlobalDir: join(tempDir, 'legacy'), claudeDir: join(tempDir, '.claude') })
+    const blockedLoader = new RulesLoader({ cwd: tempDir, globalDir: blocker, legacyGlobalDir: join(tempDir, 'legacy'), chovyDir: join(tempDir, '.chovy') })
 
     await assert.rejects(
       () => blockedLoader.loadGlobalRules(),
@@ -184,7 +184,7 @@ describe('RulesManager', () => {
     manager = new RulesManager({
       cwd: tempDir,
       globalDir: join(tempDir, 'global'),
-      claudeDir: join(tempDir, '.claude'),
+      chovyDir: join(tempDir, '.chovy'),
     })
   })
 

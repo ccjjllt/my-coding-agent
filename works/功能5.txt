@@ -32,8 +32,8 @@ export const EXPLORE_AGENT: BuiltInAgentDefinition = {
   model: process.env.USER_TYPE === 'ant' ? 'inherit' : 'haiku',
   // Haiku速度是Opus的10倍，成本是1/10
 
-  // 跳过CLAUDE.md——Explore是只读搜索Agent，不需要项目规范
-  omitClaudeMd: true,
+  // 跳过AGENTS.md——Explore是只读搜索Agent，不需要项目规范
+  omitProjectInstructions: true,
   // 这一个配置就能省几千Token
 
   getSystemPrompt: () => getExploreSystemPrompt(),
@@ -61,7 +61,7 @@ cat tools/AgentTool/built-in/planAgent.ts
 
 角色定位不同："You are a software architect and planning specialist"
 输出有严格格式要求——每个Plan必须以"Critical Files for Implementation"结尾，列3-5个关键文件
-同样omitClaudeMd: true——Plan Agent可以自己Read CLAUDE.md，但不把它注入System Prompt，省Token
+同样omitProjectInstructions: true——Plan Agent可以自己Read AGENTS.md，但不把它注入System Prompt，省Token
 Verification Agent
 动手查看：
 

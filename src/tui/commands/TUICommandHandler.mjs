@@ -1,4 +1,4 @@
-// ============================================================
+﻿// ============================================================
 // Slash command execution for the Chovy TUI
 // ============================================================
 
@@ -271,7 +271,7 @@ export class TUICommandHandler {
   }
 
   async memory() {
-    const manager = getMemoryManager(resolve(this.runtime.cwd, '.claude', 'memory'))
+    const manager = getMemoryManager(resolve(this.runtime.cwd, '.chovy', 'memory'))
     const context = await manager.loadContext(this.runtime.cwd)
     this.app.addMessage('assistant', context || 'No memory context found.', { kind: 'memory' })
   }
@@ -282,7 +282,7 @@ export class TUICommandHandler {
       return
     }
     const { recallMemories } = await import('../../memory/MemoryRecall.mjs')
-    const matches = await recallMemories(query, resolve(this.runtime.cwd, '.claude', 'memory'), { limit: 8 })
+    const matches = await recallMemories(query, resolve(this.runtime.cwd, '.chovy', 'memory'), { limit: 8 })
     this.app.addMessage('assistant', matches.length
       ? matches.map(m => `${m.header.filename}\n${m.content.slice(0, 600)}`).join('\n\n---\n\n')
       : 'No matching memories.', { kind: 'memory' })

@@ -476,12 +476,12 @@ describe('ContextRebuilder', () => {
     tempDir = mkdtempSync(join(tmpdir(), 'rebuilder-test-'))
     
     // Create test files
-    const memoryDir = join(tempDir, '.claude', 'memory', 'sessions', 'ses_1')
+    const memoryDir = join(tempDir, '.chovy', 'memory', 'sessions', 'ses_1')
     await mkdir(memoryDir, { recursive: true })
     await writeFile(join(memoryDir, 'checkpoint.md'), '# Checkpoint\nActive: Test', 'utf-8')
     await writeFile(join(memoryDir, 'notes.md'), 'Note 1\nNote 2', 'utf-8')
     
-    rebuilder = new ContextRebuilder(join(tempDir, '.claude', 'memory'))
+    rebuilder = new ContextRebuilder(join(tempDir, '.chovy', 'memory'))
   })
 
   after(() => {
@@ -756,7 +756,7 @@ async buildSystemPrompt() {
       const { ContextRebuilder } = await import('../context/ContextRebuilder.mjs')
       const { join } = await import('path')
       
-      const baseDir = join(this.cwd, '.claude', 'memory')
+      const baseDir = join(this.cwd, '.chovy', 'memory')
       this._contextRebuilder = new ContextRebuilder(baseDir)
       
       // 鑾峰彇鏈€杩戞秷鎭敤浜庝笂涓嬫枃閲嶅缓
@@ -813,7 +813,7 @@ describe('Smart Context Integration', () => {
     tempDir = mkdtempSync(join(tmpdir(), 'context-integration-'))
     
     // Create test memory structure
-    const memoryDir = join(tempDir, '.claude', 'memory', 'sessions', 'ses_1')
+    const memoryDir = join(tempDir, '.chovy', 'memory', 'sessions', 'ses_1')
     await mkdir(memoryDir, { recursive: true })
     await writeFile(join(memoryDir, 'checkpoint.md'), '# Checkpoint\n\n## Active Intent\nBuilding context system', 'utf-8')
     await writeFile(join(memoryDir, 'notes.md'), '## [2026-06-11]\nNote about context management', 'utf-8')
@@ -834,12 +834,12 @@ describe('Smart Context Integration', () => {
     assert.ok(pressure >= 0)
 
     // 3. Budgeted reading
-    const checkpointPath = join(tempDir, '.claude', 'memory', 'sessions', 'ses_1', 'checkpoint.md')
+    const checkpointPath = join(tempDir, '.chovy', 'memory', 'sessions', 'ses_1', 'checkpoint.md')
     const result = await BudgetedReader.readBudgeted(checkpointPath, 1000)
     assert.ok(result.text.includes('Building context system'))
 
     // 4. Context rebuild
-    const rebuilder = new ContextRebuilder(join(tempDir, '.claude', 'memory'))
+    const rebuilder = new ContextRebuilder(join(tempDir, '.chovy', 'memory'))
     const context = await rebuilder.rebuild('ses_1', model, ['Recent message'])
     assert.ok(context.length > 0)
 

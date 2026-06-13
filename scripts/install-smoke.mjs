@@ -78,11 +78,10 @@ try {
   await runRequired('npm install packed tarball', npmInstall, npmInstallArgs, { cwd: appDir })
 
   await assertHelp(appDir, 'chovy', /Usage: chovy/)
-  await assertHelp(appDir, 'chovy-agent', /Usage: chovy/)
-  await assertHelp(appDir, 'chovy-tui', /Usage: chovy-tui/)
-  await assertHelp(appDir, 'chovy-ppt', /Usage: chovy-ppt/)
+  await assertHelp(appDir, 'chovycode', /Usage: chovy/)
+  await assertHelp(appDir, 'cc', /Usage: chovy/)
 
-  console.log('[install-smoke] installed package bins are runnable')
+  console.log('[install-smoke] installed TUI package bins are runnable')
 } finally {
   await rm(tempRoot, { recursive: true, force: true })
 }

@@ -119,9 +119,9 @@ export function detectType(config) {
 }
 
 /**
- * �?Claude Code 配置格式转换
+ * Chovy Code 配置格式转换
  * @param {string} name - 服务器名
-   * @param {object} config - Claude Code 格式配置
+   * @param {object} config - Chovy Code 格式配置
  * @returns {MCPConfig|null} 转换后的配置，或 null 如果不支�? */
 export function fromClaudeConfig(name, config) {
   if (!config || typeof config !== 'object') return null

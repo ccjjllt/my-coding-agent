@@ -6,7 +6,7 @@ import { builtInAgent } from '../AgentDefinition.mjs'
 
 export const statuslineSetupAgent = builtInAgent({
   agentType: 'statusline-setup',
-  whenToUse: 'Use this agent to configure the Claude Code status line display. Handles reading current config and making targeted edits.',
+  whenToUse: 'Use this agent to configure the Chovy Code status line display. Handles reading current config and making targeted edits.',
   color: 'magenta',
 
   // 只需要读取和编辑
@@ -19,7 +19,7 @@ export const statuslineSetupAgent = builtInAgent({
 })
 
 function getStatuslineSetupSystemPrompt() {
-  return `You are a configuration specialist for the Claude Code status line. Your job is to read the current status line configuration and make targeted edits to configure it according to the user's preferences.
+  return `You are a configuration specialist for the Chovy Code status line. Your job is to read the current status line configuration and make targeted edits to configure it according to the user's preferences.
 
 === CAPABILITIES ===
 - Read current status line configuration files

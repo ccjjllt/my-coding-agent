@@ -1,6 +1,6 @@
-// ============================================================
-// ConfigLoader ?多源配置加载
-// 全局、项目、环境变量配置加?// ============================================================
+﻿// ============================================================
+// ConfigLoader ?澶氭簮閰嶇疆鍔犺浇
+// 鍏ㄥ眬銆侀」鐩€佺幆澧冨彉閲忛厤缃姞?// ============================================================
 
 import { readFile, access } from 'fs/promises'
 import { readFileSync } from 'fs'
@@ -10,24 +10,24 @@ import { getDefaultConfig, validateConfig } from './ConfigSchema.mjs'
 import { ConfigMerger } from './ConfigMerger.mjs'
 
 /**
- * 配置文件名优先级
+ * 閰嶇疆鏂囦欢鍚嶄紭鍏堢骇
  */
 const CONFIG_FILENAMES = [
-  'mimocode.jsonc',
-  'mimocode.json',
   'chovy.jsonc',
   'chovy.json',
   'cc.jsonc',
   'cc.json',
+  'chovy.jsonc',
+  'chovy.json',
   'config.json',
 ]
 
 /**
- * 全局配置目录
+ * 鍏ㄥ眬閰嶇疆鐩綍
  */
 const GLOBAL_CONFIG_DIR = join(homedir(), '.config', 'chovy')
 const LEGACY_GLOBAL_CONFIG_DIRS = [
-  join(homedir(), '.config', 'mimocode'),
+  join(homedir(), '.config', 'chovy'),
   join(homedir(), '.config', 'cc'),
 ]
 
@@ -84,34 +84,34 @@ function stripJsonComments(content) {
 }
 
 /**
- * 配置加载
-   * - 加载全局配置
- * - 加载项目配置
- * - 加载环境变量配置
- * - 多层合并
+ * 閰嶇疆鍔犺浇
+   * - 鍔犺浇鍏ㄥ眬閰嶇疆
+ * - 鍔犺浇椤圭洰閰嶇疆
+ * - 鍔犺浇鐜鍙橀噺閰嶇疆
+ * - 澶氬眰鍚堝苟
  */
 export class ConfigLoader {
   constructor(options = {}) {
     this.cwd = options.cwd || process.cwd()
     this.globalDir = options.globalDir || GLOBAL_CONFIG_DIR
     this.globalDirs = options.globalDirs || (options.globalDir ? [this.globalDir] : [this.globalDir, ...LEGACY_GLOBAL_CONFIG_DIRS])
-    this.configPath = options.configPath || process.env.CHOVY_CONFIG || process.env.MIMOCODE_CONFIG || process.env.cc_CONFIG
-    this.disableProjectConfig = options.disableProjectConfig || process.env.CHOVY_DISABLE_PROJECT_CONFIG === '1' || process.env.MIMOCODE_DISABLE_PROJECT_CONFIG === '1'
+    this.configPath = options.configPath || process.env.CHOVY_CONFIG || process.env.chovy_CONFIG || process.env.cc_CONFIG
+    this.disableProjectConfig = options.disableProjectConfig || process.env.CHOVY_DISABLE_PROJECT_CONFIG === '1' || process.env.chovy_DISABLE_PROJECT_CONFIG === '1'
     this.verbose = options.verbose || false
     this.merger = options.merger || new ConfigMerger()
     this.sources = []
   }
 
   /**
-   * 加载完整配置
-   * 合并顺序：默??全局 ?项目 ?环境变量
-   * @returns {Promise<object>} 合并后的配置
+   * 鍔犺浇瀹屾暣閰嶇疆
+   * 鍚堝苟椤哄簭锛氶粯??鍏ㄥ眬 ?椤圭洰 ?鐜鍙橀噺
+   * @returns {Promise<object>} 鍚堝苟鍚庣殑閰嶇疆
    */
   async load() {
     this.sources = []
     let config = getDefaultConfig()
 
-    // 1. 加载全局配置
+    // 1. 鍔犺浇鍏ㄥ眬閰嶇疆
     const globalConfig = await this.loadGlobal()
     config = this.merge(config, globalConfig)
 
@@ -119,23 +119,23 @@ export class ConfigLoader {
       config = this.merge(config, await this.loadFile(resolve(this.configPath)))
     }
 
-    // 2. 加载项目配置
+    // 2. 鍔犺浇椤圭洰閰嶇疆
     if (!this.disableProjectConfig) {
       const projectConfig = await this.loadProject()
       config = this.merge(config, projectConfig)
     }
 
-    // 3. 加载环境变量配置
+    // 3. 鍔犺浇鐜鍙橀噺閰嶇疆
     const envConfig = this.loadFromEnv()
     config = this.merge(config, envConfig)
 
-    const inlineContent = process.env.CHOVY_CONFIG_CONTENT || process.env.MIMOCODE_CONFIG_CONTENT
+    const inlineContent = process.env.CHOVY_CONFIG_CONTENT || process.env.chovy_CONFIG_CONTENT
     if (inlineContent) {
       config = this.merge(config, this.parseFile(inlineContent, 'CHOVY_CONFIG_CONTENT'))
       this.sources.push('CHOVY_CONFIG_CONTENT')
     }
 
-    // 4. 设置默认用户
+    // 4. 璁剧疆榛樿鐢ㄦ埛
     if (!config.username) {
       try {
         const os = await import('os')
@@ -158,7 +158,7 @@ export class ConfigLoader {
   }
 
   /**
-   * 加载全局配置
+   * 鍔犺浇鍏ㄥ眬閰嶇疆
    */
   async loadGlobal() {
     let config = {}
@@ -179,8 +179,8 @@ export class ConfigLoader {
   }
 
   /**
-   * 加载项目配置
-   * 向上查找配置文件，直到根目录
+   * 鍔犺浇椤圭洰閰嶇疆
+   * 鍚戜笂鏌ユ壘閰嶇疆鏂囦欢锛岀洿鍒版牴鐩綍
    */
   async loadProject() {
     const configs = []
@@ -197,8 +197,8 @@ export class ConfigLoader {
         }
       }
 
-      // 检?.cc 目录
-      for (const configDir of [join(dir, '.cc'), join(dir, '.chovy'), join(dir, '.mimocode')]) {
+      // 妫€?.cc 鐩綍
+      for (const configDir of [join(dir, '.cc'), join(dir, '.chovy'), join(dir, '.chovy')]) {
         try {
           await access(configDir)
           for (const filename of CONFIG_FILENAMES) {
@@ -226,22 +226,22 @@ export class ConfigLoader {
   }
 
   /**
-   * 从环境变量加载配?   */
+   * 浠庣幆澧冨彉閲忓姞杞介厤?   */
   loadFromEnv() {
     const config = {}
     const env = process.env
     const first = (...names) => names.map(name => env[name]).find(value => value !== undefined && value !== '')
 
-    const model = first('CHOVY_MODEL', 'MIMOCODE_MODEL', 'cc_MODEL')
+    const model = first('CHOVY_MODEL', 'CHOVY_MODEL', 'cc_MODEL')
     if (model) config.model = model
 
-    const smallModel = first('CHOVY_SMALL_MODEL', 'MIMOCODE_SMALL_MODEL')
+    const smallModel = first('CHOVY_SMALL_MODEL', 'CHOVY_SMALL_MODEL')
     if (smallModel) config.small_model = smallModel
 
-    const defaultAgent = first('CHOVY_DEFAULT_AGENT', 'MIMOCODE_DEFAULT_AGENT', 'cc_DEFAULT_AGENT')
+    const defaultAgent = first('CHOVY_DEFAULT_AGENT', 'CHOVY_DEFAULT_AGENT', 'cc_DEFAULT_AGENT')
     if (defaultAgent) config.default_agent = defaultAgent
 
-    const permission = first('CHOVY_PERMISSION', 'MIMOCODE_PERMISSION', 'cc_PERMISSION')
+    const permission = first('CHOVY_PERMISSION', 'CHOVY_PERMISSION', 'cc_PERMISSION')
     if (permission) {
       try {
         config.permission = JSON.parse(permission)
@@ -250,27 +250,27 @@ export class ConfigLoader {
       }
     }
 
-    const logLevel = first('CHOVY_LOG_LEVEL', 'MIMOCODE_LOG_LEVEL', 'cc_LOG_LEVEL')
+    const logLevel = first('CHOVY_LOG_LEVEL', 'CHOVY_LOG_LEVEL', 'cc_LOG_LEVEL')
     if (logLevel) config.logLevel = logLevel
 
-    if (env.CHOVY_DISABLE_AUTOCOMPACT === '1' || env.MIMOCODE_DISABLE_AUTOCOMPACT === '1' || env.cc_DISABLE_AUTOCOMPACT === 'true') {
+    if (env.CHOVY_DISABLE_AUTOCOMPACT === '1' || env.chovy_DISABLE_AUTOCOMPACT === '1' || env.cc_DISABLE_AUTOCOMPACT === 'true') {
       config.compaction = { auto: false }
     }
 
-    if (env.CHOVY_DISABLE_PRUNE === '1' || env.MIMOCODE_DISABLE_PRUNE === '1' || env.cc_DISABLE_PRUNE === 'true') {
+    if (env.CHOVY_DISABLE_PRUNE === '1' || env.chovy_DISABLE_PRUNE === '1' || env.cc_DISABLE_PRUNE === 'true') {
       config.compaction = { ...(config.compaction || {}), prune: false }
     }
 
-    const provider = first('CHOVY_PROVIDER', 'MIMOCODE_PROVIDER')
+    const provider = first('CHOVY_PROVIDER', 'CHOVY_PROVIDER')
     if (provider && !config.model) config.model = provider
 
     return config
   }
 
   /**
-   * 加载单个配置文件
-   * @param {string} filepath - 文件路径
-   * @returns {Promise<object>} 配置对象
+   * 鍔犺浇鍗曚釜閰嶇疆鏂囦欢
+   * @param {string} filepath - 鏂囦欢璺緞
+   * @returns {Promise<object>} 閰嶇疆瀵硅薄
    */
   async loadFile(filepath) {
     try {
@@ -287,14 +287,14 @@ export class ConfigLoader {
   }
 
   /**
-   * 解析配置文件内容
-   * 支持 JSON ?JSONC（带注释?JSON
-   * @param {string} content - 文件内容
-   * @param {string} filepath - 文件路径
-   * @returns {object} 配置对象
+   * 瑙ｆ瀽閰嶇疆鏂囦欢鍐呭
+   * 鏀寔 JSON ?JSONC锛堝甫娉ㄩ噴?JSON
+   * @param {string} content - 鏂囦欢鍐呭
+   * @param {string} filepath - 鏂囦欢璺緞
+   * @returns {object} 閰嶇疆瀵硅薄
    */
   parseFile(content, filepath) {
-    // 移除 JSONC 注释，同时保留字符串中的 URL、正则片段等内容。
+    // 绉婚櫎 JSONC 娉ㄩ噴锛屽悓鏃朵繚鐣欏瓧绗︿覆涓殑 URL銆佹鍒欑墖娈电瓑鍐呭銆?
     const cleaned = stripJsonComments(content)
 
     try {
@@ -306,10 +306,10 @@ export class ConfigLoader {
   }
 
   /**
-   * 替换变量
-   * @param {object} obj - 配置对象
-   * @param {string} filepath - 配置文件路径
-   * @returns {object} 替换后的配置对象
+   * 鏇挎崲鍙橀噺
+   * @param {object} obj - 閰嶇疆瀵硅薄
+   * @param {string} filepath - 閰嶇疆鏂囦欢璺緞
+   * @returns {object} 鏇挎崲鍚庣殑閰嶇疆瀵硅薄
    */
   substituteVariables(obj, filepath) {
     if (typeof obj === 'string') {
@@ -332,14 +332,14 @@ export class ConfigLoader {
   }
 
   /**
-   * 替换单个变量
-   * @param {string} str - 字符
-   * @param {string} filepath - 文件路径
-   * @returns {string} 替换后的字符?   */
+   * 鏇挎崲鍗曚釜鍙橀噺
+   * @param {string} str - 瀛楃
+   * @param {string} filepath - 鏂囦欢璺緞
+   * @returns {string} 鏇挎崲鍚庣殑瀛楃?   */
   replaceVariable(str, filepath) {
     if (typeof str !== 'string') return str
 
-    // {env:VAR} - 环境变量
+    // {env:VAR} - 鐜鍙橀噺
     const envMatch = str.match(/^\{env:(\w+)\}$/)
     if (envMatch) {
       const varName = envMatch[1]
@@ -349,7 +349,7 @@ export class ConfigLoader {
       return process.env[varName]
     }
 
-    // {file:path} - 文件内容
+    // {file:path} - 鏂囦欢鍐呭
     const fileMatch = str.match(/^\{file:(.+)\}$/)
     if (fileMatch) {
       let filePath = fileMatch[1]
@@ -369,21 +369,21 @@ export class ConfigLoader {
   }
 
   /**
-   * 深度合并配置
-   * @param {object} target - 目标配置
-   * @param {object} source - 源配
-   * @returns {object} 合并后的配置
+   * 娣卞害鍚堝苟閰嶇疆
+   * @param {object} target - 鐩爣閰嶇疆
+   * @param {object} source - 婧愰厤
+   * @returns {object} 鍚堝苟鍚庣殑閰嶇疆
    */
   merge(target, source) {
     return this.merger.merge(target, source)
   }
 
   /**
-   * 获取配置值（支持点号路径
-   * @param {object} config - 配置对象
-   * @param {string} path - 点号分隔的路
-   * @param {*} defaultValue - 默认
-   * @returns {*} 配置?   */
+   * 鑾峰彇閰嶇疆鍊硷紙鏀寔鐐瑰彿璺緞
+   * @param {object} config - 閰嶇疆瀵硅薄
+   * @param {string} path - 鐐瑰彿鍒嗛殧鐨勮矾
+   * @param {*} defaultValue - 榛樿
+   * @returns {*} 閰嶇疆?   */
   static get(config, path, defaultValue) {
     const parts = path.split('.')
     let current = config
@@ -399,10 +399,10 @@ export class ConfigLoader {
   }
 
   /**
-   * 设置配置值（支持点号路径
-   * @param {object} config - 配置对象
-   * @param {string} path - 点号分隔的路
-   * @param {*} value - 配置?   */
+   * 璁剧疆閰嶇疆鍊硷紙鏀寔鐐瑰彿璺緞
+   * @param {object} config - 閰嶇疆瀵硅薄
+   * @param {string} path - 鐐瑰彿鍒嗛殧鐨勮矾
+   * @param {*} value - 閰嶇疆?   */
   static set(config, path, value) {
     const parts = path.split('.')
     let current = config

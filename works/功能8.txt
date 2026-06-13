@@ -1,16 +1,16 @@
 第八章：内存系统——AI的长期记忆
-8.1 CLAUDE.md优先级链
+8.1 AGENTS.md优先级链
 
 head -100 memdir/memdir.ts
-Claude Code从多个位置加载配置指令，近的覆盖远的：
+Chovy Code从多个位置加载配置指令，近的覆盖远的：
 
 
-1. .claude/CLAUDE.local.md    → 本地私有（不提交git）
-2. CLAUDE.md（项目根目录）     → 项目级
-3. .claude/CLAUDE.md          → 项目级（隐藏目录）
-4. .claude/rules/*.md         → 可拆分的规则文件
-5. ~/.claude/CLAUDE.md        → 用户全局
-6. /etc/claude-code/CLAUDE.md → 系统全局（企业管理）
+1. .chovy/AGENTS.local.md    → 本地私有（不提交git）
+2. AGENTS.md（项目根目录）     → 项目级
+3. .chovy/AGENTS.md          → 项目级（隐藏目录）
+4. .chovy/rules/*.md         → 可拆分的规则文件
+5. ~/.chovy/AGENTS.md        → 用户全局
+6. /etc/chovy-code/AGENTS.md → 系统全局（企业管理）
 8.2 四种内存类型
 
 head -80 memdir/memoryTypes.ts

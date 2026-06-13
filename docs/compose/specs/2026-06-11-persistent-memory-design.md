@@ -1,11 +1,11 @@
-# Persistent Memory System — Design Spec
+﻿# Persistent Memory System 鈥?Design Spec
 
 ## [S1] Problem
 
-The agent has no memory across sessions. Each conversation starts from scratch. The existing `.claude/memory.md` is a single flat file that doesn't support structured storage, search, or multi-project organization.
+The agent has no memory across sessions. Each conversation starts from scratch. The existing `.chovy/memory.md` is a single flat file that doesn't support structured storage, search, or multi-project organization.
 
 **Current state:**
-- `cmdMemory()` in `src/services/repl.mjs` reads/writes a single `.claude/memory.md`
+- `cmdMemory()` in `src/services/repl.mjs` reads/writes a single `.chovy/memory.md`
 - No structured categories, no search, no access tracking
 - No distinction between global user preferences and project-specific knowledge
 
@@ -13,9 +13,9 @@ The agent has no memory across sessions. Each conversation starts from scratch. 
 
 Hybrid memory system: SQLite for structured, searchable entries + Markdown files for detailed project knowledge.
 
-**SQLite** stores: facts, preferences, decisions, and context metadata — fast queries, deduplication, access tracking.
+**SQLite** stores: facts, preferences, decisions, and context metadata 鈥?fast queries, deduplication, access tracking.
 
-**Markdown** stores: detailed project notes, architectural decisions, long-form context — human-readable, version-controllable.
+**Markdown** stores: detailed project notes, architectural decisions, long-form context 鈥?human-readable, version-controllable.
 
 The agent gets two new tools (`MemoryWrite`, `MemorySearch`) and memories are automatically loaded into the system prompt at session start.
 
@@ -38,13 +38,13 @@ The agent gets two new tools (`MemoryWrite`, `MemorySearch`) and memories are au
 ### Markdown Files
 
 ```
-.claude/memory/
-├── global/           # Cross-project user preferences
-│   └── MEMORY.md
-├── projects/
-│   └── {hash}/       # Per-project detailed notes
-│       ├── MEMORY.md
-│       └── decisions/
+.chovy/memory/
+鈹溾攢鈹€ global/           # Cross-project user preferences
+鈹?  鈹斺攢鈹€ MEMORY.md
+鈹溾攢鈹€ projects/
+鈹?  鈹斺攢鈹€ {hash}/       # Per-project detailed notes
+鈹?      鈹溾攢鈹€ MEMORY.md
+鈹?      鈹斺攢鈹€ decisions/
 ```
 
 - `global/MEMORY.md`: User preferences that apply across all projects
@@ -120,24 +120,24 @@ Memories are injected into the system prompt as:
 
 ### Project Hash
 
-Project hash = SHA-256 of the absolute project path, truncated to 12 characters. Stored in `.claude/memory/projects/{hash}/`.
+Project hash = SHA-256 of the absolute project path, truncated to 12 characters. Stored in `.chovy/memory/projects/{hash}/`.
 
 ## [S6] File Changes
 
 | File | Change |
 |------|--------|
-| `src/memory/MemoryStore.mjs` | **NEW** — SQLite CRUD operations |
-| `src/memory/MemoryManager.mjs` | **NEW** — Orchestrates loading, searching, writing |
-| `src/memory/projectHash.mjs` | **NEW** — Project path hashing |
-| `src/tools/MemoryWriteTool.mjs` | **NEW** — MemoryWrite tool |
-| `src/tools/MemorySearchTool.mjs` | **NEW** — MemorySearch tool |
+| `src/memory/MemoryStore.mjs` | **NEW** 鈥?SQLite CRUD operations |
+| `src/memory/MemoryManager.mjs` | **NEW** 鈥?Orchestrates loading, searching, writing |
+| `src/memory/projectHash.mjs` | **NEW** 鈥?Project path hashing |
+| `src/tools/MemoryWriteTool.mjs` | **NEW** 鈥?MemoryWrite tool |
+| `src/tools/MemorySearchTool.mjs` | **NEW** 鈥?MemorySearch tool |
 | `src/tools/index.mjs` | Register new tools |
 | `src/query/QueryEngine.mjs` | Load memories at session start |
 | `src/services/repl.mjs` | Update `/memory` command |
 
 ## [S7] Dependencies
 
-- `better-sqlite3` — Synchronous SQLite bindings for Node.js (simpler than async alternatives for this use case)
+- `better-sqlite3` 鈥?Synchronous SQLite bindings for Node.js (simpler than async alternatives for this use case)
 - No other new dependencies
 
 ## [S8] Testing Strategy

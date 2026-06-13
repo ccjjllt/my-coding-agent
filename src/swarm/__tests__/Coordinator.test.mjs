@@ -1,4 +1,4 @@
-import { describe, it, before, after } from 'node:test'
+﻿import { describe, it, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, readdirSync, rmSync, mkdirSync, writeFileSync } from 'fs'
 import { join } from 'path'
@@ -41,7 +41,7 @@ describe('Coordinator', () => {
     coord = new Coordinator({
       cwd: dir,
       sessionId: 'ses-test',
-      baseDir: join(dir, '.claude', 'memory'),
+      baseDir: join(dir, '.chovy', 'memory'),
       registry,
       runAgentImpl: fakeRunAgentImpl,
       eventBus: bus,
@@ -66,7 +66,7 @@ describe('Coordinator', () => {
       assert.ok(r.actorId)
       assert.ok(r.notification.includes('<task-notification'))
       assert.ok(r.notification.includes('mock-response'))
-      const transcriptDir = join(dir, '.claude', 'memory', 'actors', r.actorId)
+      const transcriptDir = join(dir, '.chovy', 'memory', 'actors', r.actorId)
       assert.equal(existsSync(join(transcriptDir, 'transcript.md')), true)
       assert.deepEqual(readdirSync(transcriptDir).filter(file => file.startsWith('.') && file.endsWith('.tmp')), [])
     }
@@ -78,7 +78,7 @@ describe('Coordinator', () => {
     const limited = new Coordinator({
       cwd: dir,
       sessionId: 'ses-limited-concurrency',
-      baseDir: join(dir, '.claude', 'memory'),
+      baseDir: join(dir, '.chovy', 'memory'),
       registry,
       eventBus: bus,
       maxConcurrentWorkers: 2,
@@ -114,7 +114,7 @@ describe('Coordinator', () => {
     const ordered = new Coordinator({
       cwd: dir,
       sessionId: 'ses-result-order',
-      baseDir: join(dir, '.claude', 'memory'),
+      baseDir: join(dir, '.chovy', 'memory'),
       registry,
       eventBus: bus,
       maxConcurrentWorkers: 2,
@@ -165,7 +165,7 @@ describe('Coordinator', () => {
     const configured = new Coordinator({
       cwd: dir,
       sessionId: 'ses-config',
-      baseDir: join(dir, '.claude', 'memory'),
+      baseDir: join(dir, '.chovy', 'memory'),
       registry,
       runAgentImpl: fakeRunAgentImpl,
       eventBus: bus,
@@ -208,7 +208,7 @@ describe('Coordinator', () => {
     const secured = new Coordinator({
       cwd: dir,
       sessionId: 'ses-permission-inherit',
-      baseDir: join(dir, '.claude', 'memory'),
+      baseDir: join(dir, '.chovy', 'memory'),
       registry,
       runAgentImpl: fakeRunAgentImpl,
       eventBus: bus,
@@ -233,7 +233,7 @@ describe('Coordinator', () => {
     const cached = new Coordinator({
       cwd: dir,
       sessionId: 'ses-agent-cache',
-      baseDir: join(dir, '.claude', 'memory'),
+      baseDir: join(dir, '.chovy', 'memory'),
       registry,
       runAgentImpl: fakeRunAgentImpl,
       eventBus: bus,
@@ -273,7 +273,7 @@ describe('Coordinator', () => {
     const broken = new Coordinator({
       cwd: dir,
       sessionId: 'ses-agent-load-failure',
-      baseDir: join(dir, '.claude', 'memory'),
+      baseDir: join(dir, '.chovy', 'memory'),
       registry,
       runAgentImpl: fakeRunAgentImpl,
       eventBus: bus,
@@ -304,7 +304,7 @@ describe('Coordinator', () => {
   it('fails a worker explicitly when transcript initialization cannot create its directory', async () => {
     runAgentCalls.length = 0
     const blockedDir = mkdtempSync(join(tmpdir(), 'coord-bad-transcript-'))
-    const blockedMemory = join(blockedDir, '.claude', 'memory')
+    const blockedMemory = join(blockedDir, '.chovy', 'memory')
     mkdirSync(blockedMemory, { recursive: true })
     writeFileSync(join(blockedMemory, 'actors'), 'not a directory', 'utf-8')
     const badRegistry = new ActorRegistry(join(blockedDir, 'registry'))
@@ -340,7 +340,7 @@ describe('Coordinator', () => {
   it('fails a worker explicitly when transcript append fails mid-stream', async () => {
     runAgentCalls.length = 0
     const appendFailDir = mkdtempSync(join(tmpdir(), 'coord-append-fail-'))
-    const appendFailMemory = join(appendFailDir, '.claude', 'memory')
+    const appendFailMemory = join(appendFailDir, '.chovy', 'memory')
     const appendFailRegistry = new ActorRegistry(join(appendFailDir, 'registry'))
     const appendFailRunAgent = params => {
       runAgentCalls.push(params)
@@ -389,7 +389,7 @@ describe('Coordinator', () => {
     const aborted = new Coordinator({
       cwd: dir,
       sessionId: 'ses-aborted',
-      baseDir: join(dir, '.claude', 'memory'),
+      baseDir: join(dir, '.chovy', 'memory'),
       registry,
       runAgentImpl: fakeRunAgentImpl,
       eventBus: bus,
@@ -418,7 +418,7 @@ describe('Coordinator', () => {
     const cancelling = new Coordinator({
       cwd: dir,
       sessionId: 'ses-cancel-running',
-      baseDir: join(dir, '.claude', 'memory'),
+      baseDir: join(dir, '.chovy', 'memory'),
       registry: cancellingRegistry,
       runAgentImpl: abortingRunAgentImpl,
       eventBus: bus,
@@ -444,7 +444,7 @@ describe('Coordinator', () => {
     const live = new Coordinator({
       cwd: dir,
       sessionId: 'ses-cancel-midstream',
-      baseDir: join(dir, '.claude', 'memory'),
+      baseDir: join(dir, '.chovy', 'memory'),
       registry: liveRegistry,
       runAgentImpl: abortingRunAgentImpl,
       eventBus: bus,

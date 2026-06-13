@@ -1,6 +1,6 @@
-// ============================================================
-// SessionManager �?会话生命周期管理
-// 创建、恢复、分叉、切换、归档、导�?导入
+﻿// ============================================================
+// SessionManager 锟?浼氳瘽鐢熷懡鍛ㄦ湡绠＄悊
+// 鍒涘缓銆佹仮澶嶃€佸垎鍙夈€佸垏鎹€佸綊妗ｃ€佸锟?瀵煎叆
 // ============================================================
 
 import { SessionStore } from './SessionStore.mjs'
@@ -11,9 +11,9 @@ import { atomicWriteFile } from '../memory/atomicWrite.mjs'
 import { existsSync } from 'fs'
 
 /**
- * 默认数据目录
+ * 榛樿鏁版嵁鐩綍
  */
-const DEFAULT_DATA_DIR = process.env.CHOVY_DATA_DIR || process.env.MIMOCODE_DATA_DIR || join(homedir(), '.chovy-code')
+const DEFAULT_DATA_DIR = process.env.CHOVY_DATA_DIR || process.env.chovy_DATA_DIR || join(homedir(), '.chovy-code')
 
 function parseSessionImportJSON(content, source) {
   try {
@@ -105,16 +105,16 @@ function validateSessionImportData(data) {
 }
 
 /**
- * 会话管理
-   * - 创建/恢复/分叉会话
- * - 列出/搜索/归档会话
- * - 导出/导入会话
+ * 浼氳瘽绠＄悊
+   * - 鍒涘缓/鎭㈠/鍒嗗弶浼氳瘽
+ * - 鍒楀嚭/鎼滅储/褰掓。浼氳瘽
+ * - 瀵煎嚭/瀵煎叆浼氳瘽
  */
 export class SessionManager {
   /**
    * @param {object} options
-   * @param {string} [options.dataDir] - 数据目录路径
-   * @param {string} [options.cwd] - 当前工作目录
+   * @param {string} [options.dataDir] - 鏁版嵁鐩綍璺緞
+   * @param {string} [options.cwd] - 褰撳墠宸ヤ綔鐩綍
    */
   constructor(options = {}) {
     this.dataDir = options.dataDir || DEFAULT_DATA_DIR
@@ -123,7 +123,7 @@ export class SessionManager {
   }
 
   /**
-   * 初始化管理器
+   * 鍒濆鍖栫鐞嗗櫒
    */
   init() {
     const dbPath = join(this.dataDir, 'data', 'sessions.db')
@@ -132,7 +132,7 @@ export class SessionManager {
   }
 
   /**
-   * 创建新会�?   */
+   * 鍒涘缓鏂颁細锟?   */
   createSession(options = {}) {
     return this.store.createSession({
       title: options.title,
@@ -145,14 +145,14 @@ export class SessionManager {
   }
 
   /**
-   * 获取当前目录的最新会�?   */
+   * 鑾峰彇褰撳墠鐩綍鐨勬渶鏂颁細锟?   */
   getLatestSession() {
     return this.store.getLatestSession(this.cwd)
   }
 
   /**
-   * 恢复会话
-   * @param {string} sessionId - 会话 ID（可选，不提供则恢复最新）
+   * 鎭㈠浼氳瘽
+   * @param {string} sessionId - 浼氳瘽 ID锛堝彲閫夛紝涓嶆彁渚涘垯鎭㈠鏈€鏂帮級
    */
   resumeSession(sessionId) {
     if (sessionId) {
@@ -164,21 +164,20 @@ export class SessionManager {
   }
 
   /**
-   * 分叉会话
-   * 从现有会话创建独立副
-   * @param {string} sourceSessionId - 源会�?ID
-   * @param {string} [forkAtMessageId] - 在指定消息处分叉
+   * 鍒嗗弶浼氳瘽
+   * 浠庣幇鏈変細璇濆垱寤虹嫭绔嬪壇
+   * @param {string} sourceSessionId - 婧愪細锟?ID
+   * @param {string} [forkAtMessageId] - 鍦ㄦ寚瀹氭秷鎭鍒嗗弶
    */
   forkSession(sourceSessionId, forkAtMessageId) {
     const sourceSession = this.store.getSession(sourceSessionId)
     if (!sourceSession) return null
 
-    // 获取源会话的所有消�
+    // 鑾峰彇婧愪細璇濈殑鎵€鏈夋秷锟?
     const sourceMessages = this.store.listMessagesWithParts(sourceSessionId)
     let forkedId = null
 
     this.store.transaction(() => {
-      // 创建新会�
       const newSession = this.store.createSession({
         title: `${sourceSession.title} (fork)`,
         directory: sourceSession.directory,
@@ -187,7 +186,6 @@ export class SessionManager {
         metadata: { forkedFrom: sourceSessionId },
       })
 
-      // 复制消息（可选：在指定消息处截断�
       const idMap = new Map()
       for (const msg of sourceMessages) {
         if (forkAtMessageId && msg.id === forkAtMessageId) break
@@ -205,7 +203,7 @@ export class SessionManager {
         })
         idMap.set(msg.id, newMsg.id)
 
-        // 复制部件
+        // 澶嶅埗閮ㄤ欢
         for (const part of msg.parts) {
           this.store.addPart({
             messageId: newMsg.id,
@@ -223,7 +221,7 @@ export class SessionManager {
   }
 
   /**
-   * 列出会话
+   * 鍒楀嚭浼氳瘽
    */
   listSessions(options = {}) {
     const directory = options.directory || this.cwd
@@ -232,48 +230,48 @@ export class SessionManager {
   }
 
   /**
-   * 列出所有会话（跨目录）
+   * 鍒楀嚭鎵€鏈変細璇濓紙璺ㄧ洰褰曪級
    */
   listAllSessions(limit = 100) {
     return this.store.listSessions(null, limit)
   }
 
   /**
-   * 获取会话详情
+   * 鑾峰彇浼氳瘽璇︽儏
    */
   getSession(sessionId) {
     return this.store.getSession(sessionId)
   }
 
   /**
-   * 更新会话标题
+   * 鏇存柊浼氳瘽鏍囬
    */
   setTitle(sessionId, title) {
     return this.store.updateSession(sessionId, { title })
   }
 
   /**
-   * 归档会话
+   * 褰掓。浼氳瘽
    */
   archiveSession(sessionId) {
     this.store.archiveSession(sessionId)
   }
 
   /**
-   * 删除会话
+   * 鍒犻櫎浼氳瘽
    */
   deleteSession(sessionId) {
     this.store.deleteSession(sessionId)
   }
 
   /**
-   * 获取会话消息（带部件�?   */
+   * 鑾峰彇浼氳瘽娑堟伅锛堝甫閮ㄤ欢锟?   */
   getMessages(sessionId) {
     return this.store.listMessagesWithParts(sessionId)
   }
 
   /**
-   * 添加用户消息
+   * 娣诲姞鐢ㄦ埛娑堟伅
    */
   addUserMessage(sessionId, { text, agent, model }) {
     const msg = this.store.addMessage({
@@ -294,7 +292,7 @@ export class SessionManager {
   }
 
   /**
-   * 添加助手消息
+   * 娣诲姞鍔╂墜娑堟伅
    */
   addAssistantMessage(sessionId, { agent, model, tokens, cost }) {
     return this.store.addMessage({
@@ -308,7 +306,7 @@ export class SessionManager {
   }
 
   /**
-   * 添加文本部件
+   * 娣诲姞鏂囨湰閮ㄤ欢
    */
   addTextPart(messageId, sessionId, text) {
     return this.store.addPart({
@@ -320,7 +318,7 @@ export class SessionManager {
   }
 
   /**
-   * 添加工具调用部件
+   * 娣诲姞宸ュ叿璋冪敤閮ㄤ欢
    */
   addToolUsePart(messageId, sessionId, { toolName, input }) {
     return this.store.addPart({
@@ -332,7 +330,7 @@ export class SessionManager {
   }
 
   /**
-   * 添加工具结果部件
+   * 娣诲姞宸ュ叿缁撴灉閮ㄤ欢
    */
   addToolResultPart(messageId, sessionId, { toolUseId, output, isError }) {
     return this.store.addPart({
@@ -344,7 +342,7 @@ export class SessionManager {
   }
 
   /**
-   * 添加压缩摘要部件
+   * 娣诲姞鍘嬬缉鎽樿閮ㄤ欢
    */
   addCompactionPart(messageId, sessionId, { summary, tailStartId }) {
     return this.store.addPart({
@@ -356,14 +354,14 @@ export class SessionManager {
   }
 
   /**
-   * 更新消息 token 统计
+   * 鏇存柊娑堟伅 token 缁熻
    */
   updateMessageTokens(messageId, tokens, cost) {
     return this.store.updateMessage(messageId, { tokens, cost })
   }
 
   /**
-   * 导出会话�?JSON
+   * 瀵煎嚭浼氳瘽锟?JSON
    */
   async exportSession(sessionId) {
     const state = this.store.getSessionState(sessionId)
@@ -380,7 +378,7 @@ export class SessionManager {
   }
 
   /**
-   * �?JSON 导入会话
+   * 锟?JSON 瀵煎叆浼氳瘽
    */
   async importSession(data) {
     if (typeof data === 'string') {
@@ -391,7 +389,7 @@ export class SessionManager {
   }
 
   /**
-   * 导出会话到文�?   */
+   * 瀵煎嚭浼氳瘽鍒版枃锟?   */
   async exportToFile(sessionId, filePath) {
     const data = await this.exportSession(sessionId)
     if (!data) return false
@@ -407,7 +405,7 @@ export class SessionManager {
   }
 
   /**
-   * 从文件导入会�?   */
+   * 浠庢枃浠跺鍏ヤ細锟?   */
   async importFromFile(filePath) {
     const content = await readFile(filePath, 'utf-8')
     return this.importSession(parseSessionImportJSON(content, filePath))
@@ -498,7 +496,7 @@ export class SessionManager {
   }
 
   /**
-   * 关闭存储
+   * 鍏抽棴瀛樺偍
    */
   close() {
     if (this.store) {

@@ -1,4 +1,4 @@
-// src/tools/MemoryWriteTool.mjs
+﻿// src/tools/MemoryWriteTool.mjs
 import { buildTool } from '../types/index.mjs'
 
 export const MemoryWriteTool = buildTool({
@@ -37,7 +37,7 @@ export const MemoryWriteTool = buildTool({
     const { getMemoryManager } = await import('../memory/sharedManager.mjs')
     const { join } = await import('path')
 
-    const baseDir = join(context.cwd, '.claude', 'memory')
+    const baseDir = join(context.cwd, '.chovy', 'memory')
     const manager = getMemoryManager(baseDir)
 
     const id = await manager.write({

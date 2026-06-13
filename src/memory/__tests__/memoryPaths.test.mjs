@@ -1,9 +1,9 @@
-import { describe, it } from 'node:test'
+﻿import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { memoryDir, checkpointPath, notesPath, tasksDir, progressPath } from '../memoryPaths.mjs'
 
 describe('memoryPaths', () => {
-  const baseDir = '/test/.claude/memory'
+  const baseDir = '/test/.chovy/memory'
   const sessionId = 'ses_abc123'
 
   it('memoryDir returns correct path', () => {

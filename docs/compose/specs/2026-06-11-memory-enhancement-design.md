@@ -8,12 +8,12 @@
 - 璁板繂鑼冨洿鍜岀被鍨嬪垎绫?
 ## [S2] 瑙ｅ喅鏂规
 
-鍙傝€?MiMo-Code 椤圭洰锛屾墿灞曠幇鏈夌郴缁燂細
+鍙傝€?Chovy Code 椤圭洰锛屾墿灞曠幇鏈夌郴缁燂細
 
 ### 鏂囦欢缁撴瀯
 
 ```
-.claude/memory/
+.chovy/memory/
 鈹溾攢鈹€ global/
 鈹?  鈹斺攢鈹€ MEMORY.md              # 鍏ㄥ眬鐢ㄦ埛鍋忓ソ
 鈹溾攢鈹€ projects/
@@ -58,7 +58,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
 ### 璁板繂鑼冨洿锛圫cope锛?
 - `global` 鈥?璺ㄩ」鐩敤鎴峰亸濂?- `projects` 鈥?椤圭洰鐗瑰畾鐭ヨ瘑
 - `sessions` 鈥?浼氳瘽鐗瑰畾鏁版嵁锛堟鏌ョ偣銆佺瑪璁帮級
-- `cc` 鈥?Claude Code 鍏煎
+- `cc` 鈥?Chovy Code 鍏煎
 
 ### 璁板繂绫诲瀷锛圱ype锛?
 - `memory` 鈥?椤圭洰璁板繂锛圡EMORY.md锛?- `checkpoint` 鈥?浼氳瘽妫€鏌ョ偣
@@ -122,7 +122,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
 
 ### 鏂囦欢
 
-`.claude/memory/sessions/{session_id}/notes.md`
+`.chovy/memory/sessions/{session_id}/notes.md`
 
 ### 宸ュ叿
 
@@ -141,7 +141,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
 ### 鏂囦欢缁撴瀯
 
 ```
-.claude/memory/sessions/{session_id}/tasks/
+.chovy/memory/sessions/{session_id}/tasks/
 鈹溾攢鈹€ T1/
 鈹?  鈹斺攢鈹€ progress.md
 鈹溾攢鈹€ T2/

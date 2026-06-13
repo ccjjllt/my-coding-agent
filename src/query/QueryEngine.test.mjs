@@ -1,4 +1,4 @@
-import { describe, it, beforeEach, afterEach } from 'node:test'
+﻿import { describe, it, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs'
 import { readFile } from 'fs/promises'
@@ -77,7 +77,7 @@ describe('QueryEngine maintenance hooks', () => {
 
     assert.equal(await engine._saveCheckpoint('test'), true)
 
-    const checkpoint = await readFile(join(dir, '.claude', 'memory', 'sessions', 'ses-maint', 'checkpoint.md'), 'utf-8')
+    const checkpoint = await readFile(join(dir, '.chovy', 'memory', 'sessions', 'ses-maint', 'checkpoint.md'), 'utf-8')
     assert.ok(checkpoint.includes('Implement durable context.'))
     assert.ok(checkpoint.includes('Durable context implemented.'))
     assert.equal(bus.getEventLog('checkpoint:saved').length, 1)
@@ -185,8 +185,8 @@ describe('QueryEngine maintenance hooks', () => {
   })
 
   it('publishes memory recall errors without blocking prompt construction', async () => {
-    mkdirSync(join(dir, '.claude'), { recursive: true })
-    writeFileSync(join(dir, '.claude', 'memory'), 'not a directory')
+    mkdirSync(join(dir, '.chovy'), { recursive: true })
+    writeFileSync(join(dir, '.chovy', 'memory'), 'not a directory')
 
     const engine = makeEngine({ sessionId: 'ses-memory-error' })
     engine.messages.push(createUserMessage('recall durable memory for this task'))
@@ -199,12 +199,12 @@ describe('QueryEngine maintenance hooks', () => {
     const recallEvent = events.find(e => e.data.error.includes('Failed to list memory directory'))
     assert.ok(recallEvent)
     assert.equal(recallEvent.data.cwd, dir)
-    assert.equal(recallEvent.data.path, join(dir, '.claude', 'memory'))
+    assert.equal(recallEvent.data.path, join(dir, '.chovy', 'memory'))
   })
 
   it('publishes persistent memory context errors without blocking prompt construction', async () => {
-    mkdirSync(join(dir, '.claude'), { recursive: true })
-    writeFileSync(join(dir, '.claude', 'memory'), 'not a directory')
+    mkdirSync(join(dir, '.chovy'), { recursive: true })
+    writeFileSync(join(dir, '.chovy', 'memory'), 'not a directory')
 
     const engine = makeEngine({ sessionId: 'ses-persistent-memory-error' })
     engine._sessionContext = null
@@ -219,12 +219,12 @@ describe('QueryEngine maintenance hooks', () => {
     assert.ok(event)
     assert.equal(event.data.cwd, dir)
     assert.equal(event.data.code, 'EEXIST')
-    assert.equal(event.data.path, join(dir, '.claude', 'memory'))
+    assert.equal(event.data.path, join(dir, '.chovy', 'memory'))
   })
 
   it('publishes session context errors without blocking prompt construction', async () => {
     const sessionId = 'ses-session-context-error'
-    const notesPath = join(dir, '.claude', 'memory', 'sessions', sessionId, 'notes.md')
+    const notesPath = join(dir, '.chovy', 'memory', 'sessions', sessionId, 'notes.md')
     mkdirSync(notesPath, { recursive: true })
 
     const engine = makeEngine({ sessionId })
@@ -245,8 +245,8 @@ describe('QueryEngine maintenance hooks', () => {
   })
 
   it('publishes smart context errors without blocking prompt construction', async () => {
-    mkdirSync(join(dir, '.claude', 'memory'), { recursive: true })
-    const tasksPath = join(dir, '.claude', 'memory', 'tasks')
+    mkdirSync(join(dir, '.chovy', 'memory'), { recursive: true })
+    const tasksPath = join(dir, '.chovy', 'memory', 'tasks')
     writeFileSync(tasksPath, 'not a task directory')
 
     const sessionId = 'ses-smart-context-error'

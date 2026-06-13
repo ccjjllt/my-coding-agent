@@ -1,4 +1,4 @@
-import { afterEach, describe, it } from 'node:test'
+﻿import { afterEach, describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
@@ -410,7 +410,7 @@ describe('state file durability', () => {
 
   it('creates default project rules atomically', async () => {
     const rulesDir = await makeTempDir('rules-durability-')
-    const loader = new RulesLoader({ cwd: rulesDir, globalDir: join(rulesDir, 'global'), claudeDir: join(rulesDir, '.claude') })
+    const loader = new RulesLoader({ cwd: rulesDir, globalDir: join(rulesDir, 'global'), chovyDir: join(rulesDir, '.chovy') })
 
     const filePath = await loader.createDefault(rulesDir)
 

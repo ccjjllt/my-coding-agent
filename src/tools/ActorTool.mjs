@@ -1,4 +1,4 @@
-// ============================================================
+﻿// ============================================================
 // ActorTool - sub-agent lifecycle management tool.
 // ============================================================
 
@@ -45,7 +45,7 @@ export const ActorTool = buildTool({
   searchHint: 'actor spawn subagent background parallel',
 
   call: async (input, context) => {
-    const baseDir = join(context.cwd, '.claude', 'memory')
+    const baseDir = join(context.cwd, '.chovy', 'memory')
     const acquired = acquireManager(context, baseDir)
     const manager = acquired.manager
     const op = input.operation

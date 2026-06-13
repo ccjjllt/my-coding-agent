@@ -1,4 +1,4 @@
-import { watch as fsWatch } from 'fs'
+﻿import { watch as fsWatch } from 'fs'
 import { join } from 'path'
 import { existsSync as fsExistsSync } from 'fs'
 
@@ -10,8 +10,8 @@ const WATCH_PATTERNS = [
   '.chovy-code/settings.json',
   '.chovy-code/settings.local.json',
   '.chovy-code/agents/',
-  'CLAUDE.md',
-  '.claude.md',
+  'AGENTS.md',
+  '.chovy.md',
 ]
 
 function errorRecord(kind, pattern, filePath, err) {

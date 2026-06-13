@@ -1,4 +1,4 @@
-// ============================================================
+﻿// ============================================================
 // ComposeTool - "design first, then code" pipeline.
 //
 // Wraps the ComposeRun pipeline so that the main agent can request
@@ -36,7 +36,7 @@ function buildStepPrompt({ step, spec, runId }) {
 
 export const ComposeTool = buildTool({
   name: 'Compose',
-  description: 'Run a design-first SPEC -> PLAN -> IMPLEMENT -> VERIFY pipeline for a task. Persists artifacts under .claude/memory/compose/<runId>/.',
+  description: 'Run a design-first SPEC -> PLAN -> IMPLEMENT -> VERIFY pipeline for a task. Persists artifacts under .chovy/memory/compose/<runId>/.',
   inputSchema: {
     type: 'object',
     properties: {

@@ -10,7 +10,7 @@ export {
   buildAgentPrompt,
   buildCustomPrompt,
   buildOverridePrompt,
-  readClaudeMd,
+  readChovyProjectInstructions,
   getGitStatus,
   getModelInfo,
   PRIORITY,

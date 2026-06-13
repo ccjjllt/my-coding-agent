@@ -1,5 +1,5 @@
-// ============================================================
-// Agent loader: reads custom agents from .claude/agents/
+﻿// ============================================================
+// Agent loader: reads custom agents from .chovy/agents/
 // ============================================================
 
 import { join, resolve } from 'path'
@@ -45,7 +45,7 @@ export function parseAgentFromMarkdown(content, filename) {
       if (!Number.isInteger(meta[key]) || meta[key] <= 0) {
         throw new Error(`Agent markdown ${filename} has invalid maxTurns: ${value}`)
       }
-    } else if (key === 'background' || key === 'omitClaudeMd') {
+    } else if (key === 'background' || key === 'omitProjectInstructions') {
       meta[key] = value === 'true'
     } else {
       meta[key] = value
@@ -74,13 +74,13 @@ export function parseAgentFromMarkdown(content, filename) {
 }
 
 /**
- * Load custom agents from .claude/agents/.
+ * Load custom agents from .chovy/agents/.
  * Missing directories remain compatible, but existing broken agent files fail explicitly.
  * @param {string} cwd
  * @returns {object[]}
  */
 export function loadCustomAgents(cwd) {
-  const agentsDir = resolve(cwd, '.claude', 'agents')
+  const agentsDir = resolve(cwd, '.chovy', 'agents')
 
   if (!existsSync(agentsDir)) return []
 

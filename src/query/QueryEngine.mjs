@@ -1,24 +1,24 @@
-// ============================================================
-// QueryEngine — 查询引擎（完整版：集成成本追踪 + 自动压缩）
+﻿// ============================================================
+// QueryEngine 鈥?鏌ヨ寮曟搸锛堝畬鏁寸増锛氶泦鎴愭垚鏈拷韪?+ 鑷姩鍘嬬缉锛?
 //
-// 数据流：
-//   用户输入
-//     ↓
+// 鏁版嵁娴侊細
+//   鐢ㄦ埛杈撳叆
+//     鈫?
 //   QueryEngine
-//     ├── buildEffectiveSystemPrompt() # 5 层优先级
-//     ├── getNormalizedMessages()      # 规范化消息
-//     ├── tokenCountWithEstimation()   # 权威 token 计数
-//     ├── shouldAutoCompact()          # 自动压缩判断
-//     └── submitMessage() → query()
-//         ↓
+//     鈹溾攢鈹€ buildEffectiveSystemPrompt() # 5 灞備紭鍏堢骇
+//     鈹溾攢鈹€ getNormalizedMessages()      # 瑙勮寖鍖栨秷鎭?
+//     鈹溾攢鈹€ tokenCountWithEstimation()   # 鏉冨▉ token 璁℃暟
+//     鈹溾攢鈹€ shouldAutoCompact()          # 鑷姩鍘嬬缉鍒ゆ柇
+//     鈹斺攢鈹€ submitMessage() 鈫?query()
+//         鈫?
 //     query.mjs
-//         ├── streamWithProvider()     # API 流式调用
-//         ├── 解析 text/tool_use/usage
-//         ├── recordUsage()            # 成本追踪
-//         └── 返回结果
-//         ↓
-//     有 tool_use → runTools() → 结果回传 → 再次 query()
-//     纯 text → 完成
+//         鈹溾攢鈹€ streamWithProvider()     # API 娴佸紡璋冪敤
+//         鈹溾攢鈹€ 瑙ｆ瀽 text/tool_use/usage
+//         鈹溾攢鈹€ recordUsage()            # 鎴愭湰杩借釜
+//         鈹斺攢鈹€ 杩斿洖缁撴灉
+//         鈫?
+//     鏈?tool_use 鈫?runTools() 鈫?缁撴灉鍥炰紶 鈫?鍐嶆 query()
+//     绾?text 鈫?瀹屾垚
 // ============================================================
 
 import { readFile, access } from 'fs/promises'
@@ -26,7 +26,7 @@ import { join } from 'path'
 import { query } from './query.mjs'
 import { estimateMessagesTokens, tokenCountWithEstimation, normalizeUsage, getTokenCountFromUsage } from './tokenCounter.mjs'
 import { normalizeMessagesForAPI, toAPIMessage, createUserMessage, createAssistantMessage } from './messageUtils.mjs'
-import { readClaudeMd, getGitStatus, getModelInfo } from '../system-prompt/builder.mjs'
+import { readChovyProjectInstructions, getGitStatus, getModelInfo } from '../system-prompt/builder.mjs'
 import { runTools } from '../services/tool-orchestration.mjs'
 import { PermissionContext } from '../services/permission.mjs'
 import { recordUsage, recordAPIDuration, getCostSummary, formatCostSummary } from '../cost/costTracker.mjs'
@@ -150,7 +150,7 @@ export class QueryEngine {
     this._autoDistillRunning = false
     this._autoEvolutionManagers = config.autoEvolutionManagers || {}
 
-    // 5 层 prompt 参数
+    // 5 灞?prompt 鍙傛暟
     this.overrideSystemPrompt = config.overrideSystemPrompt  // Layer 0
     this.coordinatorPrompt = config.coordinatorPrompt        // Layer 1
     this.agentPrompt = config.agentPrompt                    // Layer 2
@@ -158,16 +158,16 @@ export class QueryEngine {
     this.appendSystemPrompt = config.appendSystemPrompt      // Layer 4 append
     this.scratchpadDir = config.scratchpadDir                // Scratchpad
 
-    // 消息存储
+    // 娑堟伅瀛樺偍
     this.messages = []
     this.compactSummary = null
 
-    // 缓存
+    // 缂撳瓨
     this._systemPrompt = null
-    this._gitStatus = null      // 延迟加载
-    this._claudeMd = null       // 延迟加载
+    this._gitStatus = null      // 寤惰繜鍔犺浇
+    this._projectInstructions = null
 
-    // 统计
+    // 缁熻
     this.stats = {
       totalInputTokens: 0,
       totalOutputTokens: 0,
@@ -177,22 +177,22 @@ export class QueryEngine {
       turnCount: 0,
     }
 
-    // Auto compact 统计
+    // Auto compact 缁熻
     this._compactCount = 0
     this._lastUsage = null
     this._autoCompactState = config.autoCompactState || createAutoCompactState()
 
-    // 智能上下文重建
+    // 鏅鸿兘涓婁笅鏂囬噸寤?
     this._autoCheckpoint = null
     this._contextRebuilder = null
     this._abortController = null
 
-    // 全局系统集成
+    // 鍏ㄥ眬绯荤粺闆嗘垚
     this.eventBus = getEventBus()
     this.globalState = getGlobalState()
     this.history = getCommandHistory()
 
-    // 发布引擎启动事件
+    // 鍙戝竷寮曟搸鍚姩浜嬩欢
     this.eventBus.publish('engine:start', { cwd: this.cwd, model: this.model })
     this.globalState.set('engine.status', 'running')
     this.globalState.set('engine.cwd', this.cwd)
@@ -200,24 +200,24 @@ export class QueryEngine {
   }
 
   // ================================================================
-  // buildEffectiveSystemPrompt — 5 层优先级
+  // buildEffectiveSystemPrompt 鈥?5 灞備紭鍏堢骇
   // ================================================================
 
   async buildSystemPrompt() {
-    // 延迟加载 git 状态和 CLAUDE.md（只读一次）
+    // Load git status and project instructions once per engine lifecycle.
     if (this._gitStatus === null) {
       this._gitStatus = getGitStatus(this.cwd)
     }
-    if (this._claudeMd === null) {
-      this._claudeMd = await readClaudeMd(this.cwd)
+    if (this._projectInstructions === null) {
+      this._projectInstructions = await readChovyProjectInstructions(this.cwd)
     }
 
-    // 加载持久化记忆
+    // 鍔犺浇鎸佷箙鍖栬蹇?
     if (this._memoryContext === undefined) {
       this._memoryContext = null
       try {
         const { getMemoryManager } = await import('../memory/sharedManager.mjs')
-        const baseDir = join(this.cwd, '.claude', 'memory')
+        const baseDir = join(this.cwd, '.chovy', 'memory')
         const manager = getMemoryManager(baseDir)
         this._memoryContext = await manager.loadContext(this.cwd)
       } catch (err) {
@@ -225,13 +225,13 @@ export class QueryEngine {
       }
     }
 
-    // 加载检查点和笔记
+    // 鍔犺浇妫€鏌ョ偣鍜岀瑪璁?
     if (this._sessionContext === undefined) {
       this._sessionContext = null
       try {
         const { CheckpointManager } = await import('../memory/CheckpointManager.mjs')
         const { NotesManager } = await import('../memory/NotesManager.mjs')
-        const baseDir = join(this.cwd, '.claude', 'memory')
+        const baseDir = join(this.cwd, '.chovy', 'memory')
         const checkpointMgr = new CheckpointManager(baseDir)
         const notesMgr = new NotesManager(baseDir)
 
@@ -249,16 +249,16 @@ export class QueryEngine {
       }
     }
 
-    // 加载智能上下文
+    // 鍔犺浇鏅鸿兘涓婁笅鏂?
     if (this._smartContext === undefined) {
       this._smartContext = null
       try {
         const { ContextRebuilder } = await import('../context/ContextRebuilder.mjs')
 
-        const baseDir = join(this.cwd, '.claude', 'memory')
+        const baseDir = join(this.cwd, '.chovy', 'memory')
         this._contextRebuilder = new ContextRebuilder(baseDir, { cwd: this.cwd })
 
-        // 获取最近消息用于上下文重建
+        // 鑾峰彇鏈€杩戞秷鎭敤浜庝笂涓嬫枃閲嶅缓
         const recentMessages = this.messages.slice(-5).map(m =>
           m.content?.[0]?.text || ''
         ).filter(Boolean)
@@ -273,12 +273,12 @@ export class QueryEngine {
       }
     }
 
-    // 构建 Default Prompt 的选项
+    // 鏋勫缓 Default Prompt 鐨勯€夐」
     const defaultOptions = {
       cwd: this.cwd,
       appendPrompt: this.appendSystemPrompt,
       gitStatus: this._gitStatus,
-      claudeMd: this._claudeMd,
+      projectInstructions: this._projectInstructions,
       modelInfo: getModelInfo(this.model),
       coordinatorPrompt: this.coordinatorPrompt,
       scratchpadDir: this.scratchpadDir,
@@ -286,12 +286,12 @@ export class QueryEngine {
       sessionContext: mergeContextBlocks(this._sessionContext, this._smartContext ? `## Rebuilt Context\n\n${this._smartContext}` : ''),
     }
 
-    // 5 层优先级构建
+    // 5 灞備紭鍏堢骇鏋勫缓
     const { buildOverridePrompt, buildCoordinatorPrompt, buildAgentPrompt, buildDefaultPrompt, buildCustomPrompt } = await import('../system-prompt/builder.mjs')
 
     let prompt
     if (this.overrideSystemPrompt) {
-      // Layer 0: Override — 完全覆盖
+      // Layer 0: Override 鈥?瀹屽叏瑕嗙洊
       prompt = buildOverridePrompt(this.overrideSystemPrompt)
     } else if (this.coordinatorPrompt) {
       // Layer 1: Coordinator
@@ -316,7 +316,7 @@ export class QueryEngine {
       prompt = prompt + '\n\n## Work Mode\n\n' + modeText
     }
 
-    // ── Per-turn memory recall (cross-session, near-infinite context) ──
+    // 鈹€鈹€ Per-turn memory recall (cross-session, near-infinite context) 鈹€鈹€
     if (process.env.CHOVY_DISABLE_RECALL !== '1') {
       try {
         const lastUser = (this.messages || []).slice().reverse().find(m => m && m.role === 'user')
@@ -326,7 +326,7 @@ export class QueryEngine {
               : (typeof lastUser.content === 'string' ? lastUser.content : ''))
           : ''
         if (userText && userText.length >= 4) {
-          const memDir = join(this.cwd, '.claude', 'memory')
+          const memDir = join(this.cwd, '.chovy', 'memory')
           let llm = null
           try { llm = createLLMClient() } catch {}
           const useLlm = !!llm && process.env.CHOVY_RECALL_LLM === '1'
@@ -350,7 +350,7 @@ export class QueryEngine {
   }
 
   // ================================================================
-  // getNormalizedMessages — 规范化消息 + compact 摘要
+  // getNormalizedMessages 鈥?瑙勮寖鍖栨秷鎭?+ compact 鎽樿
   // ================================================================
 
   getNormalizedMessages() {
@@ -365,7 +365,7 @@ export class QueryEngine {
   }
 
   // ================================================================
-  // submitMessage — 主入口（集成成本追踪 + 自动压缩）
+  // submitMessage 鈥?涓诲叆鍙ｏ紙闆嗘垚鎴愭湰杩借釜 + 鑷姩鍘嬬缉锛?
   // ================================================================
 
   async *submitMessage(userInput) {
@@ -382,23 +382,23 @@ export class QueryEngine {
 
       const messages = this.getNormalizedMessages()
 
-      // ─────────────────────────────────────────
-      // 权威 token 计数
-      // ─────────────────────────────────────────
+      // 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
+      // 鏉冨▉ token 璁℃暟
+      // 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
       const currentTokens = tokenCountWithEstimation(messages)
       yield { type: 'token_estimate', data: { tokens: currentTokens } }
 
-      // ─────────────────────────────────────────
-      // Token 警告状态
-      // ─────────────────────────────────────────
+      // 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
+      // Token 璀﹀憡鐘舵€?
+      // 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
       const warningState = calculateTokenWarningState(currentTokens, this.model)
       if (warningState.level !== 'normal') {
         yield { type: 'token_warning', data: warningState }
       }
 
-      // ─────────────────────────────────────────
-      // 阻断检查 — 上下文已满，无法继续
-      // ─────────────────────────────────────────
+      // 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
+      // 闃绘柇妫€鏌?鈥?涓婁笅鏂囧凡婊★紝鏃犳硶缁х画
+      // 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
       if (warningState.level === 'blocking') {
         yield { type: 'context_blocked', data: {
           message: 'Context window is full. Run /compact before continuing.',
@@ -408,9 +408,9 @@ export class QueryEngine {
         return
       }
 
-      // ─────────────────────────────────────────
-      // Auto Compact 检查
-      // ─────────────────────────────────────────
+      // 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
+      // Auto Compact 妫€鏌?
+      // 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
       const compactCheck = shouldAutoCompact(currentTokens, this.model, { state: this._autoCompactState })
       if (compactCheck.shouldCompact) {
         yield { type: 'compact_start', data: {
@@ -433,9 +433,9 @@ export class QueryEngine {
         continue
       }
 
-      // ─────────────────────────────────────────
-      // API 调用
-      // ─────────────────────────────────────────
+      // 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
+      // API 璋冪敤
+      // 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
       const apiStartTime = Date.now()
 
       const result = yield* query({
@@ -457,26 +457,26 @@ export class QueryEngine {
         return
       }
 
-      // ─────────────────────────────────────────
-      // 成本追踪
-      // ─────────────────────────────────────────
+      // 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
+      // 鎴愭湰杩借釜
+      // 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
       if (result.usage) {
         const usage = normalizeUsage(result.usage)
 
-        // 更新引擎统计
+        // 鏇存柊寮曟搸缁熻
         this.stats.totalInputTokens += usage.inputTokens
         this.stats.totalOutputTokens += usage.outputTokens
         this.stats.totalCacheReadTokens += usage.cacheReadInputTokens
         this.stats.totalCacheCreationTokens += usage.cacheCreationInputTokens
 
-        // 全局成本追踪
+        // 鍏ㄥ眬鎴愭湰杩借釜
         const cost = recordUsage(this.model, usage)
         this.stats.totalCostUSD += cost
 
-        // 保存 usage 到消息（用于权威 token 计数）
+        // 淇濆瓨 usage 鍒版秷鎭紙鐢ㄤ簬鏉冨▉ token 璁℃暟锛?
         this._lastUsage = usage
 
-        // 发出 usage 事件
+        // 鍙戝嚭 usage 浜嬩欢
         yield { type: 'usage', data: {
           inputTokens: usage.inputTokens,
           outputTokens: usage.outputTokens,
@@ -490,14 +490,14 @@ export class QueryEngine {
 
       this.stats.turnCount++
 
-      // 纯文本 → 完成
+      // 绾枃鏈?鈫?瀹屾垚
       if (result.toolUseBlocks.length === 0) {
         if (result.assistantMessage) {
-          // 附带 usage 信息
+          // 闄勫甫 usage 淇℃伅
           result.assistantMessage._usage = this._lastUsage
           this.messages.push(result.assistantMessage)
         }
-        // ── Goal hook: continue if user-provided stop condition is unmet ──
+        // 鈹€鈹€ Goal hook: continue if user-provided stop condition is unmet 鈹€鈹€
         if (this._goalCondition && this._goalReact < (this._goalMaxReact || 5)) {
           this._goalReact = (this._goalReact || 0) + 1
           let verdict = null
@@ -525,7 +525,7 @@ export class QueryEngine {
         return
       }
 
-      // 有 tool_use → 执行
+      // 鏈?tool_use 鈫?鎵ц
       if (result.assistantMessage) {
         result.assistantMessage._usage = this._lastUsage
         this.messages.push(result.assistantMessage)
@@ -559,9 +559,9 @@ export class QueryEngine {
         }
       }
 
-      // ─────────────────────────────────────────
-      // 部分压缩 — 工具结果过大时截断
-      // ─────────────────────────────────────────
+      // 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
+      // 閮ㄥ垎鍘嬬缉 鈥?宸ュ叿缁撴灉杩囧ぇ鏃舵埅鏂?
+      // 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
       this.messages = partialCompact(this.messages, 10_000)
 
       await this._afterTurnMaintenance('tool_use')
@@ -575,13 +575,13 @@ export class QueryEngine {
   }
 
   // ================================================================
-  // Auto Compact — 使用压缩引擎
+  // Auto Compact 鈥?浣跨敤鍘嬬缉寮曟搸
   // ================================================================
 
   async _autoCompact(messages, options = {}) {
     try {
       const keepTurns = options.keepTurns || 12
-      // 使用压缩引擎
+      // 浣跨敤鍘嬬缉寮曟搸
       const summarizeFn = async (prompt) => {
         let summary = ''
         for await (const ev of query({
@@ -607,7 +607,7 @@ export class QueryEngine {
         ? `${this.compactSummary}\n\n${result.summary}`
         : result.summary
 
-      // 更新消息（移除系统消息，保留压缩后的）
+      // 鏇存柊娑堟伅锛堢Щ闄ょ郴缁熸秷鎭紝淇濈暀鍘嬬缉鍚庣殑锛?
       // compactSummary owns the summary; runtime messages keep only real recent turns.
       this.messages = recentTurnMessages(this.messages, keepTurns)
       return true
@@ -627,7 +627,7 @@ export class QueryEngine {
   async _saveCheckpoint(reason = 'turn') {
     try {
       const { CheckpointManager } = await import('../memory/CheckpointManager.mjs')
-      const baseDir = join(this.cwd, '.claude', 'memory')
+      const baseDir = join(this.cwd, '.chovy', 'memory')
       const checkpointMgr = new CheckpointManager(baseDir)
       await checkpointMgr.save(this.sessionId, renderCheckpoint(this.messages, {
         turnCount: this.stats.turnCount,
@@ -714,7 +714,7 @@ export class QueryEngine {
   }
 
   // ================================================================
-  // 公共 API
+  // 鍏叡 API
   // ================================================================
 
   getMessages() {
@@ -766,7 +766,7 @@ export class QueryEngine {
     this.compactSummary = null
     this._systemPrompt = null
     this._gitStatus = null
-    this._claudeMd = null
+    this._projectInstructions = null
     this._memoryContext = undefined
     this._sessionContext = undefined
     this._smartContext = undefined
@@ -785,7 +785,7 @@ export class QueryEngine {
   }
 
   /**
-   * 关闭引擎，清理资源
+   * 鍏抽棴寮曟搸锛屾竻鐞嗚祫婧?
    */
   async close() {
     this.eventBus.publish('engine:stop', { cwd: this.cwd })
@@ -793,12 +793,12 @@ export class QueryEngine {
 
     try {
       const { closeMemoryManager } = await import('../memory/sharedManager.mjs')
-      closeMemoryManager(join(this.cwd, '.claude', 'memory'))
+      closeMemoryManager(join(this.cwd, '.chovy', 'memory'))
     } catch (err) {
       this.eventBus.publish('memory:context:error', memoryErrorData('persistent-memory-close', this.cwd, err))
     }
 
-    // 保存命令历史
+    // 淇濆瓨鍛戒护鍘嗗彶
     if (this.stats.turnCount > 0) {
       await this.history.add({
         type: 'query',

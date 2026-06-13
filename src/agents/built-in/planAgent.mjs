@@ -22,8 +22,7 @@ export const planAgent = builtInAgent({
   // 继承父 Agent 的模型
   model: 'inherit',
 
-  // Plan Agent 可以自己 Read CLAUDE.md，但不把它注入 System Prompt
-  omitClaudeMd: true,
+  omitProjectInstructions: true,
 
   getSystemPrompt: () => getPlanSystemPrompt(),
 })

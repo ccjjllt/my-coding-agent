@@ -1,10 +1,10 @@
-// ============================================================
+﻿// ============================================================
 // Coordinator - orchestrator that fans out tasks to worker sub-agents
 // Port of cc-haha coordinatorMode + workerAgent pattern, adapted to
 // chovy's existing runAgent / ActorRegistry stack.
 //
 // Each task is registered in ActorRegistry, executed via runAgentSync,
-// streamed to .claude/memory/actors/<actorId>/transcript.md, and
+// streamed to .chovy/memory/actors/<actorId>/transcript.md, and
 // emitted back to the parent as a <task-notification> XML message.
 // ============================================================
 
@@ -80,7 +80,7 @@ export class Coordinator {
   constructor(options = {}) {
     this.cwd = options.cwd || process.cwd()
     this.sessionId = options.sessionId || `session_${Date.now().toString(36)}`
-    this.baseDir = options.baseDir || join(this.cwd, '.claude', 'memory')
+    this.baseDir = options.baseDir || join(this.cwd, '.chovy', 'memory')
     this.actorsDir = join(this.baseDir, 'actors')
     this.providerKey = options.providerKey || null
     this.provider = options.provider || null

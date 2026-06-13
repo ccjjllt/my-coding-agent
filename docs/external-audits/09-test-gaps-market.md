@@ -149,7 +149,7 @@ Now I have a thorough picture. Let me compile the full audit report.
 | `src/permissions/classifierDecision.mjs` | **P2**: Decision logging | Medium |
 | 38 stub modules (`worktree`, `voice`, `workflow`, `team`, `sync`, `ssh`, `share`, `shell`, `storage`, `state`, `watcher`, `skills`, `hooks`, `coordinator`) | **P3**: WIP stubs, but some are in `src/` | Low (gated by `AGENTS.md` note) |
 | `src/tools/` (30+ tool files, only `BashTool.test.mjs` + `tools.test.mjs`) | **P1**: FileWrite, FileEdit, FileRead, Glob, Grep, Agent, WebFetch, WebSearch, LSP, NotebookEdit -- all untested | High |
-| `bin/agent.mjs`, `bin/tui.mjs`, `bin/ppt.mjs` | **P1**: Entry points, only syntax-checked | High |
+| `bin/tui.mjs`, `bin/tui.mjs`, `bin/tui.mjs` | **P1**: Entry points, only syntax-checked | High |
 | `src/types/messages.mjs` | **P2**: Message factories | Medium |
 | `src/system-prompt/builder.mjs` | **P1**: System prompt construction | High |
 
@@ -357,9 +357,9 @@ For each of [mimo, mimo_anthropic, anthropic, deepseek, glm, kimi, minimax]:
 
 ---
 
-## 6. Reference Comparison (MiMo-Code / cc-haha)
+## 6. Reference Comparison (Chovy Code / cc-haha)
 
-| Feature | MiMo-Code | cc-haha | Chovy Code | Gap |
+| Feature | Chovy Code | cc-haha | Chovy Code | Gap |
 |---------|-----------|---------|------------|-----|
 | Provider matrix tests | Yes (generated SDK) | Yes (provider-aware spawning) | Mock only, 1 live smoke | Need matrix CI |
 | Permission queue | Yes | Yes (linked abort) | Basic event emitter | Need queue soak |

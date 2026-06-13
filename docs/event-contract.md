@@ -1,26 +1,14 @@
 # Runtime Event Contract
 
-Chovy Code exposes runtime progress as events. The same event names are used by the CLI JSONL mode, the TUI runtime, and SDK-style integrations that consume `QueryEngine.submitMessage()`.
+Chovy Code exposes runtime progress as events. The same event names are used by the TUI runtime and SDK-style integrations that consume `QueryEngine.submitMessage()`.
 
 The compatibility rule is additive: consumers should ignore unknown event types and unknown fields. Removing an event, renaming a field, or changing a field's meaning is a breaking change and requires a product version bump.
 
 The machine-readable source of truth is `src/query/event-contract.mjs`. The regression suite scans runtime sources so newly yielded events must be added to the contract deliberately.
 
-## CLI JSONL Envelope
+## Runtime Envelope
 
-`chovy run --format json` writes one JSON object per line:
-
-```json
-{"type":"text_delta","data":{"text":"hello"}}
-```
-
-Most engine events use `{ "type": string, "data": object | null }`. CLI wrapper events add top-level metadata:
-
-```json
-{"type":"run_start","sessionId":"...","provider":"mimo_anthropic","model":"mimo-v2.5-pro","mode":"build","restoredMessages":0}
-{"type":"run_complete","sessionId":"...","stats":{},"tokenUsage":{}}
-{"type":"error","error":"message"}
-```
+Engine and TUI progress events use `{ "type": string, "data": object | null }`. Consumers should treat this as a progress stream rather than a persistence format; durable conversation state remains owned by the session/runtime APIs.
 
 ## Engine Events
 

@@ -231,7 +231,7 @@ import assert from 'node:assert/strict'
 import { memoryDir, checkpointPath, notesPath, tasksDir, progressPath } from '../memoryPaths.mjs'
 
 describe('memoryPaths', () => {
-  const baseDir = '/test/.claude/memory'
+  const baseDir = '/test/.chovy/memory'
   const sessionId = 'ses_abc123'
 
   it('memoryDir returns correct path', () => {
@@ -804,7 +804,7 @@ export const CheckpointSaveTool = buildTool({
   searchHint: 'checkpoint save state session',
 
   call: async (input, context) => {
-    const baseDir = join(context.cwd, '.claude', 'memory')
+    const baseDir = join(context.cwd, '.chovy', 'memory')
     const manager = new CheckpointManager(baseDir)
     
     // Generate session ID from timestamp
@@ -846,7 +846,7 @@ export const CheckpointLoadTool = buildTool({
   searchHint: 'checkpoint load restore session',
 
   call: async (input, context) => {
-    const baseDir = join(context.cwd, '.claude', 'memory')
+    const baseDir = join(context.cwd, '.chovy', 'memory')
     const manager = new CheckpointManager(baseDir)
     
     const content = await manager.load(input.sessionId)
@@ -909,7 +909,7 @@ export const NoteWriteTool = buildTool({
   searchHint: 'note write scratchpad temporary',
 
   call: async (input, context) => {
-    const baseDir = join(context.cwd, '.claude', 'memory')
+    const baseDir = join(context.cwd, '.chovy', 'memory')
     const manager = new NotesManager(baseDir)
     
     // Use a default session ID for now
@@ -947,7 +947,7 @@ export const NoteReadTool = buildTool({
   searchHint: 'note read scratchpad temporary',
 
   call: async (input, context) => {
-    const baseDir = join(context.cwd, '.claude', 'memory')
+    const baseDir = join(context.cwd, '.chovy', 'memory')
     const manager = new NotesManager(baseDir)
     
     const sessionId = 'current'
@@ -1011,7 +1011,7 @@ export const TaskProgressTool = buildTool({
   searchHint: 'task progress track status',
 
   call: async (input, context) => {
-    const baseDir = join(context.cwd, '.claude', 'memory')
+    const baseDir = join(context.cwd, '.chovy', 'memory')
     const manager = new TaskProgressManager(baseDir)
     
     const sessionId = 'current'
@@ -1120,7 +1120,7 @@ git commit -m "feat(memory): register new memory tools"
     const { NotesManager } = await import('../memory/NotesManager.mjs')
     const { join } = await import('path')
     
-    const baseDir = join(this.cwd, '.claude', 'memory')
+    const baseDir = join(this.cwd, '.chovy', 'memory')
     const checkpointMgr = new CheckpointManager(baseDir)
     const notesMgr = new NotesManager(baseDir)
     
@@ -1186,7 +1186,7 @@ describe('Memory System Integration', () => {
   })
 
   it('full memory flow: FTS 鈫?checkpoint 鈫?notes 鈫?task progress', async () => {
-    const baseDir = join(tempDir, '.claude', 'memory')
+    const baseDir = join(tempDir, '.chovy', 'memory')
     
     // 1. Create memories with FTS
     const store = new MemoryStore(join(baseDir, 'memories.db'))

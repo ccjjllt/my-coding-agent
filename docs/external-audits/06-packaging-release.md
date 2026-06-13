@@ -130,76 +130,69 @@ I have gathered all the evidence. Here is the complete audit report.
 
 ---
 
-# npm 发布工程审计报告 — `chovy-code`
+# npm 鍙戝竷宸ョ▼瀹¤鎶ュ憡 鈥?`chovy-code`
 
-## 审计范围
+## 瀹¤鑼冨洿
 
-package.json 配置、npm pack 内容、bin 入口、依赖关系、install smoke、安全审计、README/发布文档、市场发布风险。逐项标注问题严重度。
+package.json 閰嶇疆銆乶pm pack 鍐呭銆乥in 鍏ュ彛銆佷緷璧栧叧绯汇€乮nstall smoke銆佸畨鍏ㄥ璁°€丷EADME/鍙戝竷鏂囨。銆佸競鍦哄彂甯冮闄┿€傞€愰」鏍囨敞闂涓ラ噸搴︺€?
+---
+
+## 涓ラ噸搴? P0 鈥?闃绘柇鍙戝竷
+
+### 1. 鏃?LICENSE 鏂囦欢锛宲ackage.json 鏃?`license` 瀛楁
+
+**璇佹嵁:**
+- 椤圭洰鏍圭洰褰曚笉瀛樺湪 `LICENSE`銆乣LICENSE.md`銆乣LICENSE.txt` 浠讳綍鍙樹綋
+- `package.json` 鏃?`license` 瀛楁
+- npm 浼氬彂鍑?`npm WARN ... No license field`锛屼笖娉曞緥涓婄敤鎴锋棤娉曞悎娉曚娇鐢ㄦ鍖?
+**淇寤鸿:**
+- 鍦?`package.json` 娣诲姞 `"license": "MIT"` (鎴栦綘閫夋嫨鐨勮鍙瘉)
+- 鍦ㄩ」鐩牴鐩綍鍒涘缓 `LICENSE` 鏂囦欢
+- 灏?`LICENSE` 鍔犲叆 `files` 鏁扮粍
 
 ---
 
-## 严重度: P0 — 阻断发布
+### 2. `.env.example` 涓‖缂栫爜浜嗙湡瀹?API Key锛堝瘑閽ユ硠闇诧級
 
-### 1. 无 LICENSE 文件，package.json 无 `license` 字段
-
-**证据:**
-- 项目根目录不存在 `LICENSE`、`LICENSE.md`、`LICENSE.txt` 任何变体
-- `package.json` 无 `license` 字段
-- npm 会发出 `npm WARN ... No license field`，且法律上用户无法合法使用此包
-
-**修复建议:**
-- 在 `package.json` 添加 `"license": "MIT"` (或你选择的许可证)
-- 在项目根目录创建 `LICENSE` 文件
-- 将 `LICENSE` 加入 `files` 数组
-
----
-
-### 2. `.env.example` 中硬编码了真实 API Key（密钥泄露）
-
-**证据:**
-`.env.example` 第 22 行:
+**璇佹嵁:**
+`.env.example` 绗?22 琛?
 ```
 MIMO_API_KEY=<redacted>
 ```
 
-其他 key 都是空占位符，唯独 MiMo key 是真实值。该密钥已随 git 历史提交，已泄露。
-
-**修复建议:**
-1. 立即轮换 (rotate) 该 MIMO API Key
-2. 将 `.env.example` 中该行改为空值: `MIMO_API_KEY=`
-3. 用 `git filter-branch` 或 `BFG Repo Cleaner` 清理 git 历史中的泄露密钥
+鍏朵粬 key 閮芥槸绌哄崰浣嶇锛屽敮鐙?MiMo key 鏄湡瀹炲€笺€傝瀵嗛挜宸查殢 git 鍘嗗彶鎻愪氦锛屽凡娉勯湶銆?
+**淇寤鸿:**
+1. 绔嬪嵆杞崲 (rotate) 璇?MIMO API Key
+2. 灏?`.env.example` 涓琛屾敼涓虹┖鍊? `MIMO_API_KEY=`
+3. 鐢?`git filter-branch` 鎴?`BFG Repo Cleaner` 娓呯悊 git 鍘嗗彶涓殑娉勯湶瀵嗛挜
 
 ---
 
-### 3. `agent` bin 名称过于通用，与现有包冲突
-
-**证据:**
+### 3. `agent` bin 鍚嶇О杩囦簬閫氱敤锛屼笌鐜版湁鍖呭啿绐?
+**璇佹嵁:**
 ```json
 "bin": {
-    "agent": "./bin/agent.mjs",
+    "agent": "./bin/tui.mjs",
     ...
 }
 ```
 
-npm 上已有 `agent` 包。全局安装后 `agent` 命令极可能与其他工具冲突。且 `agent` 名称完全不体现 `chovy-code` 品牌。
-
-**修复建议:**
-- 移除 `"agent"` bin 条目，只保留 `"chovy"` 和 `"chovy-tui"` / `"chovy-ppt"`
-- 或将 `"agent"` 改为 `"chovy-agent"`
+npm 涓婂凡鏈?`agent` 鍖呫€傚叏灞€瀹夎鍚?`agent` 鍛戒护鏋佸彲鑳戒笌鍏朵粬宸ュ叿鍐茬獊銆備笖 `agent` 鍚嶇О瀹屽叏涓嶄綋鐜?`chovy-code` 鍝佺墝銆?
+**淇寤鸿:**
+- 绉婚櫎 `"agent"` bin 鏉＄洰锛屽彧淇濈暀 `"chovy"` 鍜?`"chovy"` / `"chovy"`
+- 鎴栧皢 `"agent"` 鏀逛负 `"chovy"`
 
 ---
 
-## 严重度: P1 — 发布质量严重缺陷
+## 涓ラ噸搴? P1 鈥?鍙戝竷璐ㄩ噺涓ラ噸缂洪櫡
 
-### 4. `files` 字段打包了 66+ 个测试文件和 38+ 个 `__tests__/` 目录
+### 4. `files` 瀛楁鎵撳寘浜?66+ 涓祴璇曟枃浠跺拰 38+ 涓?`__tests__/` 鐩綍
 
-**证据:**
-`package.json` 的 `files` 包含 `"src/"`，这意味着 `src/` 下所有文件都会被打包。Glob 搜索发现:
-- 28 个顶层 `*.test.mjs` 文件 (如 `src/query/query.test.mjs`)
-- 38 个 `__tests__/` 子目录中的测试文件
-- 合计 66 个测试文件，对终端用户完全无用
-
-**修复建议:**
+**璇佹嵁:**
+`package.json` 鐨?`files` 鍖呭惈 `"src/"`锛岃繖鎰忓懗鐫€ `src/` 涓嬫墍鏈夋枃浠堕兘浼氳鎵撳寘銆侴lob 鎼滅储鍙戠幇:
+- 28 涓《灞?`*.test.mjs` 鏂囦欢 (濡?`src/query/query.test.mjs`)
+- 38 涓?`__tests__/` 瀛愮洰褰曚腑鐨勬祴璇曟枃浠?- 鍚堣 66 涓祴璇曟枃浠讹紝瀵圭粓绔敤鎴峰畬鍏ㄦ棤鐢?
+**淇寤鸿:**
 ```json
 "files": [
     "bin/",
@@ -213,25 +206,22 @@ npm 上已有 `agent` 包。全局安装后 `agent` 命令极可能与其他工�
 
 ---
 
-### 5. `files` 字段打包了 `docs/` 和 `scripts/` 开发产物
-
-**证据:**
+### 5. `files` 瀛楁鎵撳寘浜?`docs/` 鍜?`scripts/` 寮€鍙戜骇鐗?
+**璇佹嵁:**
 ```json
 "files": ["assets/", "bin/", "docs/", "scripts/", "src/", "README.md", "AGENTS.md"]
 ```
 
-- `docs/external-audits/` 含 21 个文件（含 `.err.log` 日志文件），都是开发审计记录
-- `scripts/` 含 `verify.mjs`、`provider-smoke.mjs`、`install-smoke.mjs`，都是开发脚本
-- `AGENTS.md` 是开发者向文档，非用户文档
+- `docs/external-audits/` 鍚?21 涓枃浠讹紙鍚?`.err.log` 鏃ュ織鏂囦欢锛夛紝閮芥槸寮€鍙戝璁¤褰?- `scripts/` 鍚?`verify.mjs`銆乣provider-smoke.mjs`銆乣install-smoke.mjs`锛岄兘鏄紑鍙戣剼鏈?- `AGENTS.md` 鏄紑鍙戣€呭悜鏂囨。锛岄潪鐢ㄦ埛鏂囨。
 
-**修复建议:**
-从 `files` 中移除 `"docs/"`、`"scripts/"`、`"AGENTS.md"`
+**淇寤鸿:**
+浠?`files` 涓Щ闄?`"docs/"`銆乣"scripts/"`銆乣"AGENTS.md"`
 
 ---
 
-### 6. `assets/mascots/*.gif` 打入了 5 个动画 GIF
+### 6. `assets/mascots/*.gif` 鎵撳叆浜?5 涓姩鐢?GIF
 
-**证据:**
+**璇佹嵁:**
 ```
 assets/mascots/chovy-tool.gif
 assets/mascots/chovy-thinking.gif
@@ -240,22 +230,19 @@ assets/mascots/chovy-idle.gif
 assets/mascots/chovy-error.gif
 ```
 
-动画 GIF 通常几百 KB 到几 MB。对一个 CLI 工具来说，这些资源不应随 npm 包分发（除非 TUI 运行时需要）。
-
-**修复建议:**
-- 如果 TUI 运行时需要这些 GIF，保留但压缩
-- 如果仅用于 README 展示，从 `files` 中移除 `"assets/"`，改用 CDN 链接
+鍔ㄧ敾 GIF 閫氬父鍑犵櫨 KB 鍒板嚑 MB銆傚涓€涓?CLI 宸ュ叿鏉ヨ锛岃繖浜涜祫婧愪笉搴旈殢 npm 鍖呭垎鍙戯紙闄ら潪 TUI 杩愯鏃堕渶瑕侊級銆?
+**淇寤鸿:**
+- 濡傛灉 TUI 杩愯鏃堕渶瑕佽繖浜?GIF锛屼繚鐣欎絾鍘嬬缉
+- 濡傛灉浠呯敤浜?README 灞曠ず锛屼粠 `files` 涓Щ闄?`"assets/"`锛屾敼鐢?CDN 閾炬帴
 
 ---
 
-### 7. 无 `engines` 字段
+### 7. 鏃?`engines` 瀛楁
 
-**证据:**
-README 明确要求 "Node.js 20 or newer"，但 `package.json` 无 `engines` 字段。
-
-Node 18 用户 `npm install -g chovy-code` 后运行时会遇到难以诊断的 ESM/语法错误。
-
-**修复建议:**
+**璇佹嵁:**
+README 鏄庣‘瑕佹眰 "Node.js 20 or newer"锛屼絾 `package.json` 鏃?`engines` 瀛楁銆?
+Node 18 鐢ㄦ埛 `npm install -g chovy-code` 鍚庤繍琛屾椂浼氶亣鍒伴毦浠ヨ瘖鏂殑 ESM/璇硶閿欒銆?
+**淇寤鸿:**
 ```json
 "engines": {
     "node": ">=20.0.0"
@@ -264,17 +251,16 @@ Node 18 用户 `npm install -g chovy-code` 后运行时会遇到难以诊断的 
 
 ---
 
-### 8. 无 `prepublishOnly` 生命周期钩子
+### 8. 鏃?`prepublishOnly` 鐢熷懡鍛ㄦ湡閽╁瓙
 
-**证据:**
-项目有完善的 `scripts/verify.mjs` 发布门禁，但 `package.json` 的 `scripts` 中无:
+**璇佹嵁:**
+椤圭洰鏈夊畬鍠勭殑 `scripts/verify.mjs` 鍙戝竷闂ㄧ锛屼絾 `package.json` 鐨?`scripts` 涓棤:
 ```json
 "prepublishOnly": "node scripts/verify.mjs"
 ```
 
-这意味着开发者可以直接 `npm publish` 绕过所有验证。
-
-**修复建议:**
+杩欐剰鍛崇潃寮€鍙戣€呭彲浠ョ洿鎺?`npm publish` 缁曡繃鎵€鏈夐獙璇併€?
+**淇寤鸿:**
 ```json
 "scripts": {
     "prepublishOnly": "node scripts/verify.mjs"
@@ -283,32 +269,28 @@ Node 18 用户 `npm install -g chovy-code` 后运行时会遇到难以诊断的 
 
 ---
 
-## 严重度: P2 — npm 市场质量与可发现性
+## 涓ラ噸搴? P2 鈥?npm 甯傚満璐ㄩ噺涓庡彲鍙戠幇鎬?
+### 9. 缂哄皯 `description` 瀛楁
 
-### 9. 缺少 `description` 字段
-
-**证据:** `package.json` 无 `description`。
-
-**修复建议:** 添加 `"description": "A pure JavaScript coding agent inspired by Claude Code — multi-provider LLM, tools, TUI, sub-agents"`
+**璇佹嵁:** `package.json` 鏃?`description`銆?
+**淇寤鸿:** 娣诲姞 `"description": "A pure JavaScript coding agent inspired by Chovy Code 鈥?multi-provider LLM, tools, TUI, sub-agents"`
 
 ---
 
-### 10. 缺少 `keywords` 字段
+### 10. 缂哄皯 `keywords` 瀛楁
 
-**证据:** `package.json` 无 `keywords`。
-
-**修复建议:**
+**璇佹嵁:** `package.json` 鏃?`keywords`銆?
+**淇寤鸿:**
 ```json
 "keywords": ["coding-agent", "llm", "cli", "anthropic", "openai", "tui", "mimo"]
 ```
 
 ---
 
-### 11. 缺少 `repository` 字段
+### 11. 缂哄皯 `repository` 瀛楁
 
-**证据:** `package.json` 无 `repository`。npm 页面不会显示源码链接。
-
-**修复建议:**
+**璇佹嵁:** `package.json` 鏃?`repository`銆俷pm 椤甸潰涓嶄細鏄剧ず婧愮爜閾炬帴銆?
+**淇寤鸿:**
 ```json
 "repository": {
     "type": "git",
@@ -318,168 +300,140 @@ Node 18 用户 `npm install -g chovy-code` 后运行时会遇到难以诊断的 
 
 ---
 
-### 12. 缺少 `author` 字段
+### 12. 缂哄皯 `author` 瀛楁
 
-**证据:** `package.json` 无 `author`。
-
-**修复建议:** 添加 `"author": "Your Name <email@example.com>"`
-
----
-
-### 13. 无 CHANGELOG.md
-
-**证据:** 根目录无 `CHANGELOG.md`。用户无法了解版本间变化。
-
-**修复建议:** 创建 `CHANGELOG.md`，遵循 [Keep a Changelog](https://keepachangelog.com/) 格式。
+**璇佹嵁:** `package.json` 鏃?`author`銆?
+**淇寤鸿:** 娣诲姞 `"author": "Your Name <email@example.com>"`
 
 ---
 
-### 14. README 缺少关键内容
+### 13. 鏃?CHANGELOG.md
 
-**证据:**
-- 无 npm 版本 badge、CI 状态 badge、许可证 badge
-- 无全局安装说明 (`npm install -g chovy-code`)
-- 无 License 节
-- 无 Contributing 节
-- 无 API/编程使用说明
-
-**修复建议:** 补充 badges、全局安装指令、License 节、Contributing 节。
-
+**璇佹嵁:** 鏍圭洰褰曟棤 `CHANGELOG.md`銆傜敤鎴锋棤娉曚簡瑙ｇ増鏈棿鍙樺寲銆?
+**淇寤鸿:** 鍒涘缓 `CHANGELOG.md`锛岄伒寰?[Keep a Changelog](https://keepachangelog.com/) 鏍煎紡銆?
 ---
 
-## 严重度: P3 — 改进建议
+### 14. README 缂哄皯鍏抽敭鍐呭
 
-### 15. 无 `main` 或 `exports` 字段
+**璇佹嵁:**
+- 鏃?npm 鐗堟湰 badge銆丆I 鐘舵€?badge銆佽鍙瘉 badge
+- 鏃犲叏灞€瀹夎璇存槑 (`npm install -g chovy-code`)
+- 鏃?License 鑺?- 鏃?Contributing 鑺?- 鏃?API/缂栫▼浣跨敤璇存槑
 
-**证据:** `package.json` 无 `main` 也无 `exports`。如果用户 `import('chovy-code')` 会得到空结果。虽然这是 CLI 工具，但未来可能需要导出 QueryEngine 等核心模块。
-
-**修复建议:** 至少添加 `"exports"` 映射，或明确标记 `"type": "module"` (已有) + `"main": "./bin/agent.mjs"`。
-
+**淇寤鸿:** 琛ュ厖 badges銆佸叏灞€瀹夎鎸囦护銆丩icense 鑺傘€丆ontributing 鑺傘€?
 ---
 
-### 16. native 依赖 `better-sqlite3` 增加安装摩擦
+## 涓ラ噸搴? P3 鈥?鏀硅繘寤鸿
 
-**证据:**
+### 15. 鏃?`main` 鎴?`exports` 瀛楁
+
+**璇佹嵁:** `package.json` 鏃?`main` 涔熸棤 `exports`銆傚鏋滅敤鎴?`import('chovy-code')` 浼氬緱鍒扮┖缁撴灉銆傝櫧鐒惰繖鏄?CLI 宸ュ叿锛屼絾鏈潵鍙兘闇€瑕佸鍑?QueryEngine 绛夋牳蹇冩ā鍧椼€?
+**淇寤鸿:** 鑷冲皯娣诲姞 `"exports"` 鏄犲皠锛屾垨鏄庣‘鏍囪 `"type": "module"` (宸叉湁) + `"main": "./bin/tui.mjs"`銆?
+---
+
+### 16. native 渚濊禆 `better-sqlite3` 澧炲姞瀹夎鎽╂摝
+
+**璇佹嵁:**
 ```json
 "better-sqlite3": "^12.10.0"
 ```
 
-`better-sqlite3` 需要 C++ 编译工具链 (node-gyp + Python + C++ compiler)。在 CI、Docker alpine、Windows 无 dev tools 等环境下安装会失败。
-
-**修复建议:**
-- 考虑使用 `better-sqlite3` 的 prebuild 机制（它已支持）
-- 或评估 `sql.js` (纯 WASM SQLite) 替代方案
-- 在 README 中明确说明 native 依赖的系统要求
-
+`better-sqlite3` 闇€瑕?C++ 缂栬瘧宸ュ叿閾?(node-gyp + Python + C++ compiler)銆傚湪 CI銆丏ocker alpine銆乄indows 鏃?dev tools 绛夌幆澧冧笅瀹夎浼氬け璐ャ€?
+**淇寤鸿:**
+- 鑰冭檻浣跨敤 `better-sqlite3` 鐨?prebuild 鏈哄埗锛堝畠宸叉敮鎸侊級
+- 鎴栬瘎浼?`sql.js` (绾?WASM SQLite) 鏇夸唬鏂规
+- 鍦?README 涓槑纭鏄?native 渚濊禆鐨勭郴缁熻姹?
 ---
 
-### 17. `version: "1.0.0"` 对首次发布过早
-
-**证据:** `package.json` `"version": "1.0.0"`。首次发布使用 `1.0.0` 暗示 API 已稳定，后续 breaking change 需要 `2.0.0`。
-
-**修复建议:** 从 `0.1.0` 开始，在 API 稳定后升至 `1.0.0`。
-
+### 17. `version: "1.0.0"` 瀵归娆″彂甯冭繃鏃?
+**璇佹嵁:** `package.json` `"version": "1.0.0"`銆傞娆″彂甯冧娇鐢?`1.0.0` 鏆楃ず API 宸茬ǔ瀹氾紝鍚庣画 breaking change 闇€瑕?`2.0.0`銆?
+**淇寤鸿:** 浠?`0.1.0` 寮€濮嬶紝鍦?API 绋冲畾鍚庡崌鑷?`1.0.0`銆?
 ---
 
-### 18. `.gitignore` 过于简陋
-
-**证据:**
+### 18. `.gitignore` 杩囦簬绠€闄?
+**璇佹嵁:**
 ```
 node_modules/
 .env
 *.log
-.claude/memory/
+.chovy/memory/
 ```
 
-缺少: `*.tgz`、`coverage/`、`.nyc_output/`、`dist/`、`*.local`。
-
-**修复建议:** 扩充 `.gitignore`。
-
+缂哄皯: `*.tgz`銆乣coverage/`銆乣.nyc_output/`銆乣dist/`銆乣*.local`銆?
+**淇寤鸿:** 鎵╁厖 `.gitignore`銆?
 ---
 
-### 19. `uuid` v14 和 `openai` v6 版本过新
+### 19. `uuid` v14 鍜?`openai` v6 鐗堟湰杩囨柊
 
-**证据:**
+**璇佹嵁:**
 ```json
 "uuid": "^14.0.0",
 "openai": "^6.39.1"
 ```
 
-这些版本非常新，可能在某些 Node 版本或环境下有兼容性问题。
-
-**修复建议:** 验证在 Node 20 和 22 上均正常运行。考虑使用更成熟的版本范围。
-
+杩欎簺鐗堟湰闈炲父鏂帮紝鍙兘鍦ㄦ煇浜?Node 鐗堟湰鎴栫幆澧冧笅鏈夊吋瀹规€ч棶棰樸€?
+**淇寤鸿:** 楠岃瘉鍦?Node 20 鍜?22 涓婂潎姝ｅ父杩愯銆傝€冭檻浣跨敤鏇存垚鐔熺殑鐗堟湰鑼冨洿銆?
 ---
 
-### 20. verify.mjs 不检查 LICENSE 存在性
-
-**证据:** `scripts/verify.mjs` 的 `FORBIDDEN_PACKAGE_PATHS` 只检查禁止项 (`.env`, `.git`, `node_modules`, `package-lock.json`)，不检查必要项 (LICENSE)。
-
-**修复建议:** 在 verify 中添加 "assert LICENSE exists" 检查。
-
+### 20. verify.mjs 涓嶆鏌?LICENSE 瀛樺湪鎬?
+**璇佹嵁:** `scripts/verify.mjs` 鐨?`FORBIDDEN_PACKAGE_PATHS` 鍙鏌ョ姝㈤」 (`.env`, `.git`, `node_modules`, `package-lock.json`)锛屼笉妫€鏌ュ繀瑕侀」 (LICENSE)銆?
+**淇寤鸿:** 鍦?verify 涓坊鍔?"assert LICENSE exists" 妫€鏌ャ€?
 ---
 
-## 汇总矩阵
-
-| # | 严重度 | 类别 | 问题 | 阻断发布? |
+## 姹囨€荤煩闃?
+| # | 涓ラ噸搴?| 绫诲埆 | 闂 | 闃绘柇鍙戝竷? |
 |---|--------|------|------|-----------|
-| 1 | P0 | 法律 | 无 LICENSE 文件和字段 | 是 |
-| 2 | P0 | 安全 | .env.example 泄露真实 API Key | 是 |
-| 3 | P0 | 品牌 | `agent` bin 名冲突 | 是 |
-| 4 | P1 | 包体积 | 66+ 测试文件打入包 | 否 |
-| 5 | P1 | 包体积 | docs/ 和 scripts/ 打入包 | 否 |
-| 6 | P1 | 包体积 | 5 个 GIF 动图打入包 | 否 |
-| 7 | P1 | 兼容性 | 无 engines 字段 | 否 |
-| 8 | P1 | 流程 | 无 prepublishOnly 钩子 | 否 |
-| 9 | P2 | 可发现性 | 无 description | 否 |
-| 10 | P2 | 可发现性 | 无 keywords | 否 |
-| 11 | P2 | 可发现性 | 无 repository | 否 |
-| 12 | P2 | 元数据 | 无 author | 否 |
-| 13 | P2 | 文档 | 无 CHANGELOG.md | 否 |
-| 14 | P2 | 文档 | README 缺 badges/全局安装/许可证 | 否 |
-| 15 | P3 | API | 无 main/exports | 否 |
-| 16 | P3 | 依赖 | better-sqlite3 native 编译 | 否 |
-| 17 | P3 | 版本 | 1.0.0 对首次发布过早 | 否 |
-| 18 | P3 | 清理 | .gitignore 不完整 | 否 |
-| 19 | P3 | 依赖 | uuid v14 / openai v6 版本过新 | 否 |
-| 20 | P3 | 流程 | verify 不检查 LICENSE | 否 |
+| 1 | P0 | 娉曞緥 | 鏃?LICENSE 鏂囦欢鍜屽瓧娈?| 鏄?|
+| 2 | P0 | 瀹夊叏 | .env.example 娉勯湶鐪熷疄 API Key | 鏄?|
+| 3 | P0 | 鍝佺墝 | `agent` bin 鍚嶅啿绐?| 鏄?|
+| 4 | P1 | 鍖呬綋绉?| 66+ 娴嬭瘯鏂囦欢鎵撳叆鍖?| 鍚?|
+| 5 | P1 | 鍖呬綋绉?| docs/ 鍜?scripts/ 鎵撳叆鍖?| 鍚?|
+| 6 | P1 | 鍖呬綋绉?| 5 涓?GIF 鍔ㄥ浘鎵撳叆鍖?| 鍚?|
+| 7 | P1 | 鍏煎鎬?| 鏃?engines 瀛楁 | 鍚?|
+| 8 | P1 | 娴佺▼ | 鏃?prepublishOnly 閽╁瓙 | 鍚?|
+| 9 | P2 | 鍙彂鐜版€?| 鏃?description | 鍚?|
+| 10 | P2 | 鍙彂鐜版€?| 鏃?keywords | 鍚?|
+| 11 | P2 | 鍙彂鐜版€?| 鏃?repository | 鍚?|
+| 12 | P2 | 鍏冩暟鎹?| 鏃?author | 鍚?|
+| 13 | P2 | 鏂囨。 | 鏃?CHANGELOG.md | 鍚?|
+| 14 | P2 | 鏂囨。 | README 缂?badges/鍏ㄥ眬瀹夎/璁稿彲璇?| 鍚?|
+| 15 | P3 | API | 鏃?main/exports | 鍚?|
+| 16 | P3 | 渚濊禆 | better-sqlite3 native 缂栬瘧 | 鍚?|
+| 17 | P3 | 鐗堟湰 | 1.0.0 瀵归娆″彂甯冭繃鏃?| 鍚?|
+| 18 | P3 | 娓呯悊 | .gitignore 涓嶅畬鏁?| 鍚?|
+| 19 | P3 | 渚濊禆 | uuid v14 / openai v6 鐗堟湰杩囨柊 | 鍚?|
+| 20 | P3 | 娴佺▼ | verify 涓嶆鏌?LICENSE | 鍚?|
 
 ---
 
-## 亮点 (做得好的地方)
+## 浜偣 (鍋氬緱濂界殑鍦版柟)
 
-- `verify.mjs` 发布门禁相当完善: 语法检查 + 测试 + audit + pack 内容验证 + install smoke
-- `install-smoke.mjs` 从 tarball 真实安装并测试全部 4 个 bin 命令 —— 这是很强的发布保障
-- `files` 字段正确排除了 `.env`、`node_modules`、`package-lock.json`
-- bin 入口都有正确的 `#!/usr/bin/env node` shebang
-- 锁文件 lockfileVersion 3 与 Node 20+ 匹配
-- ESM-only (`"type": "module"`) 现代化正确
-
+- `verify.mjs` 鍙戝竷闂ㄧ鐩稿綋瀹屽杽: 璇硶妫€鏌?+ 娴嬭瘯 + audit + pack 鍐呭楠岃瘉 + install smoke
+- `install-smoke.mjs` 浠?tarball 鐪熷疄瀹夎骞舵祴璇曞叏閮?4 涓?bin 鍛戒护 鈥斺€?杩欐槸寰堝己鐨勫彂甯冧繚闅?- `files` 瀛楁姝ｇ‘鎺掗櫎浜?`.env`銆乣node_modules`銆乣package-lock.json`
+- bin 鍏ュ彛閮芥湁姝ｇ‘鐨?`#!/usr/bin/env node` shebang
+- 閿佹枃浠?lockfileVersion 3 涓?Node 20+ 鍖归厤
+- ESM-only (`"type": "module"`) 鐜颁唬鍖栨纭?
 ---
 
-## 建议的测试命令
-
+## 寤鸿鐨勬祴璇曞懡浠?
 ```bash
-# 验证包内容
-npm pack --dry-run
+# 楠岃瘉鍖呭唴瀹?npm pack --dry-run
 
-# 检查是否包含敏感文件
-npm pack --dry-run 2>&1 | grep -E '\.(env|git|log)'
+# 妫€鏌ユ槸鍚﹀寘鍚晱鎰熸枃浠?npm pack --dry-run 2>&1 | grep -E '\.(env|git|log)'
 
-# 验证 bin 可执行
-npm pack && npm install -g ./chovy-code-1.0.0.tgz
+# 楠岃瘉 bin 鍙墽琛?npm pack && npm install -g ./chovy-code-1.0.0.tgz
 agent --help
 chovy --help
-chovy-tui --help
-chovy-ppt --help
+chovy --help
+chovy --help
 npm uninstall -g chovy-code
 
-# 安全审计
+# 瀹夊叏瀹¤
 npm audit --audit-level=moderate
 
-# 检查包体积
+# 妫€鏌ュ寘浣撶Н
 npm pack --dry-run 2>&1 | tail -1
-# 目标: < 500KB (不含 node_modules)
+# 鐩爣: < 500KB (涓嶅惈 node_modules)
 ```[90m
   in:0 / out:0 / ctx:3%
 [0m

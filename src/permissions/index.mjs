@@ -89,14 +89,14 @@ export {
 
 // Hint 侧通道
 export {
-  extractClaudeCodeHints,
+  extractChovyCodeHints,
   setPendingHint,
   clearPendingHint,
   markShownThisSession,
   getPendingHintSnapshot,
   hasShownHintThisSession,
   processToolOutput,
-} from './claudeCodeHints.mjs'
+} from './chovyCodeHints.mjs'
 
 // 安全工具白名单
 export {
