@@ -180,6 +180,12 @@ export const SkillTool = buildTool({
         prompt: Array.isArray(prompt) ? prompt.map(b => b.text || '').join('\n') : String(prompt),
         agentDef,
         cwd: context.cwd || process.cwd(),
+        parentMessages: context.messages || [],
+        parentModel: context.model,
+        provider: context.provider,
+        providerKey: context.providerKey,
+        config: context.runtimeConfig,
+        permissionCtx: context.permissionCtx,
       })
 
       return {

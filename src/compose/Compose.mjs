@@ -124,6 +124,72 @@ function renderPlan(plan) {
   return lines.join('\n')
 }
 
+function normalizeStepId(id, index) {
+  const s = String(id || '').trim()
+  if (!s) throw new Error(`Compose: plan step at index ${index} is missing id`)
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(s)) {
+    throw new Error(`Compose: invalid plan step id ${JSON.stringify(s)}`)
+  }
+  return s
+}
+
+function normalizeStringList(value, field, stepId) {
+  if (value == null) return []
+  if (!Array.isArray(value)) throw new Error(`Compose: step ${stepId} field ${field} must be an array`)
+  return value.map(v => String(v || '').trim()).filter(Boolean)
+}
+
+function validatePlan(plan) {
+  if (!plan || !Array.isArray(plan.steps) || plan.steps.length === 0) {
+    throw new Error('Compose: model produced no plan steps')
+  }
+  if (plan.steps.length > 7) throw new Error(`Compose: plan has too many steps (${plan.steps.length}); maximum is 7`)
+
+  const seen = new Set()
+  const normalized = plan.steps.map((raw, index) => {
+    if (!raw || typeof raw !== 'object') throw new Error(`Compose: plan step at index ${index} must be an object`)
+    const id = normalizeStepId(raw.id, index)
+    if (seen.has(id)) throw new Error(`Compose: duplicate plan step id ${id}`)
+    seen.add(id)
+    return {
+      ...raw,
+      id,
+      title: String(raw.title || '').trim(),
+      goal: String(raw.goal || '').trim(),
+      deliverables: normalizeStringList(raw.deliverables, 'deliverables', id),
+      tools: normalizeStringList(raw.tools, 'tools', id),
+      dependsOn: normalizeStringList(raw.dependsOn, 'dependsOn', id),
+    }
+  })
+
+  for (const step of normalized) {
+    for (const dep of step.dependsOn) {
+      if (!seen.has(dep)) throw new Error(`Compose: step ${step.id} depends on unknown step ${dep}`)
+      if (dep === step.id) throw new Error(`Compose: step ${step.id} cannot depend on itself`)
+    }
+  }
+
+  const state = new Map()
+  const stack = []
+  const visit = step => {
+    const mark = state.get(step.id)
+    if (mark === 'done') return
+    if (mark === 'visiting') {
+      const start = stack.indexOf(step.id)
+      const cycle = stack.slice(start).concat(step.id).join(' -> ')
+      throw new Error(`Compose: dependency cycle detected: ${cycle}`)
+    }
+    state.set(step.id, 'visiting')
+    stack.push(step.id)
+    for (const dep of step.dependsOn) visit(normalized.find(s => s.id === dep))
+    stack.pop()
+    state.set(step.id, 'done')
+  }
+  for (const step of normalized) visit(step)
+
+  return { ...plan, steps: normalized }
+}
+
 /**
  * Compose orchestrator. Drives a "design-first" run.
  *
@@ -159,10 +225,7 @@ export class ComposeRun {
   async _plan(spec) {
     const prompt = `SPEC JSON:\n${JSON.stringify(spec, null, 2)}\n\nProduce the PLAN JSON now.`
     const json = await this.llm.generateJson(prompt, { system: PLAN_SYSTEM, maxTokens: 2048 })
-    if (!json || !Array.isArray(json.steps) || json.steps.length === 0) {
-      throw new Error('Compose: model produced no plan steps')
-    }
-    return json
+    return validatePlan(json)
   }
 
   async _verify(spec, transcript) {
@@ -199,7 +262,6 @@ export class ComposeRun {
 
     const transcripts = []
     const results = []
-    const indexById = new Map(plan.steps.map(s => [s.id, s]))
     const done = new Set()
 
     // simple topological execution honoring dependsOn
@@ -238,12 +300,9 @@ export class ComposeRun {
       }
     }
 
-    // unreachable steps (cyclic deps or unknown deps)
-    for (const step of plan.steps) {
-      if (!done.has(step.id)) {
-        results.push({ id: step.id, title: step.title, transcript: 'SKIPPED: unmet dependency' })
-        this._emit('step_skipped', { id: step.id })
-      }
+    if (done.size !== plan.steps.length) {
+      const pending = plan.steps.filter(s => !done.has(s.id)).map(s => s.id).join(', ')
+      throw new Error(`Compose: validated plan stalled before completing steps: ${pending}`)
     }
 
     const transcript = transcripts.join('\n\n')

@@ -65,6 +65,13 @@ export const ActorTool = buildTool({
             description: op.description || 'Subagent task',
             contextMode: 'full',
             background: op.background || false,
+            cwd: context.cwd,
+            parentMessages: context.messages || [],
+            parentModel: context.model,
+            provider: context.provider,
+            providerKey: context.providerKey,
+            runtimeConfig: context.runtimeConfig,
+            permissionCtx: context.permissionCtx,
           })
           if (result.status === 'failed') {
             return {

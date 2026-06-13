@@ -21,6 +21,7 @@ import { atomicWriteFile } from '../memory/atomicWrite.mjs'
 
 const DEFAULT_AGENT_TYPE = 'general-purpose'
 const DEFAULT_MAX_WORKERS = 100
+const DEFAULT_MAX_CONCURRENT_WORKERS = 4
 
 function nowIso() { return new Date().toISOString() }
 
@@ -85,11 +86,17 @@ export class Coordinator {
     this.provider = options.provider || null
     this.model = options.model || null
     this.runtimeConfig = options.runtimeConfig || options.config || {}
+    this.permissionCtx = options.permissionCtx || null
     this.maxWorkers = options.maxWorkers || DEFAULT_MAX_WORKERS
+    this.maxConcurrentWorkers = Math.max(1, Number(options.maxConcurrentWorkers || DEFAULT_MAX_CONCURRENT_WORKERS))
     this.signal = options.signal || null
     this.eventBus = options.eventBus || getEventBus()
+    this._ownsRegistry = !options.registry
     this.registry = options.registry || new ActorRegistry(join(this.baseDir, 'registry'))
     this._runAgent = options.runAgentImpl || runAgent
+    this._agentLoaderFactory = options.agentLoaderFactory || (() => new AgentLoader({ cwd: this.cwd }))
+    this._agentDefinitionsPromise = null
+    this._baseAgentDefCache = new Map()
     this.notifications = []
   }
 
@@ -111,23 +118,41 @@ export class Coordinator {
 
     const parallel = []
     const serial = []
-    for (const t of tasks) {
-      ;(t.readOnly ? parallel : serial).push(t)
-    }
+    tasks.forEach((task, index) => {
+      ;(task.readOnly ? parallel : serial).push({ task, index })
+    })
 
-    const out = []
+    const out = new Array(tasks.length)
     if (parallel.length) {
-      const results = await Promise.all(parallel.map(t => this._runOne(t)))
-      out.push(...results)
+      const results = await this._runConcurrent(parallel, this.maxConcurrentWorkers)
+      for (const { index, result } of results) out[index] = result
     }
-    for (const t of serial) {
+    for (const { task, index } of serial) {
       if (this.signal?.aborted) {
-        out.push(this._cancelledResult(t, abortReason(this.signal)))
+        out[index] = this._cancelledResult(task, abortReason(this.signal))
         continue
       }
-      out.push(await this._runOne(t))
+      out[index] = await this._runOne(task)
     }
-    return out
+    return out.filter(Boolean)
+  }
+
+  async _runConcurrent(items, limit) {
+    const results = []
+    let next = 0
+    const worker = async () => {
+      while (next < items.length) {
+        const item = items[next++]
+        if (this.signal?.aborted) {
+          results.push({ index: item.index, result: this._cancelledResult(item.task, abortReason(this.signal)) })
+          continue
+        }
+        results.push({ index: item.index, result: await this._runOne(item.task) })
+      }
+    }
+    const width = Math.min(limit, items.length)
+    await Promise.all(Array.from({ length: width }, () => worker()))
+    return results
   }
 
   /**
@@ -143,7 +168,14 @@ export class Coordinator {
     if (this.signal?.aborted) {
       return this._cancelledResult(task, abortReason(this.signal))
     }
-    const agentDef = task.agentDef || await this._resolveAgentDef(agentType) || getBuiltInAgent(DEFAULT_AGENT_TYPE)
+
+    let agentDef
+    try {
+      agentDef = task.agentDef || await this._resolveAgentDef(agentType) || getBuiltInAgent(DEFAULT_AGENT_TYPE)
+    } catch (err) {
+      return this._definitionErrorResult(task, err)
+    }
+
     if (!agentDef) {
       const notification = renderTaskNotification({
         actorId: 'none', agentType, status: 'failed', summary: 'unknown agent type', output: '',
@@ -227,6 +259,7 @@ export class Coordinator {
         providerKey: this.providerKey || undefined,
         config: this.runtimeConfig,
         signal: this.signal || undefined,
+        permissionCtx: this.permissionCtx || undefined,
       })) {
         if (ev.type === 'aborted') {
           error = ev.data?.reason || abortReason(this.signal)
@@ -309,13 +342,47 @@ export class Coordinator {
     return { actorId: null, agent: agentType, status: 'cancelled', output: '', error: reason, notification }
   }
 
-  async _resolveAgentDef(agentType) {
-    const builtIn = getBuiltInAgent(agentType)
-    const markdown = getAgentDefinition(agentType, this.cwd)
-    const base = builtIn || markdown
+  _definitionErrorResult(task = {}, err) {
+    const agentType = task.agentType || DEFAULT_AGENT_TYPE
+    const error = `agent definition resolution failed: ${err.message}`
+    const notification = renderTaskNotification({
+      actorId: 'none',
+      agentType,
+      status: 'failed',
+      summary: error,
+      output: '',
+    })
+    this.notifications.push(notification)
+    this.eventBus.publish('coordinator:worker:error', {
+      sessionId: this.sessionId,
+      actorId: null,
+      agentType,
+      status: 'failed',
+      error,
+      toolCalls: 0,
+    })
+    return { actorId: null, agent: agentType, status: 'failed', output: '', error, toolCalls: 0, notification }
+  }
 
-    const loader = new AgentLoader({ cwd: this.cwd })
-    const agents = await loader.load(this.runtimeConfig)
+  async _loadAgentDefinitions() {
+    if (!this._agentDefinitionsPromise) {
+      const loader = this._agentLoaderFactory()
+      this._agentDefinitionsPromise = Promise.resolve(loader.load(this.runtimeConfig))
+    }
+    return this._agentDefinitionsPromise
+  }
+
+  _resolveBaseAgentDef(agentType) {
+    if (!this._baseAgentDefCache.has(agentType)) {
+      this._baseAgentDefCache.set(agentType, getBuiltInAgent(agentType) || getAgentDefinition(agentType, this.cwd) || null)
+    }
+    return this._baseAgentDefCache.get(agentType)
+  }
+
+  async _resolveAgentDef(agentType) {
+    const base = this._resolveBaseAgentDef(agentType)
+
+    const agents = await this._loadAgentDefinitions()
     const agent = agents.find(a => a.name === agentType || a.agentType === agentType)
     if (!agent) return base
     return mergeAgentDef(base, {
@@ -329,7 +396,9 @@ export class Coordinator {
       apiKey: agent.apiKey,
       baseURL: agent.baseURL,
       maxTurns: agent.maxTurns || agent.steps || 12,
-      permissionMode: agent.permissionMode || agent.permission || 'bypassPermissions',
+      permissionMode: typeof agent.permissionMode === 'string'
+        ? agent.permissionMode
+        : typeof agent.permission === 'string' ? agent.permission : undefined,
       color: agent.color,
       hasPrompt: !!agent.prompt,
       getSystemPrompt: () => agent.prompt || '',
@@ -337,6 +406,8 @@ export class Coordinator {
   }
 
   close() {
-    try { this.registry.close() } catch {}
+    if (this._ownsRegistry) {
+      try { this.registry.close() } catch {}
+    }
   }
 }

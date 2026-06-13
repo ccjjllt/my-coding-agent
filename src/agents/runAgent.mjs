@@ -100,6 +100,29 @@ function signalReason(signal) {
   return signal?.reason?.message || signal?.reason || 'aborted'
 }
 
+function copyList(value) {
+  return Array.isArray(value) ? value.slice() : []
+}
+
+function explicitPermissionMode(agentDef) {
+  return typeof agentDef?.permissionMode === 'string' ? agentDef.permissionMode : null
+}
+
+export function deriveAgentPermissionContext(agentDef = {}, parentPermissionCtx = null, cwd = process.cwd()) {
+  const mode = explicitPermissionMode(agentDef) || parentPermissionCtx?.mode || 'auto'
+  if (!parentPermissionCtx) return new PermissionContext(mode, { cwd })
+
+  return new PermissionContext(mode, {
+    ...(parentPermissionCtx.options || {}),
+    cwd: parentPermissionCtx.cwd || cwd,
+    allowedDirectories: copyList(parentPermissionCtx.allowedDirectories),
+    allowRules: copyList(parentPermissionCtx.getAllowRules?.() || parentPermissionCtx.allowRules),
+    denyRules: copyList(parentPermissionCtx.getDenyRules?.() || parentPermissionCtx.denyRules),
+    askRules: copyList(parentPermissionCtx.getAskRules?.() || parentPermissionCtx.askRules),
+    configRuleset: copyList(parentPermissionCtx.getConfigRuleset?.() || parentPermissionCtx.configRuleset),
+  })
+}
+
 export async function* runAgent({
   prompt,
   agentDef,
@@ -112,6 +135,7 @@ export async function* runAgent({
   providerKey,
   config = {},
   signal,
+  permissionCtx: parentPermissionCtx,
 }) {
   const agentId = createAgentId()
   const agentMaxTurns = maxTurns || agentDef.maxTurns || 30
@@ -145,8 +169,7 @@ export async function* runAgent({
   // BUGFIX: use the actually-resolved tool list, not an undefined variable.
   const systemPrompt = buildAgentSystemPrompt(agentDef, { cwd, agentId, tools: agentTools })
 
-  const permissionMode = agentDef.permissionMode || 'bypassPermissions'
-  const permissionCtx = new PermissionContext(permissionMode)
+  const permissionCtx = deriveAgentPermissionContext(agentDef, parentPermissionCtx, cwd)
 
   const engine = new QueryEngine({
     tools: agentTools,
@@ -259,6 +282,10 @@ export async function runAgentSync(params) {
     }
     if (event.type === 'agent_error') {
       return { output: 'Agent error: ' + (event.data?.error || 'unknown error'), metadata: { isError: true }, isError: true }
+    }
+    if (event.type === 'aborted') {
+      const reason = event.data?.reason || 'aborted'
+      return { output: `Agent aborted: ${reason}`, metadata: { ...(event.data || {}), isError: true, aborted: true }, isError: true }
     }
   }
 

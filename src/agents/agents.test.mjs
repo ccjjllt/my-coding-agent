@@ -10,7 +10,8 @@ import { tmpdir } from 'os'
 import { AgentRegistry, AgentMode, resetAgentRegistry } from './AgentRegistry.mjs'
 import { AgentLoader, fromJSON, fromMarkdown } from './AgentLoader.mjs'
 import { loadCustomAgents, parseAgentFromMarkdown } from './loadAgentsDir.mjs'
-import { resolveAgentRuntime, runAgent } from './runAgent.mjs'
+import { resolveAgentRuntime, runAgent, runAgentSync, deriveAgentPermissionContext } from './runAgent.mjs'
+import { PermissionContext } from '../services/permission.mjs'
 import {
   buildAgent,
   planAgent,
@@ -193,6 +194,20 @@ describe('AgentLoader', () => {
     assert.strictEqual(agent.maxTurns, 3)
   })
 
+  it('preserves explicit permissionMode and structured permission config from JSON', () => {
+    const agent = fromJSON('secured-review', {
+      description: 'Secured review agent',
+      mode: 'subagent',
+      permissionMode: 'dontAsk',
+      permission: {
+        bash: 'deny',
+      },
+    })
+
+    assert.strictEqual(agent.permissionMode, 'dontAsk')
+    assert.deepStrictEqual(agent.permission, { bash: 'deny' })
+  })
+
   it('缺少名称应抛出错', () => {
     assert.throws(() => fromJSON('', {}))
   })
@@ -243,6 +258,18 @@ Search cheaply.`)
     assert.strictEqual(agent.apiKey, 'markdown-key')
     assert.strictEqual(agent.baseURL, 'https://markdown.example/v1')
     assert.strictEqual(agent.maxTurns, 2)
+  })
+
+  it('preserves explicit permissionMode from Markdown frontmatter', () => {
+    const agent = fromMarkdown('safe-search', `---
+description: Safe search agent
+mode: subagent
+permissionMode: plan
+---
+
+Search without edits.`)
+
+    assert.strictEqual(agent.permissionMode, 'plan')
   })
 
   it('应从配置加载代理', async () => {
@@ -470,6 +497,69 @@ describe('Agent runtime provider selection', () => {
     assert.strictEqual(events.length, 1)
     assert.strictEqual(events[0].type, 'aborted')
     assert.match(events[0].data.reason, /parent aborted/)
+  })
+
+  it('reports aborted events as errors from runAgentSync', async () => {
+    const controller = new AbortController()
+    controller.abort(new Error('sync parent aborted'))
+
+    const result = await runAgentSync({
+      prompt: 'do not call provider',
+      agentDef: { agentType: 'general-purpose', model: 'inherit' },
+      parentModel: 'mock-model',
+      parentProvider: {
+        name: 'Mock Provider',
+        protocol: 'openai',
+        options: {
+          apiKey: 'mock-key',
+          fetch: async () => {
+            throw new Error('provider should not be called')
+          },
+        },
+      },
+      parentProviderKey: 'mock',
+      signal: controller.signal,
+    })
+
+    assert.strictEqual(result.isError, true)
+    assert.strictEqual(result.metadata.aborted, true)
+    assert.match(result.output, /sync parent aborted/)
+  })
+
+  it('derives subagent permissions from the parent context instead of defaulting to bypass', async () => {
+    const parent = new PermissionContext('acceptEdits', {
+      denyRules: [{
+        ruleBehavior: 'deny',
+        ruleValue: { toolName: 'Bash', ruleContent: 'ls secret' },
+      }],
+    })
+
+    const child = deriveAgentPermissionContext({ agentType: 'general-purpose' }, parent)
+
+    assert.notStrictEqual(child, parent)
+    assert.strictEqual(child.mode, 'acceptEdits')
+    assert.strictEqual(child.getDenyRules().length, 1)
+
+    child.addDenyRule({ ruleBehavior: 'deny', ruleValue: { toolName: 'Bash', ruleContent: 'cat secret' } })
+    assert.strictEqual(parent.getDenyRules().length, 1)
+
+    const result = await child.check({ name: 'Bash', isReadOnly: () => true }, { command: 'ls secret' })
+    assert.strictEqual(result.allowed, false)
+    assert.strictEqual(result.reason, 'bash_check')
+  })
+
+  it('lets explicit subagent permission modes override the inherited mode while keeping rules', () => {
+    const parent = new PermissionContext('acceptEdits', {
+      denyRules: [{
+        ruleBehavior: 'deny',
+        ruleValue: { toolName: 'FileWrite' },
+      }],
+    })
+
+    const child = deriveAgentPermissionContext({ agentType: 'Plan', permissionMode: 'dontAsk' }, parent)
+
+    assert.strictEqual(child.mode, 'dontAsk')
+    assert.strictEqual(child.getDenyRules().length, 1)
   })
 })
 

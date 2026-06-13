@@ -62,6 +62,12 @@ export class Workflow extends EventEmitter {
         prompt,
         agentDef: { name: options.agent || 'general-purpose' },
         cwd: context.cwd || process.cwd(),
+        parentMessages: context.messages || [],
+        parentModel: context.model,
+        provider: context.provider,
+        providerKey: context.providerKey,
+        config: context.runtimeConfig,
+        permissionCtx: context.permissionCtx,
       })
     }, options)
   }

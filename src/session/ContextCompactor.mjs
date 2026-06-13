@@ -1,41 +1,43 @@
+import { estimateTokens } from '../query/tokenCounter.mjs'
+
 // ============================================================
-// ContextCompactor �?上下文窗口压缩管�?// 溢出检测、自�?手动压缩、工具输出裁�?// ============================================================
+// ContextCompactor 锟?涓婁笅鏂囩獥鍙ｅ帇缂╃锟?// 婧㈠嚭妫€娴嬨€佽嚜锟?鎵嬪姩鍘嬬缉銆佸伐鍏疯緭鍑鸿锟?// ============================================================
 
 /**
- * 默认配置
+ * 榛樿閰嶇疆
  */
 const DEFAULT_CONFIG = {
-  auto: true,           // 自动压缩
-  prune: true,          // 裁剪旧工具输�?
-  reserved: 10000,      // 压缩缓冲�?token �?
-  tailTurns: 2,         // 保留最�?N 轮对�?
-  maxPreserveTokens: 8000,  // 最大保�?token �?
-  minPreserveTokens: 2000,  // 最小保留 token 数
+  auto: true,           // 鑷姩鍘嬬缉
+  prune: true,          // 瑁佸壀鏃у伐鍏疯緭锟?
+  reserved: 10000,      // 鍘嬬缉缂撳啿锟?token 锟?
+  tailTurns: 2,         // 淇濈暀鏈€锟?N 杞锟?
+  maxPreserveTokens: 8000,  // 鏈€澶т繚锟?token 锟?
+  minPreserveTokens: 2000,  // 鏈€灏忎繚鐣?token 鏁?
 }
 
 /**
- * 压力级别
+ * 鍘嬪姏绾у埆
  * @enum {number}
  */
 export const PressureLevel = {
-  LOW: 0,      // < 50% 使用
-  MEDIUM: 1,   // 50-70% 使用
-  HIGH: 2,     // 70-85% 使用
-  CRITICAL: 3, // > 85% 使用
+  LOW: 0,      // < 50% 浣跨敤
+  MEDIUM: 1,   // 50-70% 浣跨敤
+  HIGH: 2,     // 70-85% 浣跨敤
+  CRITICAL: 3, // > 85% 浣跨敤
 }
 
 /**
- * 上下文压缩器
- * - 检测上下文溢出
- * - 自动/手动压缩历史消息
- * - 裁剪旧的工具输出
+ * 涓婁笅鏂囧帇缂╁櫒
+ * - 妫€娴嬩笂涓嬫枃婧㈠嚭
+ * - 鑷姩/鎵嬪姩鍘嬬缉鍘嗗彶娑堟伅
+ * - 瑁佸壀鏃х殑宸ュ叿杈撳嚭
  */
 export class ContextCompactor {
   /**
    * @param {object} options
-   * @param {object} [options.config] - 压缩配置
-   * @param {object} [options.sessionManager] - 会话管理
-   * @param {object} [options.queryEngine] - 查询引擎（用于生成摘要）
+   * @param {object} [options.config] - 鍘嬬缉閰嶇疆
+   * @param {object} [options.sessionManager] - 浼氳瘽绠＄悊
+   * @param {object} [options.queryEngine] - 鏌ヨ寮曟搸锛堢敤浜庣敓鎴愭憳瑕侊級
    */
   constructor(options = {}) {
     this.config = { ...DEFAULT_CONFIG, ...options.config }
@@ -44,9 +46,9 @@ export class ContextCompactor {
   }
 
   /**
-   * 计算可用 token 数量
-   * @param {object} model - 模型信息 { contextWindow, maxOutputTokens }
-   * @returns {number} 可用 token �?   */
+   * 璁＄畻鍙敤 token 鏁伴噺
+   * @param {object} model - 妯″瀷淇℃伅 { contextWindow, maxOutputTokens }
+   * @returns {number} 鍙敤 token 锟?   */
   getUsableTokens(model) {
     const context = model.contextWindow || 128000
     const maxOutput = model.maxOutputTokens || 8192
@@ -55,19 +57,19 @@ export class ContextCompactor {
   }
 
   /**
-   * 计算当前 token 使用
+   * 璁＄畻褰撳墠 token 浣跨敤
    * @param {object} tokens - { input, output, cacheRead, cacheWrite }
-   * @returns {number} �?token �?   */
+   * @returns {number} 锟?token 锟?   */
   getTokenCount(tokens) {
     if (!tokens) return 0
     return (tokens.input || 0) + (tokens.output || 0) + (tokens.cacheRead || 0) + (tokens.cacheWrite || 0)
   }
 
   /**
-   * 检测是否溢
-   * @param {object} tokens - 当前 token 统计
-   * @param {object} model - 模型信息
-   * @returns {boolean} 是否溢出
+   * 妫€娴嬫槸鍚︽孩
+   * @param {object} tokens - 褰撳墠 token 缁熻
+   * @param {object} model - 妯″瀷淇℃伅
+   * @returns {boolean} 鏄惁婧㈠嚭
    */
   isOverflow(tokens, model) {
     if (!this.config.auto) return false
@@ -77,10 +79,10 @@ export class ContextCompactor {
   }
 
   /**
-   * 获取压力级别
-   * @param {object} tokens - 当前 token 统计
-   * @param {object} model - 模型信息
-   * @returns {number} 压力级别 (0-3)
+   * 鑾峰彇鍘嬪姏绾у埆
+   * @param {object} tokens - 褰撳墠 token 缁熻
+   * @param {object} model - 妯″瀷淇℃伅
+   * @returns {number} 鍘嬪姏绾у埆 (0-3)
    */
   getPressureLevel(tokens, model) {
     if (!this.config.auto) return PressureLevel.LOW
@@ -97,16 +99,16 @@ export class ContextCompactor {
   }
 
   /**
-   * 选择要压缩的消息范围
-   * 保留最�?N 轮对话，压缩其余部分
-   * @param {Array} messages - 消息列表
-   * @param {object} model - 模型信息
-   * @returns {{ head: Array, tailStartId: string|null }} 分割�?   */
+   * 閫夋嫨瑕佸帇缂╃殑娑堟伅鑼冨洿
+   * 淇濈暀鏈€锟?N 杞璇濓紝鍘嬬缉鍏朵綑閮ㄥ垎
+   * @param {Array} messages - 娑堟伅鍒楄〃
+   * @param {object} model - 妯″瀷淇℃伅
+   * @returns {{ head: Array, tailStartId: string|null }} 鍒嗗壊锟?   */
   selectMessages(messages, model) {
     const tailTurns = this.config.tailTurns
     if (tailTurns <= 0) return { head: messages, tailStartId: null }
 
-    // 找到用户消息的轮�
+    // 鎵惧埌鐢ㄦ埛娑堟伅鐨勮疆锟?
     const userTurns = []
     for (let i = 0; i < messages.length; i++) {
       if (messages[i].role === 'user' && !messages[i].parts?.some(p => p.type === 'compaction')) {
@@ -118,7 +120,7 @@ export class ContextCompactor {
       return { head: messages, tailStartId: null }
     }
 
-    // 保留最�?N �
+    // 淇濈暀鏈€锟?N 锟?
     const keepFrom = userTurns[userTurns.length - tailTurns].index
     if (keepFrom === 0) {
       return { head: messages, tailStartId: null }
@@ -131,11 +133,11 @@ export class ContextCompactor {
   }
 
   /**
-   * 执行压缩
-   * @param {string} sessionId - 会话 ID
-   * @param {object} model - 模型信息
-   * @param {object} [options] - 选项
-   * @returns {Promise<object>} 压缩结果
+   * 鎵ц鍘嬬缉
+   * @param {string} sessionId - 浼氳瘽 ID
+   * @param {object} model - 妯″瀷淇℃伅
+   * @param {object} [options] - 閫夐」
+   * @returns {Promise<object>} 鍘嬬缉缁撴灉
    */
   async compact(sessionId, model, options = {}) {
     if (!this.sessionManager) {
@@ -149,7 +151,7 @@ export class ContextCompactor {
 
     const { head, tailStartId } = this.selectMessages(messages, model)
 
-    // 生成摘要
+    // 鐢熸垚鎽樿
     let summary = ''
     if (this.queryEngine) {
       summary = await this._generateSummary(head, model)
@@ -157,7 +159,7 @@ export class ContextCompactor {
       summary = this._generateSimpleSummary(head)
     }
 
-    // 创建压缩标记消息
+    // 鍒涘缓鍘嬬缉鏍囪娑堟伅
     const summaryMsg = this.sessionManager.addAssistantMessage(sessionId, {
       agent: 'compaction',
       model: model?.id || 'unknown',
@@ -168,7 +170,7 @@ export class ContextCompactor {
       tailStartId,
     })
 
-    // 裁剪旧工具输�
+    // 瑁佸壀鏃у伐鍏疯緭锟?
     if (this.config.prune) {
       await this._prune(sessionId, messages)
     }
@@ -182,7 +184,7 @@ export class ContextCompactor {
   }
 
   /**
-   * 生成压缩摘要（使�?LLM�?   */
+   * 鐢熸垚鍘嬬缉鎽樿锛堜娇锟?LLM锟?   */
   async _generateSummary(messages, model) {
     const prompt = this._buildSummaryPrompt(messages)
 
@@ -205,7 +207,7 @@ export class ContextCompactor {
   }
 
   /**
-   * 生成简单摘要（�?LLM�?   */
+   * 鐢熸垚绠€鍗曟憳瑕侊紙锟?LLM锟?   */
   _generateSimpleSummary(messages) {
     const parts = []
     let userCount = 0
@@ -232,7 +234,7 @@ export class ContextCompactor {
   }
 
   /**
-   * 构建摘要提示�?   */
+   * 鏋勫缓鎽樿鎻愮ず锟?   */
   _buildSummaryPrompt(messages) {
     const lines = []
     for (const msg of messages) {
@@ -258,18 +260,18 @@ Focus on:
   }
 
   /**
-   * 裁剪旧的工具输出
-   * 保留最近的工具输出，裁剪较旧的
+   * 瑁佸壀鏃х殑宸ュ叿杈撳嚭
+   * 淇濈暀鏈€杩戠殑宸ュ叿杈撳嚭锛岃鍓緝鏃х殑
    */
   async _prune(sessionId, messages) {
-    const PRUNE_PROTECT = 40000 // 保留最近的工具输出 token �?
-    const PRUNE_MINIMUM = 20000 // 至少裁剪这么�?token 才有意义
+    const PRUNE_PROTECT = 40000 // 淇濈暀鏈€杩戠殑宸ュ叿杈撳嚭 token 锟?
+    const PRUNE_MINIMUM = 20000 // 鑷冲皯瑁佸壀杩欎箞锟?token 鎵嶆湁鎰忎箟
 
     let total = 0
     let pruned = 0
     const toPrune = []
 
-    // 从后往前遍历，跳过最近的轮次
+    // 浠庡悗寰€鍓嶉亶鍘嗭紝璺宠繃鏈€杩戠殑杞
     const tailTurns = this.config.tailTurns
     let turnsSeen = 0
 
@@ -282,7 +284,7 @@ Focus on:
 
       for (const part of msg.parts || []) {
         if (part.type === 'tool_result' && part.data?.output) {
-          const estimate = this._estimateTokens(part.data.output)
+          const estimate = estimateTokens(part.data.output)
           total += estimate
           if (total > PRUNE_PROTECT) {
             pruned += estimate
@@ -302,14 +304,7 @@ Focus on:
   }
 
   /**
-   * 简�?token 估算�? 字符 �?1 token�?   */
-  _estimateTokens(text) {
-    if (!text) return 0
-    return Math.ceil(text.length / 4)
-  }
-
-  /**
-   * 更新配置
+   * 鏇存柊閰嶇疆
    */
   updateConfig(newConfig) {
     this.config = { ...this.config, ...newConfig }

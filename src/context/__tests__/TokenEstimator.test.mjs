@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { estimateTokens, estimateBatch } from '../TokenEstimator.mjs'
+import { estimateTokens as sharedEstimateTokens } from '../../query/tokenCounter.mjs'
+import { estimateTokens, estimateBatch, truncateToEstimatedTokens } from '../TokenEstimator.mjs'
 
 describe('TokenEstimator', () => {
   it('estimates tokens for empty string', () => {
@@ -8,8 +9,7 @@ describe('TokenEstimator', () => {
   })
 
   it('estimates tokens for simple text', () => {
-    // 16 chars / 4 = 4 tokens
-    assert.equal(estimateTokens('Hello, World!'), 3)
+    assert.equal(estimateTokens('Hello, World!'), sharedEstimateTokens('Hello, World!'))
   })
 
   it('estimates tokens for longer text', () => {
@@ -21,5 +21,18 @@ describe('TokenEstimator', () => {
     const texts = ['Hello', 'World', 'Test']
     const total = estimateBatch(texts)
     assert.ok(total > 0)
+  })
+
+  it('uses the shared estimator for mixed English and CJK text', () => {
+    const text = 'Design memory compaction, 然后固化为 Dream memory.'
+    assert.equal(estimateTokens(text), sharedEstimateTokens(text))
+  })
+
+  it('truncates text within an estimated token budget', () => {
+    const suffix = '\n[truncated]'
+    const output = truncateToEstimatedTokens('a'.repeat(1000), 50, suffix)
+
+    assert.ok(output.endsWith(suffix))
+    assert.ok(estimateTokens(output) <= 50)
   })
 })

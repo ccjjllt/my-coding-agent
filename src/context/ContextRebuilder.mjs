@@ -1,6 +1,6 @@
 import { readdir, readFile } from 'fs/promises'
 import { join } from 'path'
-import { estimateTokens } from './TokenEstimator.mjs'
+import { estimateTokens, truncateToEstimatedTokens } from './TokenEstimator.mjs'
 import { TaskRegistry } from '../task/TaskRegistry.mjs'
 import { projectHash } from '../memory/projectHash.mjs'
 import { checkpointPath, notesPath, progressPath, tasksDir } from '../memory/memoryPaths.mjs'
@@ -108,7 +108,7 @@ export class ContextRebuilder {
 
       const text = lines.join('\n')
       if (estimateTokens(text) > budget) {
-        return `${text.slice(0, budget * 4)}\n\n[Truncated]`
+        return truncateToEstimatedTokens(text, budget, '\n\n[Truncated]')
       }
 
       return text
@@ -141,9 +141,7 @@ export class ContextRebuilder {
       if (allocation >= sectionTokens) {
         allocated.push(`## ${section.name}\n${section.content}`)
       } else {
-        const ratio = allocation / sectionTokens
-        const charLimit = Math.floor(section.content.length * ratio)
-        allocated.push(`## ${section.name}\n${section.content.slice(0, charLimit)}`)
+        allocated.push(`## ${section.name}\n${truncateToEstimatedTokens(section.content, allocation)}`)
       }
       remainingBudget -= allocation
     }

@@ -30,7 +30,7 @@ import { readClaudeMd, getGitStatus, getModelInfo } from '../system-prompt/build
 import { runTools } from '../services/tool-orchestration.mjs'
 import { PermissionContext } from '../services/permission.mjs'
 import { recordUsage, recordAPIDuration, getCostSummary, formatCostSummary } from '../cost/costTracker.mjs'
-import { shouldAutoCompact, calculateTokenWarningState, getAutoCompactThresholds } from '../compact/autoCompact.mjs'
+import { shouldAutoCompact, calculateTokenWarningState, getAutoCompactThresholds, createAutoCompactState } from '../compact/autoCompact.mjs'
 import { getContextWindowForModel } from '../compact/contextWindows.mjs'
 import { compactConversation, partialCompact } from '../compact/compactEngine.mjs'
 import { getEventBus } from '../bus/index.mjs'
@@ -90,6 +90,25 @@ function goalJudgeErrorData(engine, err) {
   }
 }
 
+const AUTO_EVOLUTION_DEFAULT_MIN_INTERVAL_MS = 60 * 60 * 1000
+const autoEvolutionRuns = new Map()
+
+function autoEvolutionKey(kind, cwd) {
+  return `${kind}:${cwd}`
+}
+
+function getAutoEvolutionRun(kind, cwd) {
+  const key = autoEvolutionKey(kind, cwd)
+  if (!autoEvolutionRuns.has(key)) {
+    autoEvolutionRuns.set(key, { running: false, lastStartedAt: 0 })
+  }
+  return autoEvolutionRuns.get(key)
+}
+
+export function resetAutoEvolutionStateForTests() {
+  autoEvolutionRuns.clear()
+}
+
 function renderCheckpoint(messages, stats = {}) {
   const recent = messages.slice(-10)
   const lastUser = [...messages].reverse().find(m => m.role === 'user' && messageText(m).trim())
@@ -129,6 +148,7 @@ export class QueryEngine {
     this.autoDistill = config.autoDistill || { enabled: process.env.CHOVY_AUTO_DISTILL === '1', everyTurns: 16 }
     this._autoDreamRunning = false
     this._autoDistillRunning = false
+    this._autoEvolutionManagers = config.autoEvolutionManagers || {}
 
     // 5 层 prompt 参数
     this.overrideSystemPrompt = config.overrideSystemPrompt  // Layer 0
@@ -160,6 +180,7 @@ export class QueryEngine {
     // Auto compact 统计
     this._compactCount = 0
     this._lastUsage = null
+    this._autoCompactState = config.autoCompactState || createAutoCompactState()
 
     // 智能上下文重建
     this._autoCheckpoint = null
@@ -390,7 +411,7 @@ export class QueryEngine {
       // ─────────────────────────────────────────
       // Auto Compact 检查
       // ─────────────────────────────────────────
-      const compactCheck = shouldAutoCompact(currentTokens, this.model)
+      const compactCheck = shouldAutoCompact(currentTokens, this.model, { state: this._autoCompactState })
       if (compactCheck.shouldCompact) {
         yield { type: 'compact_start', data: {
           reason: compactCheck.reason,
@@ -520,6 +541,7 @@ export class QueryEngine {
         messages: this.messages,
         sessionId: this.sessionId,
         runtimeConfig: this.runtimeConfig,
+        permissionCtx: this.permissionCtx,
       }
 
       if (this._abortController.signal.aborted) {
@@ -577,7 +599,7 @@ export class QueryEngine {
         return summary
       }
 
-      const result = await compactConversation(messages, summarizeFn, { keepTurns })
+      const result = await compactConversation(messages, summarizeFn, { keepTurns, autoCompactState: this._autoCompactState })
 
       if (result.error || !String(result.summary || '').trim()) return false
 
@@ -623,13 +645,42 @@ export class QueryEngine {
     const turn = this.stats.turnCount || 0
     const trigger = (kind, cfg, runningKey, eventName, importPath, className) => {
       const every = Number(cfg?.everyTurns || 0)
-      if (!cfg?.enabled || !every || turn === 0 || turn % every !== 0 || this[runningKey]) return false
+      if (!cfg?.enabled || !every || turn === 0 || turn % every !== 0) return false
+      if (this[runningKey]) {
+        this.eventBus.publish(`${eventName}:skip`, { cwd: this.cwd, sessionId: this.sessionId, turn, reason, skipReason: 'engine-running' })
+        return false
+      }
+
+      const shared = getAutoEvolutionRun(kind, this.cwd)
+      if (shared.running) {
+        this.eventBus.publish(`${eventName}:skip`, { cwd: this.cwd, sessionId: this.sessionId, turn, reason, skipReason: 'already-running' })
+        return false
+      }
+
+      const minIntervalMs = Number(cfg?.minIntervalMs ?? AUTO_EVOLUTION_DEFAULT_MIN_INTERVAL_MS)
+      const now = Date.now()
+      if (minIntervalMs > 0 && shared.lastStartedAt && now - shared.lastStartedAt < minIntervalMs) {
+        this.eventBus.publish(`${eventName}:skip`, {
+          cwd: this.cwd,
+          sessionId: this.sessionId,
+          turn,
+          reason,
+          skipReason: 'throttled',
+          nextEligibleAt: shared.lastStartedAt + minIntervalMs,
+        })
+        return false
+      }
+
       this[runningKey] = true
+      shared.running = true
+      shared.lastStartedAt = now
       this.eventBus.publish(`${eventName}:start`, { cwd: this.cwd, sessionId: this.sessionId, turn, reason })
-      void import(importPath)
-        .then(async mod => {
-          const Manager = mod[className]
-          const mgr = new Manager()
+      const managerFactory = this._autoEvolutionManagers[kind]
+      const loadManager = managerFactory
+        ? Promise.resolve(managerFactory())
+        : import(importPath).then(mod => new mod[className]())
+      void loadManager
+        .then(async mgr => {
           try {
             const result = await mgr.run(this.cwd)
             this.eventBus.publish(`${eventName}:end`, { cwd: this.cwd, sessionId: this.sessionId, turn, result })
@@ -640,7 +691,10 @@ export class QueryEngine {
         .catch(err => {
           this.eventBus.publish(`${eventName}:error`, { cwd: this.cwd, sessionId: this.sessionId, turn, error: err.message })
         })
-        .finally(() => { this[runningKey] = false })
+        .finally(() => {
+          this[runningKey] = false
+          shared.running = false
+        })
       return true
     }
 

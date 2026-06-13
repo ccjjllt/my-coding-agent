@@ -20,6 +20,16 @@ function mockLlm(specOverride) {
   }
 }
 
+function llmWithPlan(plan) {
+  let called = 0
+  const responses = [
+    { title: 't', intent: 'do x', constraints: [], acceptance: ['must compile'], open_questions: [], risks: [] },
+    plan,
+    { ok: true, passed: ['must compile'], failed: [], notes: 'all good' },
+  ]
+  return { generateJson: async () => responses[called++] || null }
+}
+
 describe('Compose', () => {
   let dir
   before(() => { dir = mkdtempSync(join(tmpdir(), 'compose-')) })
@@ -62,6 +72,72 @@ describe('Compose', () => {
     let err
     try { await run.run('x') } catch (e) { err = e }
     assert.ok(err, 'should throw when SPEC JSON is missing')
+  })
+
+  it('rejects duplicate plan step ids before implementation starts', async () => {
+    const calls = []
+    const run = new ComposeRun({
+      cwd: dir,
+      baseDir: join(dir, 'compose-duplicate-ids'),
+      llm: llmWithPlan({ steps: [
+        { id: 's1', title: 'first', goal: 'do first', deliverables: [], tools: [], dependsOn: [] },
+        { id: 's1', title: 'again', goal: 'do again', deliverables: [], tools: [], dependsOn: [] },
+      ] }),
+      implementStep: async ({ step }) => { calls.push(step.id); return 'done' },
+    })
+
+    await assert.rejects(() => run.run('build a thing'), /duplicate plan step id s1/)
+    assert.deepEqual(calls, [])
+  })
+
+  it('rejects unknown plan dependencies before implementation starts', async () => {
+    const calls = []
+    const run = new ComposeRun({
+      cwd: dir,
+      baseDir: join(dir, 'compose-unknown-dep'),
+      llm: llmWithPlan({ steps: [
+        { id: 's1', title: 'first', goal: 'do first', deliverables: [], tools: [], dependsOn: ['missing'] },
+      ] }),
+      implementStep: async ({ step }) => { calls.push(step.id); return 'done' },
+    })
+
+    await assert.rejects(() => run.run('build a thing'), /depends on unknown step missing/)
+    assert.deepEqual(calls, [])
+  })
+
+  it('rejects dependency cycles as structural compose failures', async () => {
+    const calls = []
+    const run = new ComposeRun({
+      cwd: dir,
+      baseDir: join(dir, 'compose-cycle'),
+      llm: llmWithPlan({ steps: [
+        { id: 's1', title: 'first', goal: 'do first', deliverables: [], tools: [], dependsOn: ['s2'] },
+        { id: 's2', title: 'second', goal: 'do second', deliverables: [], tools: [], dependsOn: ['s1'] },
+      ] }),
+      implementStep: async ({ step }) => { calls.push(step.id); return 'done' },
+    })
+
+    await assert.rejects(() => run.run('build a thing'), /dependency cycle detected: s1 -> s2 -> s1/)
+    assert.deepEqual(calls, [])
+  })
+
+  it('rejects oversized compose plans', async () => {
+    const steps = Array.from({ length: 8 }, (_, i) => ({
+      id: `s${i + 1}`,
+      title: `step ${i + 1}`,
+      goal: 'do work',
+      deliverables: [],
+      tools: [],
+      dependsOn: [],
+    }))
+    const run = new ComposeRun({
+      cwd: dir,
+      baseDir: join(dir, 'compose-too-many'),
+      llm: llmWithPlan({ steps }),
+      implementStep: async () => 'done',
+    })
+
+    await assert.rejects(() => run.run('build a thing'), /plan has too many steps \(8\); maximum is 7/)
   })
 
   it('keeps missing compose artifacts compatible with null', async () => {

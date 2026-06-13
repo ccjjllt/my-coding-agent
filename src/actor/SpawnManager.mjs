@@ -18,6 +18,8 @@ import { runAgent } from '../agents/runAgent.mjs'
 import { findConfiguredProvider } from '../services/providers.mjs'
 import { atomicWriteFile } from '../memory/atomicWrite.mjs'
 
+const TERMINAL_STATUSES = new Set(['completed', 'failed', 'cancelled'])
+
 function truncate(value, max) {
   const text = String(value ?? '')
   return text.length > max ? `${text.slice(0, max)}...` : text
@@ -47,7 +49,6 @@ export class SpawnManager {
     this.dataDir = dataDir
     mkdirSync(dataDir, { recursive: true })
     this.registry = new ActorRegistry(join(dataDir, 'actors'))
-    this._cancelSignals = new Map()
     this._abortControllers = new Map()
     this._backgroundTasks = new Set()
     this._closed = false
@@ -56,7 +57,23 @@ export class SpawnManager {
     this._forceRun = !!options.forceRun
   }
 
-  async spawn({ sessionId, agentType, task, description, contextMode = 'none', background = false, parentActorId = null, forceRun = false }) {
+  async spawn({
+    sessionId,
+    agentType,
+    task,
+    description,
+    contextMode = 'none',
+    background = false,
+    parentActorId = null,
+    forceRun = false,
+    cwd,
+    parentMessages = [],
+    parentModel,
+    provider,
+    providerKey,
+    runtimeConfig,
+    permissionCtx,
+  }) {
     const mode = background ? 'background' : 'foreground'
     const actor = await this.registry.register({
       sessionId,
@@ -83,11 +100,22 @@ export class SpawnManager {
     const key = this._actorKey(sessionId, actor.actorId)
     const abortController = new AbortController()
     this._abortControllers.set(key, abortController)
-    if (this._isCancelled(sessionId, actor.actorId)) {
-      abortController.abort(new Error('cancelled before execution'))
-    }
 
-    const runCtx = { sessionId, actorId: actor.actorId, agentType, task, contextMode, signal: abortController.signal }
+    const runCtx = {
+      sessionId,
+      actorId: actor.actorId,
+      agentType,
+      task,
+      contextMode,
+      signal: abortController.signal,
+      cwd,
+      parentMessages,
+      parentModel,
+      provider,
+      providerKey,
+      runtimeConfig,
+      permissionCtx,
+    }
     if (background) {
       const taskPromise = this._runOnce(runCtx)
         .catch(err => this._safeUpdateStatus(sessionId, actor.actorId, 'failed', err.message))
@@ -108,7 +136,16 @@ export class SpawnManager {
     }
   }
 
-  async _runOnce({ sessionId, actorId, agentType, task, signal }) {
+  async _runOnce(params) {
+    const { sessionId, actorId } = params
+    try {
+      return await this._runOnceInner(params)
+    } finally {
+      this._abortControllers.delete(this._actorKey(sessionId, actorId))
+    }
+  }
+
+  async _runOnceInner({ sessionId, actorId, agentType, task, signal, cwd, parentMessages, parentModel, provider, providerKey, runtimeConfig, permissionCtx }) {
     const turnPersistenceError = await this._persistTurnStart(sessionId, actorId).catch(err => err)
     if (turnPersistenceError) {
       const statusError = await this._persistTerminalStatus(sessionId, actorId, 'failed', turnPersistenceError.message).catch(err => err)
@@ -138,7 +175,6 @@ export class SpawnManager {
     } catch (err) {
       const message = `transcript initialization failed: ${err.message}`
       const persistenceError = await this._persistTerminalStatus(sessionId, actorId, 'failed', message).catch(err => err)
-      this._abortControllers.delete(this._actorKey(sessionId, actorId))
       if (persistenceError) return { status: 'failed', output: '', error: persistenceError.message, statusPersistenceError: true }
       return { status: 'failed', output: '', error: message }
     }
@@ -155,7 +191,18 @@ export class SpawnManager {
     }
 
     try {
-      for await (const ev of this._runAgent({ prompt: task || '', agentDef, signal })) {
+      for await (const ev of this._runAgent({
+        prompt: task || '',
+        agentDef,
+        signal,
+        cwd: cwd || process.cwd(),
+        parentMessages: parentMessages || [],
+        parentModel,
+        provider,
+        providerKey,
+        config: runtimeConfig,
+        permissionCtx,
+      })) {
         if (this._isCancelled(sessionId, actorId)) {
           status = 'cancelled'
           errorMsg = 'cancelled mid-run'
@@ -188,7 +235,6 @@ export class SpawnManager {
     }
 
     const persistenceError = await this._persistTerminalStatus(sessionId, actorId, status, errorMsg || 'ok').catch(err => err)
-    this._abortControllers.delete(this._actorKey(sessionId, actorId))
     if (persistenceError) {
       return { status: 'failed', output, error: persistenceError.message, transcriptPath, statusPersistenceError: true }
     }
@@ -206,18 +252,17 @@ export class SpawnManager {
   async cancel(sessionId, actorId) {
     const actor = await this.registry.get(sessionId, actorId)
     if (!actor) return false
+    if (TERMINAL_STATUSES.has(actor.status)) return false
     const key = this._actorKey(sessionId, actorId)
-    this._cancelSignals.set(key, true)
     const controller = this._abortControllers.get(key)
-    if (controller && !controller.signal.aborted) {
-      controller.abort(new Error('cancelled'))
-    }
+    if (!controller) return false
+    if (!controller.signal.aborted) controller.abort(new Error('cancelled'))
     await this._safeUpdateStatus(sessionId, actorId, 'cancelling')
     return true
   }
 
   _isCancelled(sessionId, actorId) {
-    return this._cancelSignals.get(this._actorKey(sessionId, actorId)) === true
+    return this._abortControllers.get(this._actorKey(sessionId, actorId))?.signal.aborted === true
   }
 
   _actorKey(sessionId, actorId) {

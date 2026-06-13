@@ -2,7 +2,7 @@
 // 对话压缩引擎 — 总结早期对话，保留近期上下文
 // ============================================================
 
-import { estimateMessagesTokens, estimateTokens } from '../query/tokenCounter.mjs'
+import { estimateMessagesTokens, estimateTokens, truncateToEstimatedTokens } from '../query/tokenCounter.mjs'
 import { recordCompactSuccess, recordCompactFailure } from './autoCompact.mjs'
 import { recentTurnMessages } from '../query/turns.mjs'
 
@@ -37,7 +37,7 @@ function buildCompactPrompt(messages, options = {}) {
           .map(b => b.text)
           .join('\n')
       }
-      return `${role}: ${content.slice(0, 2000)}`
+      return `${role}: ${truncateToEstimatedTokens(content, options.messagePreviewTokens || 500)}`
     })
     .join('\n\n')
 
@@ -65,6 +65,7 @@ ${conversationText}
  */
 export async function compactConversation(messages, summarizeFn, options = {}) {
   const keepTurns = options.keepTurns || KEEP_RECENT_TURNS
+  const autoCompactState = options.autoCompactState || options.state
 
   // 1. 计算压缩前 token 数
   const tokensBefore = estimateMessagesTokens(messages)
@@ -96,12 +97,12 @@ export async function compactConversation(messages, summarizeFn, options = {}) {
 
     // 截断过长的摘要
     if (estimateTokens(summary) > MAX_SUMMARY_TOKENS) {
-      summary = summary.slice(0, MAX_SUMMARY_TOKENS * 4) // 粗略截断
+      summary = truncateToEstimatedTokens(summary, MAX_SUMMARY_TOKENS)
     }
 
-    recordCompactSuccess()
+    recordCompactSuccess(autoCompactState)
   } catch (err) {
-    recordCompactFailure()
+    recordCompactFailure(autoCompactState)
     // 摘要失败时，保留所有消息
     return {
       messages,
@@ -166,10 +167,11 @@ export function partialCompact(messages, maxResultTokens = 10_000) {
         if (tokens <= maxResultTokens) return block
 
         // 截断并添加提示
-        const truncated = content.slice(0, maxResultTokens * 4)
+        const marker = `\n\n[...truncated (${tokens} tokens → ${maxResultTokens} tokens)]`
+        const truncated = truncateToEstimatedTokens(content, maxResultTokens, marker)
         return {
           ...block,
-          content: `${truncated}\n\n[...truncated (${tokens} tokens → ${maxResultTokens} tokens)]`,
+          content: truncated,
         }
       }),
     }

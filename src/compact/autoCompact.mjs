@@ -16,9 +16,22 @@ const MAX_CONSECUTIVE_FAILURES = 3           // 熔断器：连续失败 3 次�
  * 熔断器状态
  * @type {{consecutiveFailures: number, disabled: boolean}}
  */
-let circuitBreaker = {
-  consecutiveFailures: 0,
-  disabled: false,
+export function createAutoCompactState() {
+  return {
+    circuitBreaker: {
+      consecutiveFailures: 0,
+      disabled: false,
+    },
+  }
+}
+
+const defaultAutoCompactState = createAutoCompactState()
+
+function resolveState(stateOrOptions) {
+  if (!stateOrOptions) return defaultAutoCompactState
+  if (stateOrOptions.circuitBreaker) return stateOrOptions
+  if (stateOrOptions.state?.circuitBreaker) return stateOrOptions.state
+  return defaultAutoCompactState
 }
 
 /**
@@ -56,7 +69,10 @@ export function getAutoCompactThresholds(model) {
  * @param {string} model - 模型名
  * @returns {{shouldCompact: boolean, reason?: string, percent?: number}}
  */
-export function shouldAutoCompact(currentTokenCount, model) {
+export function shouldAutoCompact(currentTokenCount, model, options = {}) {
+  const state = resolveState(options)
+  const circuitBreaker = state.circuitBreaker
+
   // 熔断器
   if (circuitBreaker.disabled) {
     return { shouldCompact: false, reason: 'circuit_breaker' }
@@ -122,7 +138,8 @@ export function calculateTokenWarningState(currentTokenCount, model) {
 /**
  * 记录一次压缩失败
  */
-export function recordCompactFailure() {
+export function recordCompactFailure(stateOrOptions) {
+  const { circuitBreaker } = resolveState(stateOrOptions)
   circuitBreaker.consecutiveFailures++
   if (circuitBreaker.consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
     circuitBreaker.disabled = true
@@ -132,7 +149,8 @@ export function recordCompactFailure() {
 /**
  * 记录一次压缩成功
  */
-export function recordCompactSuccess() {
+export function recordCompactSuccess(stateOrOptions) {
+  const { circuitBreaker } = resolveState(stateOrOptions)
   circuitBreaker.consecutiveFailures = 0
   circuitBreaker.disabled = false
 }
@@ -141,8 +159,14 @@ export function recordCompactSuccess() {
  * 获取熔断器状态
  * @returns {object}
  */
-export function getCircuitBreakerStatus() {
-  return { ...circuitBreaker }
+export function getCircuitBreakerStatus(stateOrOptions) {
+  return { ...resolveState(stateOrOptions).circuitBreaker }
+}
+
+export function resetCircuitBreaker(stateOrOptions) {
+  const { circuitBreaker } = resolveState(stateOrOptions)
+  circuitBreaker.consecutiveFailures = 0
+  circuitBreaker.disabled = false
 }
 
 /**

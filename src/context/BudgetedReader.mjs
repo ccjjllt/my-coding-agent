@@ -1,5 +1,5 @@
 import { readFile } from 'fs/promises'
-import { estimateTokens } from './TokenEstimator.mjs'
+import { estimateTokens, truncateToEstimatedTokens } from './TokenEstimator.mjs'
 
 function isMissingFile(err) {
   return err?.code === 'ENOENT' || err?.code === 'ENOTDIR'
@@ -14,12 +14,6 @@ async function readOptionalText(filePath) {
   }
 }
 
-function truncateByTokenRatio(text, tokenBudget, tokens) {
-  const ratio = tokenBudget / tokens
-  const charLimit = Math.floor(text.length * ratio)
-  return text.slice(0, charLimit)
-}
-
 export async function readBudgeted(filePath, tokenBudget) {
   const text = await readOptionalText(filePath)
   if (text === undefined) return undefined
@@ -29,7 +23,7 @@ export async function readBudgeted(filePath, tokenBudget) {
     return { text, truncated: false }
   }
 
-  return { text: truncateByTokenRatio(text, tokenBudget, tokens), truncated: true }
+  return { text: truncateToEstimatedTokens(text, tokenBudget), truncated: true }
 }
 
 export async function readBudgetedSectionAware(filePath, tokenBudget) {
@@ -55,7 +49,7 @@ export async function readBudgetedSectionAware(filePath, tokenBudget) {
 
     const remaining = tokenBudget - usedTokens
     if (remaining > 0) {
-      result += truncateByTokenRatio(section, remaining, sectionTokens)
+      result += truncateToEstimatedTokens(section, remaining)
     }
     break
   }

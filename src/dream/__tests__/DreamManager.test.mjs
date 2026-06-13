@@ -120,6 +120,44 @@ describe('DreamManager (real)', () => {
     assert.equal(mgr.getStatus().running, false)
   })
 
+  it('uses a workspace lock to reject concurrent dream runs across manager instances', async () => {
+    const baseDir = join(dir, 'memory-concurrent-lock')
+    let releaseFirstRun
+    const firstCanFinish = new Promise(resolve => {
+      releaseFirstRun = resolve
+    })
+    let collectEntered
+    const collectEnteredPromise = new Promise(resolve => {
+      collectEntered = resolve
+    })
+    const first = new DreamManager({
+      baseDir,
+      llm: { generateJson: async () => ({ rules: ['lock protected'], summary: 'locked' }) },
+      collectSignals: async () => {
+        collectEntered()
+        await firstCanFinish
+        return { headers: [{ path: 'rule.md', age: 'new', description: 'lock', type: 'rule' }], session: [] }
+      },
+    })
+    const second = new DreamManager({
+      baseDir,
+      llm: { generateJson: async () => ({ rules: ['should not run'], summary: 'second' }) },
+      collectSignals: async () => ({ headers: [{ path: 'rule.md', age: 'new', description: 'second', type: 'rule' }], session: [] }),
+    })
+
+    const firstRun = first.run(dir)
+    await collectEnteredPromise
+    const secondOut = await second.run(dir)
+    releaseFirstRun()
+    const firstOut = await firstRun
+
+    assert.equal(secondOut.success, false)
+    assert.equal(secondOut.error, 'dream already running')
+    assert.match(secondOut.lockPath, /dream\.lock$/)
+    assert.equal(second.getStatus().running, false)
+    assert.equal(firstOut.success, true)
+  })
+
   it('exposes status', async () => {
     const mgr = new DreamManager()
     assert.equal(typeof mgr.run, 'function')

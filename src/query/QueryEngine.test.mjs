@@ -5,7 +5,7 @@ import { readFile } from 'fs/promises'
 import { join } from 'path'
 import { tmpdir } from 'os'
 
-import { QueryEngine } from './QueryEngine.mjs'
+import { QueryEngine, resetAutoEvolutionStateForTests } from './QueryEngine.mjs'
 import { createUserMessage, createAssistantMessage, createToolResultMessage } from './messageUtils.mjs'
 import { getEventBus } from '../bus/index.mjs'
 
@@ -48,11 +48,13 @@ describe('QueryEngine maintenance hooks', () => {
     dir = mkdtempSync(join(tmpdir(), 'query-engine-test-'))
     bus = getEventBus()
     bus.clearLog()
+    resetAutoEvolutionStateForTests()
   })
 
   afterEach(() => {
     rmSync(dir, { recursive: true, force: true })
     bus.clearLog()
+    resetAutoEvolutionStateForTests()
   })
 
   function makeEngine(options = {}) {
@@ -82,10 +84,15 @@ describe('QueryEngine maintenance hooks', () => {
   })
 
   it('schedules automatic Dream and Distill on configured turn intervals', () => {
+    const calls = []
     const engine = makeEngine({
       sessionId: 'ses-evolve',
-      autoDream: { enabled: true, everyTurns: 2 },
-      autoDistill: { enabled: true, everyTurns: 4 },
+      autoDream: { enabled: true, everyTurns: 2, minIntervalMs: 0 },
+      autoDistill: { enabled: true, everyTurns: 4, minIntervalMs: 0 },
+      autoEvolutionManagers: {
+        dream: () => ({ run: async () => { calls.push('dream'); return { success: true } }, close() {} }),
+        distill: () => ({ run: async () => { calls.push('distill'); return { success: true } }, close() {} }),
+      },
     })
     engine.stats.turnCount = 4
 
@@ -94,6 +101,70 @@ describe('QueryEngine maintenance hooks', () => {
     assert.deepEqual(triggered, { dream: true, distill: true })
     assert.equal(bus.getEventLog('dream:auto:start').length, 1)
     assert.equal(bus.getEventLog('distill:auto:start').length, 1)
+  })
+
+  it('deduplicates automatic Dream across engines for the same workspace', async () => {
+    let release
+    const running = new Promise(resolve => { release = resolve })
+    const managerFactory = () => ({
+      run: async () => {
+        await running
+        return { success: true }
+      },
+      close() {},
+    })
+    const first = makeEngine({
+      sessionId: 'ses-evolve-a',
+      autoDream: { enabled: true, everyTurns: 1, minIntervalMs: 0 },
+      autoDistill: { enabled: false },
+      autoEvolutionManagers: { dream: managerFactory },
+    })
+    const second = makeEngine({
+      sessionId: 'ses-evolve-b',
+      autoDream: { enabled: true, everyTurns: 1, minIntervalMs: 0 },
+      autoDistill: { enabled: false },
+      autoEvolutionManagers: { dream: managerFactory },
+    })
+    first.stats.turnCount = 1
+    second.stats.turnCount = 1
+
+    assert.deepEqual(first._maybeTriggerSelfEvolution('test'), { dream: true, distill: false })
+    assert.deepEqual(second._maybeTriggerSelfEvolution('test'), { dream: false, distill: false })
+
+    const skips = bus.getEventLog('dream:auto:skip')
+    assert.equal(skips.length, 1)
+    assert.equal(skips[0].data.skipReason, 'already-running')
+    assert.equal(bus.getEventLog('dream:auto:start').length, 1)
+
+    release()
+    await new Promise(resolve => setTimeout(resolve, 0))
+  })
+
+  it('throttles automatic Dream after a recent workspace run', async () => {
+    const managerFactory = () => ({ run: async () => ({ success: true }), close() {} })
+    const first = makeEngine({
+      sessionId: 'ses-throttle-a',
+      autoDream: { enabled: true, everyTurns: 1, minIntervalMs: 10_000 },
+      autoDistill: { enabled: false },
+      autoEvolutionManagers: { dream: managerFactory },
+    })
+    const second = makeEngine({
+      sessionId: 'ses-throttle-b',
+      autoDream: { enabled: true, everyTurns: 1, minIntervalMs: 10_000 },
+      autoDistill: { enabled: false },
+      autoEvolutionManagers: { dream: managerFactory },
+    })
+    first.stats.turnCount = 1
+    second.stats.turnCount = 1
+
+    assert.deepEqual(first._maybeTriggerSelfEvolution('test'), { dream: true, distill: false })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    assert.deepEqual(second._maybeTriggerSelfEvolution('test'), { dream: false, distill: false })
+
+    const skips = bus.getEventLog('dream:auto:skip')
+    assert.equal(skips.length, 1)
+    assert.equal(skips[0].data.skipReason, 'throttled')
+    assert.equal(typeof skips[0].data.nextEligibleAt, 'number')
   })
 
   it('publishes memory recall errors without blocking prompt construction', async () => {

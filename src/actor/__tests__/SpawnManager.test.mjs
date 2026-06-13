@@ -292,18 +292,138 @@ describe('SpawnManager', () => {
     assert.ok(status)
   })
 
+  it('passes runtime and permission context through to the subagent runner', async () => {
+    let captured = null
+    const contextDir = tempDir + '-runner-context'
+    const markerPermissionCtx = { mode: 'acceptEdits' }
+    const markerProvider = { name: 'Mock Provider' }
+    const runtimeConfig = { provider: { mock: { apiKey: 'test-key' } } }
+    const runAgent = async function* (params) {
+      captured = params
+      yield { type: 'text_delta', data: { text: 'context ok' } }
+      yield { type: 'agent_complete', data: { output: 'context ok' } }
+    }
+    const contextManager = new SpawnManager(contextDir, { runAgent, forceRun: true })
+
+    try {
+      const parentMessages = [{ role: 'user', content: 'parent context' }]
+      const result = await contextManager.spawn({
+        sessionId: 'ses_runner_context',
+        agentType: 'Explore',
+        task: 'Check inherited context',
+        description: 'Runner context',
+        contextMode: 'full',
+        background: false,
+        cwd: contextDir,
+        parentMessages,
+        parentModel: 'mock-model',
+        provider: markerProvider,
+        providerKey: 'mock',
+        runtimeConfig,
+        permissionCtx: markerPermissionCtx,
+      })
+
+      assert.equal(result.status, 'completed')
+      assert.equal(captured.cwd, contextDir)
+      assert.strictEqual(captured.parentMessages, parentMessages)
+      assert.equal(captured.parentModel, 'mock-model')
+      assert.strictEqual(captured.provider, markerProvider)
+      assert.equal(captured.providerKey, 'mock')
+      assert.strictEqual(captured.config, runtimeConfig)
+      assert.strictEqual(captured.permissionCtx, markerPermissionCtx)
+    } finally {
+      contextManager.close()
+      rmSync(contextDir, { recursive: true, force: true })
+    }
+  })
+
   it('cancels actor', async () => {
-    const result = await manager.spawn({
-      sessionId: 'ses_4',
-      agentType: 'Explore',
-      task: 'Cancellable task',
-      description: 'Test cancel',
-      contextMode: 'full',
-      background: true,
-    })
-    
-    const cancelled = await manager.cancel(result.sessionId, result.actorId)
-    assert.ok(cancelled)
+    let startedResolve
+    const started = new Promise(resolve => { startedResolve = resolve })
+    const runAgent = async function* ({ signal }) {
+      startedResolve()
+      if (!signal.aborted) {
+        await new Promise(done => signal.addEventListener('abort', done, { once: true }))
+      }
+      yield { type: 'aborted', data: { reason: signal.reason?.message || 'cancelled' } }
+    }
+    const cancelDir = tempDir + '-cancel-running'
+    const cancelManager = new SpawnManager(cancelDir, { runAgent, forceRun: true })
+
+    try {
+      const result = await cancelManager.spawn({
+        sessionId: 'ses_4',
+        agentType: 'Explore',
+        task: 'Cancellable task',
+        description: 'Test cancel',
+        contextMode: 'full',
+        background: true,
+      })
+      await started
+
+      const cancelled = await cancelManager.cancel(result.sessionId, result.actorId)
+      assert.equal(cancelled, true)
+    } finally {
+      cancelManager.close()
+      rmSync(cancelDir, { recursive: true, force: true })
+    }
+  })
+
+  it('does not rewrite terminal actors when cancel is requested late', async () => {
+    const completedDir = tempDir + '-cancel-completed'
+    const completedManager = new SpawnManager(completedDir, { runAgent: fastRunAgent, forceRun: true })
+
+    try {
+      const result = await completedManager.spawn({
+        sessionId: 'ses_completed_cancel',
+        agentType: 'Explore',
+        task: 'Already complete',
+        description: 'Late cancel',
+        contextMode: 'full',
+        background: false,
+      })
+
+      const cancelled = await completedManager.cancel(result.sessionId, result.actorId)
+      const actor = await completedManager.getStatus(result.sessionId, result.actorId)
+      assert.equal(cancelled, false)
+      assert.equal(actor.status, 'completed')
+    } finally {
+      completedManager.close()
+      rmSync(completedDir, { recursive: true, force: true })
+    }
+  })
+
+  it('cleans up abort controllers after foreground and background runs finish', async () => {
+    const cleanupDir = tempDir + '-controller-cleanup'
+    const cleanupManager = new SpawnManager(cleanupDir, { runAgent: fastRunAgent, forceRun: true })
+
+    try {
+      const foreground = await cleanupManager.spawn({
+        sessionId: 'ses_cleanup_fg',
+        agentType: 'Explore',
+        task: 'Foreground cleanup',
+        description: 'Foreground cleanup',
+        contextMode: 'full',
+        background: false,
+      })
+      assert.equal(foreground.status, 'completed')
+      assert.equal(cleanupManager._abortControllers.size, 0)
+
+      const background = await cleanupManager.spawn({
+        sessionId: 'ses_cleanup_bg',
+        agentType: 'Explore',
+        task: 'Background cleanup',
+        description: 'Background cleanup',
+        contextMode: 'full',
+        background: true,
+      })
+      assert.equal(background.status, 'running')
+      await cleanupManager.waitForIdle()
+      assert.equal(cleanupManager._abortControllers.size, 0)
+    } finally {
+      cleanupManager.close()
+      rmSync(cleanupDir, { recursive: true, force: true })
+    }
   })
 
   it('aborts a long-running background subagent when cancelled', async () => {

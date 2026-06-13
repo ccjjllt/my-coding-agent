@@ -24,6 +24,7 @@ import { ConversationStore } from '../services/conversation-store.mjs'
 import { createLLMClient } from '../services/llmClient.mjs'
 import { findConfiguredProvider } from '../services/providers.mjs'
 import { atomicWriteFile } from '../memory/atomicWrite.mjs'
+import { WorkspaceLockBusyError, withWorkspaceLock } from '../memory/workspaceLock.mjs'
 
 const DISTILL_SYSTEM = `You are the Distill agent.
 You search recent sessions for repeated user workflows worth packaging as skills.
@@ -127,6 +128,7 @@ export class DistillManager {
     this.llm = options.llm || null
     this.disableLLM = options.llm === false
     this.baseDirOverride = options.skillsDir || null
+    this.lockStaleMs = options.lockStaleMs
     this.conversationStore = options.conversationStore || null
     this.collectSignals = options.collectSignals || (() => collectSignals({ conversationStore: this.conversationStore }))
   }
@@ -137,10 +139,24 @@ export class DistillManager {
 
   async run(cwd) {
     if (this.status.running) return { success: false, error: 'distill already running' }
+
+    const skillsDir = this._resolveSkillsDir(cwd)
+    const lockDir = join(skillsDir, '..', 'memory', 'locks', 'distill.lock')
+    try {
+      return await withWorkspaceLock(lockDir, () => this._runWithLock(cwd, skillsDir), { staleMs: this.lockStaleMs })
+    } catch (err) {
+      if (err instanceof WorkspaceLockBusyError || err?.code === 'ELOCKED') {
+        return { success: false, error: 'distill already running', lockPath: lockDir }
+      }
+      this.status = { running: false, error: err.message }
+      return { success: false, error: err.message }
+    }
+  }
+
+  async _runWithLock(cwd, skillsDir) {
     this.status = { running: true, startedAt: Date.now() }
 
     try {
-      const skillsDir = this._resolveSkillsDir(cwd)
       await mkdir(skillsDir, { recursive: true })
 
       const sessions = await this.collectSignals()

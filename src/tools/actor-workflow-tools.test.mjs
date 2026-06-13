@@ -50,6 +50,44 @@ describe('ActorTool', () => {
       context.cleanup()
     }
   })
+
+  it('passes runtime and permission context when spawning actors', async () => {
+    let captured = null
+    const permissionCtx = { mode: 'acceptEdits' }
+    const provider = { name: 'Mock Provider' }
+    const runtimeConfig = { provider: { mock: { apiKey: 'test-key' } } }
+    const messages = [{ role: 'user', content: 'parent message' }]
+    const context = tempContext(() => ({
+      spawn: async (params) => {
+        captured = params
+        return { actorId: 'Explore-1', sessionId: 'current', status: 'completed' }
+      },
+      close() {},
+    }))
+    Object.assign(context, {
+      model: 'mock-model',
+      provider,
+      providerKey: 'mock',
+      runtimeConfig,
+      permissionCtx,
+      messages,
+    })
+
+    try {
+      const result = await ActorTool.call({ operation: { action: 'spawn', task: 'run', agent_type: 'Explore' } }, context)
+
+      assert.equal(result.isError, undefined)
+      assert.equal(captured.cwd, context.cwd)
+      assert.strictEqual(captured.parentMessages, messages)
+      assert.equal(captured.parentModel, 'mock-model')
+      assert.strictEqual(captured.provider, provider)
+      assert.equal(captured.providerKey, 'mock')
+      assert.strictEqual(captured.runtimeConfig, runtimeConfig)
+      assert.strictEqual(captured.permissionCtx, permissionCtx)
+    } finally {
+      context.cleanup()
+    }
+  })
 })
 
 describe('WorkflowTool', () => {
@@ -110,6 +148,45 @@ describe('WorkflowTool', () => {
       const result = await WorkflowTool.call({ operation: { action: 'status', run_id: 'general-1' } }, context)
       assert.equal(result.isError, true)
       assert.match(result.output, /session:actor/)
+    } finally {
+      context.cleanup()
+    }
+  })
+
+  it('passes runtime and permission context when starting workflows', async () => {
+    let captured = null
+    const permissionCtx = { mode: 'acceptEdits' }
+    const provider = { name: 'Mock Provider' }
+    const runtimeConfig = { provider: { mock: { apiKey: 'test-key' } } }
+    const messages = [{ role: 'user', content: 'parent message' }]
+    const context = tempContext(() => ({
+      spawn: async (params) => {
+        captured = params
+        return { actorId: 'general-1', sessionId: params.sessionId, status: 'running' }
+      },
+      waitForIdle: async () => {},
+      close() {},
+    }))
+    Object.assign(context, {
+      model: 'mock-model',
+      provider,
+      providerKey: 'mock',
+      runtimeConfig,
+      permissionCtx,
+      messages,
+    })
+
+    try {
+      const result = await WorkflowTool.call({ operation: { action: 'run', name: 'demo' } }, context)
+
+      assert.equal(result.isError, undefined)
+      assert.equal(captured.cwd, context.cwd)
+      assert.strictEqual(captured.parentMessages, messages)
+      assert.equal(captured.parentModel, 'mock-model')
+      assert.strictEqual(captured.provider, provider)
+      assert.equal(captured.providerKey, 'mock')
+      assert.strictEqual(captured.runtimeConfig, runtimeConfig)
+      assert.strictEqual(captured.permissionCtx, permissionCtx)
     } finally {
       context.cleanup()
     }

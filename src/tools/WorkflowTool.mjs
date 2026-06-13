@@ -75,6 +75,13 @@ export const WorkflowTool = buildTool({
             description: `Workflow: ${op.name || 'custom'}`,
             contextMode: 'full',
             background: true,
+            cwd: context.cwd,
+            parentMessages: context.messages || [],
+            parentModel: context.model,
+            provider: context.provider,
+            providerKey: context.providerKey,
+            runtimeConfig: context.runtimeConfig,
+            permissionCtx: context.permissionCtx,
           })
           const runId = makeRunId(result.sessionId || sessionId, result.actorId)
           if (result.status === 'failed') {

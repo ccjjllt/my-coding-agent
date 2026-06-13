@@ -100,4 +100,54 @@ describe('DistillManager (real)', () => {
     assert.match(out.error, /conversation store cannot be read/)
     assert.equal(mgr.getStatus().running, false)
   })
+
+  it('uses a workspace lock to reject concurrent distill runs across manager instances', async () => {
+    const skillsDir = join(dir, 'skills-concurrent-lock')
+    let releaseFirstRun
+    const firstCanFinish = new Promise(resolve => {
+      releaseFirstRun = resolve
+    })
+    let collectEntered
+    const collectEnteredPromise = new Promise(resolve => {
+      collectEntered = resolve
+    })
+    const first = new DistillManager({
+      skillsDir,
+      llm: {
+        generateJson: async () => ({
+          shortlist: [{ name: 'locked-skill', title: 'Locked Skill', description: 'locked', steps: ['one'], form: 'skill' }],
+          summary: 'locked',
+        }),
+      },
+      collectSignals: async () => {
+        collectEntered()
+        await firstCanFinish
+        return [{ id: 's1', title: 'Session', text: 'user: repeat workflow' }]
+      },
+    })
+    const second = new DistillManager({
+      skillsDir,
+      llm: {
+        generateJson: async () => ({
+          shortlist: [{ name: 'second-skill', title: 'Second Skill', description: 'second', steps: ['two'], form: 'skill' }],
+          summary: 'second',
+        }),
+      },
+      collectSignals: async () => [{ id: 's2', title: 'Session', text: 'user: repeat workflow again' }],
+    })
+
+    const firstRun = first.run(dir)
+    await collectEnteredPromise
+    const secondOut = await second.run(dir)
+    releaseFirstRun()
+    const firstOut = await firstRun
+
+    assert.equal(secondOut.success, false)
+    assert.equal(secondOut.error, 'distill already running')
+    assert.match(secondOut.lockPath, /distill\.lock$/)
+    assert.equal(second.getStatus().running, false)
+    assert.equal(firstOut.success, true)
+    assert.equal(existsSync(join(skillsDir, 'locked-skill', 'SKILL.md')), true)
+    assert.equal(existsSync(join(skillsDir, 'second-skill', 'SKILL.md')), false)
+  })
 })

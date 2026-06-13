@@ -117,6 +117,7 @@ When to use:
       provider: context.provider,
       providerKey: context.providerKey,
       config: context.runtimeConfig,
+      permissionCtx: context.permissionCtx,
     })
 
     return finalizeAgentTool(result)
@@ -147,6 +148,7 @@ async function runInBackground(agentDef, input, context, onProgress) {
         provider: context.provider,
         providerKey: context.providerKey,
         config: context.runtimeConfig,
+        permissionCtx: context.permissionCtx,
       })) {
         if (event.type === 'text_delta') {
           output += event.data.text
@@ -208,7 +210,9 @@ async function getConfiguredAgent(agentType, context) {
     apiKey: agent.apiKey,
     baseURL: agent.baseURL,
     maxTurns: agent.maxTurns || agent.steps || 12,
-    permissionMode: agent.permissionMode || agent.permission || 'bypassPermissions',
+    permissionMode: typeof agent.permissionMode === 'string'
+      ? agent.permissionMode
+      : typeof agent.permission === 'string' ? agent.permission : undefined,
     color: agent.color,
     hasPrompt: !!agent.prompt,
     getSystemPrompt: () => agent.prompt || '',

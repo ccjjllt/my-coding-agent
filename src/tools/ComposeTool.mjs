@@ -75,6 +75,8 @@ export const ComposeTool = buildTool({
             parentModel: context.model,
             provider: context.provider,
             providerKey: context.providerKey,
+            config: context.runtimeConfig,
+            permissionCtx: context.permissionCtx,
           })
           return isError ? `STEP ERROR: ${output}` : output
         }

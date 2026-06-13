@@ -55,6 +55,7 @@ export const CoordinatorTool = buildTool({
       provider: context.provider,
       model: context.model,
       runtimeConfig: context.runtimeConfig,
+      permissionCtx: context.permissionCtx,
       maxWorkers: 100,
       signal: context.signal,
     })

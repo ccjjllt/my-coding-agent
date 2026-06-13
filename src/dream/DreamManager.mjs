@@ -26,6 +26,7 @@ import { ConversationStore } from '../services/conversation-store.mjs'
 import { createLLMClient } from '../services/llmClient.mjs'
 import { findConfiguredProvider } from '../services/providers.mjs'
 import { atomicWriteFile } from '../memory/atomicWrite.mjs'
+import { WorkspaceLockBusyError, withWorkspaceLock } from '../memory/workspaceLock.mjs'
 
 const DREAM_SYSTEM = `You are the Dream agent for a coding assistant.
 You consolidate durable project memory from recent sessions + existing notes.
@@ -190,6 +191,7 @@ export class DreamManager {
     this.llm = options.llm || null
     this.disableLLM = options.llm === false
     this.baseDirOverride = options.baseDir || null
+    this.lockStaleMs = options.lockStaleMs
     this.conversationStore = options.conversationStore || null
     this.collectSignals = options.collectSignals || ((cwd, baseDir) => collectSignals(cwd, baseDir, { conversationStore: this.conversationStore }))
   }
@@ -207,10 +209,24 @@ export class DreamManager {
     if (this.status.running) {
       return { success: false, error: 'dream already running' }
     }
+
+    const baseDir = this._resolveBaseDir(cwd)
+    const lockDir = join(baseDir, 'locks', 'dream.lock')
+    try {
+      return await withWorkspaceLock(lockDir, () => this._runWithLock(cwd, baseDir), { staleMs: this.lockStaleMs })
+    } catch (err) {
+      if (err instanceof WorkspaceLockBusyError || err?.code === 'ELOCKED') {
+        return { success: false, error: 'dream already running', lockPath: lockDir }
+      }
+      this.status = { running: false, error: err.message }
+      return { success: false, error: err.message }
+    }
+  }
+
+  async _runWithLock(cwd, baseDir) {
     this.status = { running: true, startedAt: Date.now() }
 
     try {
-      const baseDir = this._resolveBaseDir(cwd)
       await mkdir(baseDir, { recursive: true })
 
       const projectDir = join(baseDir, 'projects', projectHash(cwd))

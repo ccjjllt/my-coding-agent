@@ -1,4 +1,4 @@
-import { estimateTokens } from './TokenEstimator.mjs'
+import { estimateTokens, truncateToEstimatedTokens } from './TokenEstimator.mjs'
 
 export class BudgetedInjector {
   inject(sections, tokenBudget) {
@@ -14,8 +14,7 @@ export class BudgetedInjector {
       } else {
         const remaining = tokenBudget - used
         if (remaining > 0) {
-          const charBudget = remaining * 4
-          result.push({ ...section, content: section.content.slice(0, charBudget) })
+          result.push({ ...section, content: truncateToEstimatedTokens(section.content, remaining) })
         }
         break
       }

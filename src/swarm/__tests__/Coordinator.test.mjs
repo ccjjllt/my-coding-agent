@@ -6,6 +6,7 @@ import { tmpdir } from 'os'
 import { Coordinator } from '../Coordinator.mjs'
 import { ActorRegistry } from '../../actor/ActorRegistry.mjs'
 import { getEventBus } from '../../bus/index.mjs'
+import { PermissionContext } from '../../services/permission.mjs'
 
 const runAgentCalls = []
 
@@ -49,6 +50,7 @@ describe('Coordinator', () => {
 
   after(() => {
     coord.close()
+    registry.close()
     rmSync(dir, { recursive: true, force: true })
     bus.clearLog()
   })
@@ -67,6 +69,73 @@ describe('Coordinator', () => {
       const transcriptDir = join(dir, '.claude', 'memory', 'actors', r.actorId)
       assert.equal(existsSync(join(transcriptDir, 'transcript.md')), true)
       assert.deepEqual(readdirSync(transcriptDir).filter(file => file.startsWith('.') && file.endsWith('.tmp')), [])
+    }
+  })
+
+  it('limits read-only worker concurrency', async () => {
+    let active = 0
+    let maxActive = 0
+    const limited = new Coordinator({
+      cwd: dir,
+      sessionId: 'ses-limited-concurrency',
+      baseDir: join(dir, '.claude', 'memory'),
+      registry,
+      eventBus: bus,
+      maxConcurrentWorkers: 2,
+      runAgentImpl: params => (async function* () {
+        runAgentCalls.push(params)
+        active++
+        maxActive = Math.max(maxActive, active)
+        await new Promise(resolve => setTimeout(resolve, 20))
+        yield { type: 'text_delta', data: { text: 'limited ' + params.prompt } }
+        active--
+        yield { type: 'agent_complete', data: { output: 'done', toolCalls: 0 } }
+      })(),
+    })
+
+    try {
+      const results = await limited.runTasks(
+        Array.from({ length: 5 }, (_, i) => ({
+          prompt: `limited-${i}`,
+          readOnly: true,
+          agentType: 'general-purpose',
+        })),
+      )
+
+      assert.equal(results.length, 5)
+      assert.equal(results.every(r => r.status === 'completed'), true)
+      assert.equal(maxActive, 2)
+    } finally {
+      limited.close()
+    }
+  })
+
+  it('returns mixed read-only and write worker results in input order', async () => {
+    const ordered = new Coordinator({
+      cwd: dir,
+      sessionId: 'ses-result-order',
+      baseDir: join(dir, '.claude', 'memory'),
+      registry,
+      eventBus: bus,
+      maxConcurrentWorkers: 2,
+      runAgentImpl: params => (async function* () {
+        runAgentCalls.push(params)
+        if (params.prompt === 'read-C') await new Promise(resolve => setTimeout(resolve, 5))
+        yield { type: 'text_delta', data: { text: params.prompt } }
+        yield { type: 'agent_complete', data: { output: 'done', toolCalls: 0 } }
+      })(),
+    })
+
+    try {
+      const results = await ordered.runTasks([
+        { prompt: 'read-A', readOnly: true, agentType: 'general-purpose' },
+        { prompt: 'write-B', readOnly: false, agentType: 'general-purpose' },
+        { prompt: 'read-C', readOnly: true, agentType: 'general-purpose' },
+      ])
+
+      assert.deepEqual(results.map(r => r.output), ['read-A', 'write-B', 'read-C'])
+    } finally {
+      ordered.close()
     }
   })
 
@@ -125,6 +194,110 @@ describe('Coordinator', () => {
       assert.equal(runAgentCalls[0].config.agent['cheap-review'].model, 'mimo-v2.5-flash')
     } finally {
       configured.close()
+    }
+  })
+
+  it('passes the parent permission context to worker agents', async () => {
+    runAgentCalls.length = 0
+    const permissionCtx = new PermissionContext('acceptEdits', {
+      denyRules: [{
+        ruleBehavior: 'deny',
+        ruleValue: { toolName: 'Bash', ruleContent: 'rm -rf *' },
+      }],
+    })
+    const secured = new Coordinator({
+      cwd: dir,
+      sessionId: 'ses-permission-inherit',
+      baseDir: join(dir, '.claude', 'memory'),
+      registry,
+      runAgentImpl: fakeRunAgentImpl,
+      eventBus: bus,
+      permissionCtx,
+    })
+
+    try {
+      const [result] = await secured.runTasks([
+        { prompt: 'respect parent permissions', readOnly: true, agentType: 'general-purpose' },
+      ])
+
+      assert.equal(result.status, 'completed')
+      assert.strictEqual(runAgentCalls[0].permissionCtx, permissionCtx)
+    } finally {
+      secured.close()
+    }
+  })
+
+  it('loads configured agent definitions once per coordinator batch', async () => {
+    runAgentCalls.length = 0
+    let loadCount = 0
+    const cached = new Coordinator({
+      cwd: dir,
+      sessionId: 'ses-agent-cache',
+      baseDir: join(dir, '.claude', 'memory'),
+      registry,
+      runAgentImpl: fakeRunAgentImpl,
+      eventBus: bus,
+      agentLoaderFactory: () => ({
+        async load() {
+          loadCount++
+          return [{
+            name: 'cached-review',
+            description: 'Cached review',
+            provider: 'mimo',
+            model: 'mimo-v2.5-flash',
+            prompt: 'Review with cached config.',
+            maxTurns: 2,
+          }]
+        },
+      }),
+    })
+
+    try {
+      const results = await cached.runTasks([
+        { prompt: 'cached A', readOnly: true, agentType: 'cached-review' },
+        { prompt: 'cached B', readOnly: true, agentType: 'cached-review' },
+        { prompt: 'cached C', readOnly: false, agentType: 'cached-review' },
+      ])
+
+      assert.equal(results.length, 3)
+      assert.equal(results.every(r => r.status === 'completed'), true)
+      assert.equal(loadCount, 1)
+      assert.equal(runAgentCalls.length, 3)
+    } finally {
+      cached.close()
+    }
+  })
+
+  it('reports agent definition load failures as worker failures without rejecting the batch', async () => {
+    runAgentCalls.length = 0
+    const broken = new Coordinator({
+      cwd: dir,
+      sessionId: 'ses-agent-load-failure',
+      baseDir: join(dir, '.claude', 'memory'),
+      registry,
+      runAgentImpl: fakeRunAgentImpl,
+      eventBus: bus,
+      agentLoaderFactory: () => ({
+        async load() {
+          throw new Error('bad agent config')
+        },
+      }),
+    })
+
+    try {
+      const results = await broken.runTasks([
+        { prompt: 'broken config', readOnly: true, agentType: 'custom-broken' },
+        { prompt: 'still reported', readOnly: false, agentType: 'custom-broken' },
+      ])
+
+      assert.equal(results.length, 2)
+      assert.deepEqual(results.map(r => r.status), ['failed', 'failed'])
+      assert.match(results[0].error, /agent definition resolution failed: bad agent config/)
+      assert.match(results[1].error, /agent definition resolution failed: bad agent config/)
+      assert.equal(runAgentCalls.length, 0)
+      assert.ok(bus.getEventLog('coordinator:worker:error').some(ev => ev.data.error.includes('bad agent config')))
+    } finally {
+      broken.close()
     }
   })
 
@@ -262,6 +435,7 @@ describe('Coordinator', () => {
       assert.equal(runAgentCalls.length, 0)
     } finally {
       cancelling.close()
+      cancellingRegistry.close()
     }
 
     runAgentCalls.length = 0
@@ -289,6 +463,7 @@ describe('Coordinator', () => {
       assert.ok(bus.getEventLog('coordinator:worker:cancelled').length >= 1)
     } finally {
       live.close()
+      liveRegistry.close()
     }
   })
 })

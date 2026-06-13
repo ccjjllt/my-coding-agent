@@ -1,83 +1,81 @@
-// ============================================================
-// Token 计数器（升级版）— 支持缓存 token 和 API usage 追踪
-// ============================================================
+// Shared token estimation utilities for runtime context, compaction, and memory budgets.
+
+const CJK_RE = /[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/g
 
 /**
- * 估算 token 数量
- * 英文 ≈ 1 token/4 chars，中文 ≈ 1 token/1.5 chars
- *
- * @param {string} text
- * @returns {number}
+ * Estimate token count conservatively enough for mixed English/CJK prompts.
+ * English is roughly 1 token / 4 chars; CJK text is closer to 1 token / 1.5 chars.
  */
 export function estimateTokens(text) {
-  if (!text) return 0
-  const chinese = (text.match(/[一-鿿]/g) || []).length
-  const ratio = chinese / (text.length || 1)
+  const s = String(text || '')
+  if (!s) return 0
+  const cjk = (s.match(CJK_RE) || []).length
+  const ratio = cjk / s.length
   const charsPerToken = 1.5 + (1 - ratio) * 2.5
-  return Math.ceil(text.length / charsPerToken)
+  return Math.ceil(s.length / charsPerToken)
 }
 
-/**
- * 估算消息列表的 token 总量
- *
- * @param {object[]} messages
- * @returns {number}
- */
-export function estimateMessagesTokens(messages) {
+export function truncateToEstimatedTokens(text, tokenBudget, suffix = '') {
+  const source = String(text || '')
+  const budget = Math.max(0, Math.floor(Number(tokenBudget) || 0))
+  if (!source || budget === 0) return ''
+  if (estimateTokens(source) <= budget) return source
+
+  const suffixText = String(suffix || '')
+  const suffixTokens = estimateTokens(suffixText)
+  const contentBudget = Math.max(0, budget - suffixTokens)
+  if (contentBudget === 0) return truncateToEstimatedTokens(suffixText, budget)
+
+  let low = 0
+  let high = source.length
+  let best = ''
+  while (low <= high) {
+    const mid = Math.floor((low + high) / 2)
+    const candidate = source.slice(0, mid)
+    if (estimateTokens(candidate) <= contentBudget) {
+      best = candidate
+      low = mid + 1
+    } else {
+      high = mid - 1
+    }
+  }
+  return best + suffixText
+}
+
+export function estimateMessagesTokens(messages = []) {
   let total = 0
   for (const msg of messages) {
-    if (typeof msg.content === 'string') {
+    if (typeof msg?.content === 'string') {
       total += estimateTokens(msg.content)
-    } else if (Array.isArray(msg.content)) {
-      for (const block of msg.content) {
-        total += estimateBlockTokens(block)
-      }
+    } else if (Array.isArray(msg?.content)) {
+      for (const block of msg.content) total += estimateBlockTokens(block)
     }
-    total += 10 // per-message overhead
+    total += 10
   }
   return total
 }
 
-/**
- * 估算单个 content block 的 token 数
- *
- * @param {object} block
- * @returns {number}
- */
-export function estimateBlockTokens(block) {
+export function estimateBlockTokens(block = {}) {
   switch (block.type) {
     case 'text':
       return estimateTokens(block.text)
-
     case 'tool_use':
       return estimateTokens(block.name) + estimateTokens(JSON.stringify(block.input || {}))
-
     case 'tool_result':
       if (typeof block.content === 'string') return estimateTokens(block.content)
-      if (Array.isArray(block.content)) {
-        return block.content.reduce((sum, b) => sum + estimateBlockTokens(b), 0)
-      }
+      if (Array.isArray(block.content)) return block.content.reduce((sum, b) => sum + estimateBlockTokens(b), 0)
       return estimateTokens(JSON.stringify(block.content))
-
     case 'image':
     case 'document':
-      return 2000 // 固定估计
-
+      return 2000
     case 'thinking':
     case 'redacted_thinking':
       return estimateTokens(block.thinking || '')
-
     default:
       return estimateTokens(JSON.stringify(block))
   }
 }
 
-/**
- * 从 API usage 对象计算总 token 数
- *
- * @param {object} usage - API 返回的 usage
- * @returns {number}
- */
 export function getTokenCountFromUsage(usage) {
   if (!usage) return 0
   return (
@@ -88,17 +86,8 @@ export function getTokenCountFromUsage(usage) {
   )
 }
 
-/**
- * 规范化 usage 数据（统一不同提供商的字段名）
- *
- * @param {object} raw - 原始 usage
- * @returns {{inputTokens: number, outputTokens: number, cacheReadInputTokens: number, cacheCreationInputTokens: number}}
- */
 export function normalizeUsage(raw) {
-  if (!raw) {
-    return { inputTokens: 0, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 }
-  }
-
+  if (!raw) return { inputTokens: 0, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 }
   return {
     inputTokens: raw.inputTokens || raw.prompt_tokens || raw.promptTokens || 0,
     outputTokens: raw.outputTokens || raw.completion_tokens || raw.completionTokens || 0,
@@ -107,24 +96,12 @@ export function normalizeUsage(raw) {
   }
 }
 
-/**
- * 权威 token 计数：找到最后一条有 API usage 的消息 + 后续估算
- *
- * @param {object[]} messages
- * @returns {number}
- */
-export function tokenCountWithEstimation(messages) {
-  // 从后往前找最后一条有 usage 的消息
+export function tokenCountWithEstimation(messages = []) {
   for (let i = messages.length - 1; i >= 0; i--) {
     const msg = messages[i]
-    if (msg._usage) {
-      const usageTokens = getTokenCountFromUsage(msg._usage)
-      const remaining = messages.slice(i + 1)
-      const remainingTokens = estimateMessagesTokens(remaining)
-      return usageTokens + remainingTokens
+    if (msg?._usage) {
+      return getTokenCountFromUsage(msg._usage) + estimateMessagesTokens(messages.slice(i + 1))
     }
   }
-
-  // 没有找到 usage 数据 — 全部估算
   return estimateMessagesTokens(messages)
 }

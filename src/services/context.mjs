@@ -1,50 +1,16 @@
 // ============================================================
-// 模块 6: Context 管理 — 消息历史 + 自动压缩
+// 妯″潡 6: Context 绠＄悊 鈥?娑堟伅鍘嗗彶 + 鑷姩鍘嬬缉
 // ============================================================
 
-import { c, box } from '../utils/ansi.mjs'
+import { estimateMessagesTokens as sharedEstimateMessagesTokens } from '../query/tokenCounter.mjs'
 
-/**
- * 估算 token 数量
- * 英文 ≈ 1 token/4 chars，中文 ≈ 1 token/1.5 chars
- * 混合内容取折中值 1 token/2.5 chars
- */
-function estimateTokens(text) {
-  if (!text) return 0
-  // 检测中文字符比例
-  const chineseChars = (text.match(/[一-鿿]/g) || []).length
-  const ratio = chineseChars / text.length
-  // 中文多 → 每 token 更少字符；英文多 → 每 token 更多字符
-  const charsPerToken = 1.5 + (1 - ratio) * 2.5 // 1.5 (纯中文) ~ 4.0 (纯英文)
-  return Math.ceil(text.length / charsPerToken)
-}
-
-/**
- * 估算消息列表的 token 总量
- */
 export function estimateMessagesTokens(messages) {
-  let total = 0
-  for (const msg of messages) {
-    if (typeof msg.content === 'string') {
-      total += estimateTokens(msg.content)
-    } else if (Array.isArray(msg.content)) {
-      for (const block of msg.content) {
-        if (block.type === 'text') total += estimateTokens(block.text)
-        else if (block.type === 'tool_use') total += estimateTokens(JSON.stringify(block.input))
-        else if (block.type === 'tool_result') total += estimateTokens(
-          typeof block.content === 'string' ? block.content : JSON.stringify(block.content)
-        )
-      }
-    }
-    // system prompt overhead
-    total += 10
-  }
-  return total
+  return sharedEstimateMessagesTokens(messages)
 }
 
 /**
- * 自动压缩消息历史
- * 当接近上下文窗口限制时，将早期对话压缩为摘要
+ * 鑷姩鍘嬬缉娑堟伅鍘嗗彶
+ * 褰撴帴杩戜笂涓嬫枃绐楀彛闄愬埗鏃讹紝灏嗘棭鏈熷璇濆帇缂╀负鎽樿
  */
 export class ContextManager {
   constructor(options = {}) {
@@ -79,7 +45,7 @@ export class ContextManager {
   }
 
   /**
-   * 获取当前 token 使用情况
+   * 鑾峰彇褰撳墠 token 浣跨敤鎯呭喌
    */
   getTokenUsage() {
     const used = estimateMessagesTokens(this.getMessages())
