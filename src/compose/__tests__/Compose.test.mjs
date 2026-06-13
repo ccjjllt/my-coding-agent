@@ -140,6 +140,26 @@ describe('Compose', () => {
     await assert.rejects(() => run.run('build a thing'), /plan has too many steps \(8\); maximum is 7/)
   })
 
+  it('stops implementation when the compose signal is aborted', async () => {
+    const controller = new AbortController()
+    const calls = []
+    const run = new ComposeRun({
+      cwd: dir,
+      baseDir: join(dir, 'compose-abort'),
+      llm: mockLlm(),
+      signal: controller.signal,
+      implementStep: async ({ step, signal }) => {
+        assert.strictEqual(signal, controller.signal)
+        calls.push(step.id)
+        if (step.id === 's1') controller.abort(new Error('user_abort'))
+        return 'did ' + step.id
+      },
+    })
+
+    await assert.rejects(() => run.run('build a thing'), /Compose aborted: user_abort/)
+    assert.deepEqual(calls, ['s1'])
+  })
+
   it('keeps missing compose artifacts compatible with null', async () => {
     const content = await ComposeRun.loadArtifact(join(dir, 'compose-missing'), 'run-1', 'spec.md')
 

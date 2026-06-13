@@ -73,6 +73,7 @@ export class SpawnManager {
     providerKey,
     runtimeConfig,
     permissionCtx,
+    agentDef = null,
   }) {
     const mode = background ? 'background' : 'foreground'
     const actor = await this.registry.register({
@@ -115,6 +116,7 @@ export class SpawnManager {
       providerKey,
       runtimeConfig,
       permissionCtx,
+      agentDef,
     }
     if (background) {
       const taskPromise = this._runOnce(runCtx)
@@ -145,7 +147,7 @@ export class SpawnManager {
     }
   }
 
-  async _runOnceInner({ sessionId, actorId, agentType, task, signal, cwd, parentMessages, parentModel, provider, providerKey, runtimeConfig, permissionCtx }) {
+  async _runOnceInner({ sessionId, actorId, agentType, task, signal, cwd, parentMessages, parentModel, provider, providerKey, runtimeConfig, permissionCtx, agentDef = null }) {
     const turnPersistenceError = await this._persistTurnStart(sessionId, actorId).catch(err => err)
     if (turnPersistenceError) {
       const statusError = await this._persistTerminalStatus(sessionId, actorId, 'failed', turnPersistenceError.message).catch(err => err)
@@ -159,8 +161,8 @@ export class SpawnManager {
       return { status: 'cancelled', output: '' }
     }
 
-    const agentDef = getBuiltInAgent(agentType) || getBuiltInAgent('general-purpose')
-    if (!agentDef) {
+    const resolvedAgentDef = agentDef || getBuiltInAgent(agentType) || getBuiltInAgent('general-purpose')
+    if (!resolvedAgentDef) {
       const message = `unknown agent type: ${agentType}`
       const persistenceError = await this._persistTerminalStatus(sessionId, actorId, 'failed', message).catch(err => err)
       if (persistenceError) return { status: 'failed', output: '', error: persistenceError.message, statusPersistenceError: true }
@@ -193,7 +195,7 @@ export class SpawnManager {
     try {
       for await (const ev of this._runAgent({
         prompt: task || '',
-        agentDef,
+        agentDef: resolvedAgentDef,
         signal,
         cwd: cwd || process.cwd(),
         parentMessages: parentMessages || [],

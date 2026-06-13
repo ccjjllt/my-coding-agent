@@ -3,6 +3,8 @@
 // ============================================================
 
 import { buildTool } from '../types/index.mjs'
+import { acquireSpawnManager } from '../actor/sharedSpawnManager.mjs'
+import { join } from 'path'
 
 function mergeAgentDef(base, override) {
   if (!override) return base
@@ -118,6 +120,7 @@ When to use:
       providerKey: context.providerKey,
       config: context.runtimeConfig,
       permissionCtx: context.permissionCtx,
+      signal: context.signal,
     })
 
     return finalizeAgentTool(result)
@@ -128,68 +131,66 @@ When to use:
  * 后台执行 Agent
  */
 async function runInBackground(agentDef, input, context, onProgress) {
-  const { runAgent } = await import('../agents/index.mjs')
+  const baseDir = join(context.cwd || process.cwd(), '.claude', 'memory')
+  const acquired = acquireSpawnManager(baseDir, { factory: context?.spawnManagerFactory })
+  const manager = acquired.manager
+  let backgroundStarted = false
 
-  // 创建后台任务 ID
-  const taskId = `agent-${Date.now().toString(36)}`
+  try {
+    const result = await manager.spawn({
+      sessionId: context.sessionId || 'current',
+      agentType: agentDef.agentType || input.subagent_type || 'general-purpose',
+      task: input.prompt,
+      description: input.description || (input.prompt || '').slice(0, 80) || 'Background agent',
+      contextMode: 'full',
+      background: true,
+      cwd: context.cwd || process.cwd(),
+      parentMessages: context.messages || [],
+      parentModel: context.model || 'claude-sonnet-4-20250514',
+      provider: context.provider,
+      providerKey: context.providerKey,
+      runtimeConfig: context.runtimeConfig,
+      permissionCtx: context.permissionCtx,
+      agentDef,
+    })
 
-  // 启动后台执行（不等待完成）
-  const runInBackgroundTask = async () => {
-    let output = ''
-    const startTime = Date.now()
-
-    try {
-      for await (const event of runAgent({
-        prompt: input.prompt,
-        agentDef,
-        parentMessages: context.messages || [],
-        parentModel: context.model || 'claude-sonnet-4-20250514',
-        cwd: context.cwd || process.cwd(),
-        provider: context.provider,
-        providerKey: context.providerKey,
-        config: context.runtimeConfig,
-        permissionCtx: context.permissionCtx,
-      })) {
-        if (event.type === 'text_delta') {
-          output += event.data.text
-        }
-        if (event.type === 'agent_complete') {
-          // 通知完成
-          const elapsed = ((Date.now() - startTime) / 1000).toFixed(1)
-          if (onProgress) {
-            onProgress({
-              type: 'background_agent_complete',
-              data: {
-                taskId,
-                agentType: agentDef.agentType,
-                output: event.data.output,
-                elapsed,
-                tokens: event.data.tokens,
-              },
-            })
-          }
-        }
-      }
-    } catch (err) {
-      if (onProgress) {
-        onProgress({
-          type: 'background_agent_error',
-          data: { taskId, agentType: agentDef.agentType, error: err.message },
-        })
+    if (result.status === 'failed') {
+      return {
+        output: `Background agent failed to start (${agentDef.agentType}). Actor: ${result.actorId || '(none)'}\n${result.error || ''}`.trim(),
+        isError: true,
+        metadata: {
+          actorId: result.actorId,
+          sessionId: result.sessionId,
+          agentType: agentDef.agentType,
+          status: result.status,
+          background: true,
+        },
       }
     }
-  }
 
-  // 不等待 — 立即返回
-  runInBackgroundTask().catch(() => {})
+    backgroundStarted = true
+    onProgress?.({
+      type: 'background_agent_started',
+      data: {
+        actorId: result.actorId,
+        sessionId: result.sessionId,
+        agentType: agentDef.agentType,
+      },
+    })
 
-  return {
-    output: `Background agent started (${agentDef.agentType}). Task ID: ${taskId}`,
-    metadata: {
-      taskId,
-      agentType: agentDef.agentType,
-      background: true,
-    },
+    return {
+      output: `Background agent started (${agentDef.agentType}). Actor: ${result.sessionId}:${result.actorId}`,
+      metadata: {
+        actorId: result.actorId,
+        sessionId: result.sessionId,
+        runId: `${result.sessionId}:${result.actorId}`,
+        agentType: agentDef.agentType,
+        background: true,
+        status: result.status,
+      },
+    }
+  } finally {
+    acquired.release({ background: backgroundStarted })
   }
 }
 

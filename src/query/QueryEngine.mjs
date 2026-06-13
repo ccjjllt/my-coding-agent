@@ -618,6 +618,9 @@ export class QueryEngine {
 
   async _afterTurnMaintenance(reason = 'turn') {
     await this._saveCheckpoint(reason)
+    this._memoryContext = undefined
+    this._systemPrompt = null
+    this.eventBus.publish('memory:context:invalidated', { cwd: this.cwd, sessionId: this.sessionId, reason })
     this._maybeTriggerSelfEvolution(reason)
   }
 
@@ -683,6 +686,12 @@ export class QueryEngine {
         .then(async mgr => {
           try {
             const result = await mgr.run(this.cwd)
+            if (kind === 'dream' && result?.success) {
+              this._memoryContext = undefined
+              this._smartContext = undefined
+              this._systemPrompt = null
+              this.eventBus.publish('memory:context:invalidated', { cwd: this.cwd, sessionId: this.sessionId, reason: `${eventName}:end` })
+            }
             this.eventBus.publish(`${eventName}:end`, { cwd: this.cwd, sessionId: this.sessionId, turn, result })
           } finally {
             try { mgr.close?.() } catch {}

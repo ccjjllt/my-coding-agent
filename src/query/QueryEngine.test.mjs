@@ -83,6 +83,23 @@ describe('QueryEngine maintenance hooks', () => {
     assert.equal(bus.getEventLog('checkpoint:saved').length, 1)
   })
 
+  it('invalidates persistent memory context after turn maintenance', async () => {
+    const engine = makeEngine({ sessionId: 'ses-memory-invalidate' })
+    engine._memoryContext = 'stale project memory'
+    engine._systemPrompt = 'stale prompt'
+    engine.messages.push(createUserMessage('Remember this architecture decision.'))
+    engine.stats.turnCount = 1
+
+    await engine._afterTurnMaintenance('memory-write')
+
+    assert.equal(engine._memoryContext, undefined)
+    assert.equal(engine._systemPrompt, null)
+    const events = bus.getEventLog('memory:context:invalidated')
+    assert.equal(events.length, 1)
+    assert.equal(events[0].data.sessionId, 'ses-memory-invalidate')
+    assert.equal(events[0].data.reason, 'memory-write')
+  })
+
   it('schedules automatic Dream and Distill on configured turn intervals', () => {
     const calls = []
     const engine = makeEngine({

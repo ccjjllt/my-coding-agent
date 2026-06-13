@@ -206,7 +206,15 @@ export class ComposeRun {
     this.dir = join(this.baseDir, this.runId)
     this.llm = options.llm || createLLMClient({ providerKey: options.providerKey, model: options.model })
     this.implementStep = options.implementStep || null
+    this.signal = options.signal || null
     this.events = []
+  }
+
+  _throwIfAborted() {
+    if (this.signal?.aborted) {
+      const reason = this.signal.reason?.message || this.signal.reason || 'aborted'
+      throw new Error(`Compose aborted: ${reason}`)
+    }
   }
 
   _emit(type, data) {
@@ -216,19 +224,22 @@ export class ComposeRun {
   }
 
   async _spec(userRequest) {
+    this._throwIfAborted()
     const prompt = `User request:\n${userRequest}\n\nProduce the SPEC JSON now.`
-    const json = await this.llm.generateJson(prompt, { system: SPEC_SYSTEM, maxTokens: 1024 })
+    const json = await this.llm.generateJson(prompt, { system: SPEC_SYSTEM, maxTokens: 1024, signal: this.signal })
     if (!json) throw new Error('Compose: failed to parse SPEC JSON from model')
     return json
   }
 
   async _plan(spec) {
+    this._throwIfAborted()
     const prompt = `SPEC JSON:\n${JSON.stringify(spec, null, 2)}\n\nProduce the PLAN JSON now.`
-    const json = await this.llm.generateJson(prompt, { system: PLAN_SYSTEM, maxTokens: 2048 })
+    const json = await this.llm.generateJson(prompt, { system: PLAN_SYSTEM, maxTokens: 2048, signal: this.signal })
     return validatePlan(json)
   }
 
   async _verify(spec, transcript) {
+    this._throwIfAborted()
     const prompt = [
       'SPEC JSON:',
       JSON.stringify(spec, null, 2),
@@ -238,7 +249,7 @@ export class ComposeRun {
       '',
       'Produce the VERIFY JSON now.',
     ].join('\n')
-    const json = await this.llm.generateJson(prompt, { system: VERIFY_SYSTEM, maxTokens: 1024 })
+    const json = await this.llm.generateJson(prompt, { system: VERIFY_SYSTEM, maxTokens: 1024, signal: this.signal })
     return json || { ok: false, passed: [], failed: [{ criterion: '*', reason: 'verifier returned no JSON' }] }
   }
 
@@ -248,6 +259,7 @@ export class ComposeRun {
    * @returns {Promise<{runId, spec, plan, results, verdict, dir}>}
    */
   async run(userRequest) {
+    this._throwIfAborted()
     this._emit('start', { runId: this.runId, dir: this.dir })
 
     const spec = await this._spec(userRequest)
@@ -267,8 +279,10 @@ export class ComposeRun {
     // simple topological execution honoring dependsOn
     let progress = true
     while (progress) {
+      this._throwIfAborted()
       progress = false
       for (const step of plan.steps) {
+        this._throwIfAborted()
         if (done.has(step.id)) continue
         const deps = step.dependsOn || []
         if (deps.some(d => !done.has(d))) continue
@@ -284,6 +298,7 @@ export class ComposeRun {
               cwd: this.cwd,
               runId: this.runId,
               previous: transcripts.slice(),
+              signal: this.signal,
             })
           } catch (err) {
             transcript = `STEP ERROR: ${err.message}`

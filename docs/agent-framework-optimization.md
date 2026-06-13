@@ -24,6 +24,8 @@ The implementation below is not a copy of those projects. It adapts the ideas to
 - `runAgentSync()` treats aborted sub-agent streams as explicit error results, so synchronous orchestration paths such as Agent and Compose do not mistake cancellation for an empty successful output.
 - `Coordinator` only closes registries it owns; externally injected `ActorRegistry` instances remain under caller lifecycle control.
 - Configured agent definitions are loaded once per coordinator instance instead of once per worker, and definition-load failures are reported as failed worker results instead of rejecting the whole batch.
+- `ActorTool`, `WorkflowTool`, and background `AgentTool` now share a per-workspace `SpawnManager` while background work is active, so later `status`, `wait`, and `cancel` calls can reach the live actor controller instead of only reading persisted state.
+- Background `AgentTool` runs are registered as durable actors with `sessionId:actorId` metadata and transcripts, including custom/configured agent definitions, instead of using an untracked fire-and-forget loop.
 
 ### Near-Infinite Context
 
@@ -34,6 +36,7 @@ The implementation below is not a copy of those projects. It adapts the ideas to
 - Per-turn selective recall remains separate from rebuilt context, so large memory trees stay on disk and only relevant slices enter the prompt.
 - Token estimation is centralized in `src/query/tokenCounter.mjs`; context readers, injectors, rebuilders, session compaction, and compact-engine truncation all use the shared estimator.
 - Long context truncation is token-aware instead of character-ratio based, so mixed English/CJK memory and tool output stay within the requested budget more consistently.
+- Persistent memory context is invalidated after every completed turn and after successful background Dream runs, so long-lived engines reload new `MemoryWrite`/Dream project memory instead of carrying a stale in-process prompt cache.
 
 ### Compose Mode
 
@@ -41,6 +44,7 @@ The implementation below is not a copy of those projects. It adapts the ideas to
 - `ComposeTool` now passes the current provider/model and parent messages into per-step sub-agents.
 - The intended flow is design-first: produce SPEC, produce DAG PLAN, execute implementation steps, verify acceptance.
 - Compose plan output is validated as a bounded DAG before implementation starts: step ids must be unique and safe, dependencies must point to known steps, cycles are structural failures, and plans are capped at seven steps.
+- Compose now accepts the parent abort signal across SPEC, PLAN, IMPLEMENT, and VERIFY phases. A cancelled turn stops the design-first pipeline before additional implementation steps can run.
 
 ### Dream And Self-Evolution
 
@@ -64,6 +68,10 @@ The implementation below is not a copy of those projects. It adapts the ideas to
 - `src/swarm/__tests__/Coordinator.test.mjs` checks bounded worker concurrency, input-order result stability, cancellation, injected-registry lifecycle ownership, cached agent-definition loading, and per-worker definition-load failures.
 - `src/dream/__tests__/DreamManager.test.mjs` and `src/distill/__tests__/DistillManager.test.mjs` check workspace lock rejection across manager instances.
 - Existing `Compose`, `Coordinator`, memory, context, session, and tool tests cover the adjacent integration surfaces.
+- `src/tools/actor-workflow-tools.test.mjs` checks background actor control remains live across separate tool calls and that `AgentTool` background mode routes through the tracked actor manager.
+- `src/tools/__tests__/TaskTool.test.mjs` checks the task tool awaits persistent task operations and hides terminal tasks unless explicitly requested.
+- `src/compose/__tests__/Compose.test.mjs` checks aborted compose runs do not continue into later implementation steps.
+- `src/query/QueryEngine.test.mjs` checks persistent-memory prompt caches are invalidated after turn maintenance.
 
 ## Operational Notes
 

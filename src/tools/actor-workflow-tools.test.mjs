@@ -5,7 +5,9 @@ import { join } from 'path'
 import { tmpdir } from 'os'
 
 import { ActorTool } from './ActorTool.mjs'
+import { AgentTool } from './AgentTool.mjs'
 import { WorkflowTool } from './WorkflowTool.mjs'
+import { resetSharedSpawnManagersForTests } from '../actor/sharedSpawnManager.mjs'
 
 function tempContext(factory) {
   const cwd = mkdtempSync(join(tmpdir(), 'actor-workflow-tools-'))
@@ -85,6 +87,83 @@ describe('ActorTool', () => {
       assert.strictEqual(captured.runtimeConfig, runtimeConfig)
       assert.strictEqual(captured.permissionCtx, permissionCtx)
     } finally {
+      context.cleanup()
+    }
+  })
+
+  it('keeps a background actor cancellable across separate tool calls', async () => {
+    let closeCalled = false
+    let releaseIdle
+    const idle = new Promise(resolve => { releaseIdle = resolve })
+    const manager = {
+      spawn: async () => ({ actorId: 'Explore-1', sessionId: 'ses-bg', status: 'running' }),
+      cancel: async (sessionId, actorId) => {
+        assert.equal(sessionId, 'ses-bg')
+        assert.equal(actorId, 'Explore-1')
+        return true
+      },
+      waitForIdle: async () => idle,
+      close: () => { closeCalled = true },
+    }
+    const context = tempContext(() => manager)
+
+    try {
+      const spawned = await ActorTool.call({
+        operation: { action: 'spawn', session_id: 'ses-bg', agent_type: 'Explore', task: 'long scan', background: true },
+      }, context)
+
+      assert.equal(spawned.metadata.actorId, 'Explore-1')
+      assert.equal(closeCalled, false)
+
+      const cancelled = await ActorTool.call({
+        operation: { action: 'cancel', session_id: 'ses-bg', actor_id: 'Explore-1' },
+      }, context)
+
+      assert.equal(cancelled.metadata.cancelled, true)
+      assert.equal(closeCalled, false)
+
+      releaseIdle()
+      await new Promise(resolve => setTimeout(resolve, 0))
+      assert.equal(closeCalled, true)
+    } finally {
+      resetSharedSpawnManagersForTests()
+      context.cleanup()
+    }
+  })
+
+  it('routes Agent background mode through the tracked actor manager', async () => {
+    let captured = null
+    let releaseIdle
+    const idle = new Promise(resolve => { releaseIdle = resolve })
+    const context = tempContext(() => ({
+      spawn: async (params) => {
+        captured = params
+        return { actorId: 'verification-1', sessionId: params.sessionId, status: 'running' }
+      },
+      waitForIdle: async () => idle,
+      close() {},
+    }))
+    Object.assign(context, { sessionId: 'ses-agent-bg' })
+
+    try {
+      const result = await AgentTool.call({
+        prompt: 'verify the latest changes',
+        subagent_type: 'verification',
+        run_in_background: true,
+      }, context)
+
+      assert.equal(result.isError, undefined)
+      assert.equal(result.metadata.actorId, 'verification-1')
+      assert.equal(result.metadata.runId, 'ses-agent-bg:verification-1')
+      assert.equal(captured.sessionId, 'ses-agent-bg')
+      assert.equal(captured.agentType, 'verification')
+      assert.equal(captured.background, true)
+      assert.ok(captured.agentDef)
+
+      releaseIdle()
+      await new Promise(resolve => setTimeout(resolve, 0))
+    } finally {
+      resetSharedSpawnManagersForTests()
       context.cleanup()
     }
   })

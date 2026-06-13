@@ -3,17 +3,13 @@
 // ============================================================
 
 import { buildTool } from '../types/index.mjs'
-import { SpawnManager } from '../actor/SpawnManager.mjs'
+import { acquireSpawnManager } from '../actor/sharedSpawnManager.mjs'
 import { join } from 'path'
 
 const TERMINAL_STATUSES = new Set(['completed', 'failed', 'cancelled', 'idle'])
 
-function createManager(context, baseDir) {
-  return context?.spawnManagerFactory ? context.spawnManagerFactory(baseDir) : new SpawnManager(baseDir)
-}
-
-function detachBackgroundManager(manager) {
-  void manager.waitForIdle().finally(() => manager.close())
+function acquireManager(context, baseDir) {
+  return acquireSpawnManager(baseDir, { factory: context?.spawnManagerFactory })
 }
 
 function makeRunId(sessionId, actorId) {
@@ -60,9 +56,10 @@ export const WorkflowTool = buildTool({
 
   call: async (input, context) => {
     const baseDir = join(context.cwd, '.claude', 'memory')
-    const manager = createManager(context, baseDir)
+    const acquired = acquireManager(context, baseDir)
+    const manager = acquired.manager
     const op = input.operation
-    let keepManagerAlive = false
+    let backgroundStarted = false
 
     try {
       switch (op.action) {
@@ -70,7 +67,7 @@ export const WorkflowTool = buildTool({
           const sessionId = `workflow-${Date.now()}`
           const result = await manager.spawn({
             sessionId,
-            agentType: 'general',
+            agentType: 'general-purpose',
             task: op.script || op.name || 'Workflow task',
             description: `Workflow: ${op.name || 'custom'}`,
             contextMode: 'full',
@@ -91,8 +88,7 @@ export const WorkflowTool = buildTool({
               metadata: { runId, sessionId: result.sessionId || sessionId, actorId: result.actorId, status: result.status },
             }
           }
-          keepManagerAlive = true
-          detachBackgroundManager(manager)
+          backgroundStarted = true
           return {
             output: `Workflow started. run_id: ${runId}`,
             metadata: { runId, sessionId: result.sessionId || sessionId, actorId: result.actorId, status: result.status },
@@ -147,7 +143,7 @@ export const WorkflowTool = buildTool({
           return { output: `Unknown action: ${op.action}`, isError: true }
       }
     } finally {
-      if (!keepManagerAlive) manager.close()
+      acquired.release({ background: backgroundStarted })
     }
   },
 })

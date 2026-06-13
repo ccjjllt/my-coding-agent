@@ -3,15 +3,11 @@
 // ============================================================
 
 import { buildTool } from '../types/index.mjs'
-import { SpawnManager } from '../actor/SpawnManager.mjs'
+import { acquireSpawnManager } from '../actor/sharedSpawnManager.mjs'
 import { join } from 'path'
 
-function createManager(context, baseDir) {
-  return context?.spawnManagerFactory ? context.spawnManagerFactory(baseDir) : new SpawnManager(baseDir)
-}
-
-function detachBackgroundManager(manager) {
-  void manager.waitForIdle().finally(() => manager.close())
+function acquireManager(context, baseDir) {
+  return acquireSpawnManager(baseDir, { factory: context?.spawnManagerFactory })
 }
 
 export const ActorTool = buildTool({
@@ -50,10 +46,11 @@ export const ActorTool = buildTool({
 
   call: async (input, context) => {
     const baseDir = join(context.cwd, '.claude', 'memory')
-    const manager = createManager(context, baseDir)
+    const acquired = acquireManager(context, baseDir)
+    const manager = acquired.manager
     const op = input.operation
-    const sessionId = op.session_id || 'current'
-    let keepManagerAlive = false
+    const sessionId = op.session_id || context.sessionId || 'current'
+    let backgroundStarted = false
 
     try {
       switch (op.action) {
@@ -81,8 +78,7 @@ export const ActorTool = buildTool({
             }
           }
           if (op.background) {
-            keepManagerAlive = true
-            detachBackgroundManager(manager)
+            backgroundStarted = true
           }
           return {
             output: `Spawned ${result.actorId} in session ${result.sessionId}`,
@@ -129,7 +125,7 @@ export const ActorTool = buildTool({
           return { output: `Unknown action: ${op.action}`, isError: true }
       }
     } finally {
-      if (!keepManagerAlive) manager.close()
+      acquired.release({ background: backgroundStarted })
     }
   },
 })

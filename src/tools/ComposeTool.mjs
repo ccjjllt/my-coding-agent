@@ -60,10 +60,11 @@ export const ComposeTool = buildTool({
       providerKey: context.providerKey,
       provider: context.provider,
       model: context.model,
+      signal: context.signal,
     })
     const implementStep = dryRun
       ? null
-      : async ({ step, spec, runId }) => {
+      : async ({ step, spec, runId, signal }) => {
           const agentDef = getBuiltInAgent('general-purpose')
           if (!agentDef) return '(no general-purpose agent available)'
           const prompt = buildStepPrompt({ step, spec, runId })
@@ -77,6 +78,7 @@ export const ComposeTool = buildTool({
             providerKey: context.providerKey,
             config: context.runtimeConfig,
             permissionCtx: context.permissionCtx,
+            signal,
           })
           return isError ? `STEP ERROR: ${output}` : output
         }

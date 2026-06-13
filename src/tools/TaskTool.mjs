@@ -1,10 +1,7 @@
-// ============================================================
-// TaskTool — 任务管理工具（Shell 风格的任务操作接口）
-// ============================================================
+import { join } from 'path'
 
 import { buildTool } from '../types/index.mjs'
 import { TaskRegistry } from '../task/TaskRegistry.mjs'
-import { join } from 'path'
 
 export const TaskTool = buildTool({
   name: 'Task',
@@ -45,12 +42,12 @@ export const TaskTool = buildTool({
     const baseDir = join(context.cwd, '.claude', 'memory', 'tasks')
     const registry = new TaskRegistry(baseDir)
     const op = input.operation
-    const sessionId = op.session_id || 'current'
+    const sessionId = op.session_id || context.sessionId || 'current'
 
     try {
       switch (op.action) {
         case 'create': {
-          const task = registry.create({
+          const task = await registry.create({
             sessionId,
             summary: op.summary,
             parentId: op.parent_id,
@@ -62,12 +59,13 @@ export const TaskTool = buildTool({
         }
 
         case 'list': {
-          const tasks = registry.list({
+          const tasks = await registry.list({
             sessionId,
             status: op.status,
           })
-          const filtered = op.include_terminal ? tasks : tasks
-          const lines = filtered.map(t => `${t.id} ${t.status} — ${t.summary}`)
+          const terminal = new Set(['done', 'abandoned'])
+          const filtered = op.include_terminal ? tasks : tasks.filter(t => !terminal.has(t.status))
+          const lines = filtered.map(t => `${t.id} ${t.status} - ${t.summary}`)
           return {
             output: lines.length ? lines.join('\n') : 'No tasks',
             metadata: { count: filtered.length, ids: filtered.map(t => t.id) },
@@ -75,7 +73,7 @@ export const TaskTool = buildTool({
         }
 
         case 'get': {
-          const task = registry.get({ sessionId, id: op.id })
+          const task = await registry.get({ sessionId, id: op.id })
           if (!task) return { output: `Task ${op.id} not found`, isError: true }
           return {
             output: JSON.stringify(task, null, 2),
@@ -84,72 +82,72 @@ export const TaskTool = buildTool({
         }
 
         case 'start': {
-          const task = registry.start({
+          const task = await registry.start({
             sessionId,
             id: op.id,
             owner: op.event_summary,
           })
           return {
-            output: `start → ${task.status}`,
+            output: `start -> ${task.status}`,
             metadata: { id: task.id, status: task.status },
           }
         }
 
         case 'block': {
-          const task = registry.block({
+          const task = await registry.block({
             sessionId,
             id: op.id,
             detail: op.event_summary,
           })
           return {
-            output: `block → ${task.status}`,
+            output: `block -> ${task.status}`,
             metadata: { id: task.id, status: task.status },
           }
         }
 
         case 'unblock': {
-          const task = registry.unblock({
+          const task = await registry.unblock({
             sessionId,
             id: op.id,
           })
           return {
-            output: `unblock → ${task.status}`,
+            output: `unblock -> ${task.status}`,
             metadata: { id: task.id, status: task.status },
           }
         }
 
         case 'done': {
-          const task = registry.done({
+          const task = await registry.done({
             sessionId,
             id: op.id,
             eventSummary: op.event_summary,
           })
           return {
-            output: `done → ${task.status}`,
+            output: `done -> ${task.status}`,
             metadata: { id: task.id, status: task.status },
           }
         }
 
         case 'abandon': {
-          const task = registry.abandon({
+          const task = await registry.abandon({
             sessionId,
             id: op.id,
             eventSummary: op.event_summary,
           })
           return {
-            output: `abandon → ${task.status}`,
+            output: `abandon -> ${task.status}`,
             metadata: { id: task.id, status: task.status },
           }
         }
 
         case 'rename': {
-          const task = registry.rename({
+          const task = await registry.rename({
             sessionId,
             id: op.id,
             summary: op.summary,
           })
           return {
-            output: `rename → "${task.summary}"`,
+            output: `rename -> "${task.summary}"`,
             metadata: { id: task.id, status: task.status },
           }
         }
