@@ -2,7 +2,7 @@
 import { buildTool } from '../types/index.mjs'
 import { DreamManager } from '../dream/DreamManager.mjs'
 
-const dreamManager = new DreamManager()
+const defaultDreamManager = new DreamManager()
 
 export const DreamTool = buildTool({
   name: 'Dream',
@@ -35,21 +35,23 @@ export const DreamTool = buildTool({
 
   call: async (input, context) => {
     const op = input.operation
+    const manager = context?.dreamManager || defaultDreamManager
 
     try {
       switch (op.action) {
         case 'run': {
-          const result = await dreamManager.run(context.cwd)
+          const result = await manager.run(context.cwd)
           return {
             output: result.success 
               ? `Dream completed: ${result.summary || 'Done'}`
               : `Dream failed: ${result.error}`,
+            isError: result.success ? undefined : true,
             metadata: { success: result.success },
           }
         }
 
         case 'status': {
-          const status = dreamManager.getStatus()
+          const status = manager.getStatus()
           return {
             output: `Dream status: ${status.running ? 'running' : 'idle'}`,
             metadata: status,
@@ -60,7 +62,7 @@ export const DreamTool = buildTool({
           return { output: `Unknown action: ${op.action}`, isError: true }
       }
     } finally {
-      dreamManager.close()
+      manager.close()
     }
   },
 })

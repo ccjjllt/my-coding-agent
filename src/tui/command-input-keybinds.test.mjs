@@ -1,7 +1,9 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { resolve } from 'node:path'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { SlashCommands } from './SlashCommands.mjs'
 import { KeybindManager } from './KeybindManager.mjs'
 import { InputBox } from './InputBox.mjs'
@@ -138,11 +140,68 @@ describe('cli help smoke tests', () => {
   it('prints root and run help without starting a model call', () => {
     const rootHelp = spawnSync(node, ['bin/agent.mjs', '--help'], { cwd: root, encoding: 'utf-8' })
     assert.equal(rootHelp.status, 0)
-    assert.match(rootHelp.stdout, /Usage: agent/)
+    assert.match(rootHelp.stdout, /Usage: chovy/)
 
     const runHelp = spawnSync(node, ['bin/agent.mjs', 'run', '--help'], { cwd: root, encoding: 'utf-8' })
     assert.equal(runHelp.status, 0)
     assert.match(runHelp.stdout, /--format <format>/)
     assert.match(runHelp.stdout, /--session <id>/)
+  })
+
+  it('gives explicit run CLI model and mode options priority over config defaults', () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'chovy-run-data-'))
+    const explicitMissingProvider = spawnSync(node, [
+      'bin/agent.mjs',
+      'run',
+      '--model', 'deepseek/deepseek-reasoner',
+      '--mode', 'plan',
+      '--format', 'json',
+      'ping',
+    ], {
+      cwd: root,
+      encoding: 'utf-8',
+      env: { ...process.env, CHOVY_DATA_DIR: dataDir, DEEPSEEK_API_KEY: '' },
+    })
+
+    try {
+      assert.equal(explicitMissingProvider.status, 1)
+      assert.match(explicitMissingProvider.stdout, /Missing DEEPSEEK_API_KEY/)
+      assert.doesNotMatch(explicitMissingProvider.stdout, /MiMo \(OpenAI\)/)
+
+      const explicitMode = spawnSync(node, [
+        'bin/agent.mjs',
+        'run',
+        '--model', 'mimo/mimo-v2.5-pro',
+        '--mode', 'plan',
+        '--format', 'json',
+        'ping',
+      ], { cwd: root, encoding: 'utf-8', env: { ...process.env, CHOVY_DATA_DIR: dataDir } })
+
+      const firstLine = JSON.parse(explicitMode.stdout.trim().split('\n')[0])
+      assert.equal(firstLine.type, 'run_start')
+      assert.equal(firstLine.model, 'mimo-v2.5-pro')
+      assert.equal(firstLine.mode, 'plan')
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true })
+    }
+  })
+
+  it('keeps preflight run failures machine-readable in JSON format', () => {
+    const missingFile = spawnSync(node, [
+      'bin/agent.mjs',
+      'run',
+      '--model', 'mimo/mimo-v2.5-pro',
+      '--format', 'json',
+      '--file', 'definitely-missing-chovy-file.txt',
+      'ping',
+    ], { cwd: root, encoding: 'utf-8' })
+
+    assert.equal(missingFile.status, 1)
+    const event = JSON.parse(missingFile.stdout.trim())
+    assert.deepEqual(event, {
+      type: 'error',
+      error: 'File not found: definitely-missing-chovy-file.txt',
+    })
+    assert.equal(missingFile.stderr.trim(), '')
   })
 })

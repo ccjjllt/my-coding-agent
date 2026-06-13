@@ -4,6 +4,7 @@
 import { readFile, stat, access } from 'fs/promises'
 import { join, resolve, dirname } from 'path'
 import { homedir } from 'os'
+import { atomicWriteFile } from '../memory/atomicWrite.mjs'
 
 /**
  * 规则文件名优先级
@@ -182,10 +183,9 @@ export class RulesLoader {
 
 <!-- Add your development guidelines here -->
 `
-    await writeFile(filepath, content, 'utf-8')
+    await atomicWriteFile(filepath, content, 'utf-8')
     return filepath
   }
 }
 
 // 辅助函数
-import { writeFile } from 'fs/promises'

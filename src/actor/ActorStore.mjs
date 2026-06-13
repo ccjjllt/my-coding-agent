@@ -90,7 +90,7 @@ export class ActorStore {
 
   recoverOrphans() {
     const result = this.db.prepare(
-      `UPDATE actors SET status = 'idle', result = 'failure', updated_at = CURRENT_TIMESTAMP WHERE status IN ('pending', 'running')`
+      `UPDATE actors SET status = 'failed', result = 'recovered orphaned actor after restart', updated_at = CURRENT_TIMESTAMP WHERE status IN ('pending', 'running')`
     ).run()
     return result.changes
   }

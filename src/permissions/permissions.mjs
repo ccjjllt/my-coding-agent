@@ -139,6 +139,7 @@ export class PermissionContext {
   async check(tool, input, context = {}) {
     const toolName = tool.name
     let configuredAllow = false
+    let forcedConfirmation = null
 
     // 配置文件权限规则：最后匹配优先，ask 继续进入交互/模式层。
     if (this.configRuleset.length > 0) {
@@ -169,12 +170,33 @@ export class PermissionContext {
       }
     }
 
+    if (toolName === 'FileRead') {
+      const filePath = input?.file_path || input?.path
+      if (filePath) {
+        const external = checkExternalDirectory(filePath, this.cwd, this.configRuleset)
+        if (external.action === PermissionAction.DENY) {
+          this.recordDenial()
+          return {
+            allowed: false,
+            reason: 'external_directory',
+            message: `配置权限拒绝读取工作目录外路径: ${filePath}`,
+          }
+        }
+        if (external.action === PermissionAction.ASK) {
+          forcedConfirmation = {
+            reason: 'external_directory',
+            message: `需要确认读取工作目录外路径: ${filePath}`,
+          }
+        }
+      }
+    }
+
     // ─────────────────────────────────────────
     // 第 1 层：工具级规则
     // ─────────────────────────────────────────
 
     // 1a. 检查 deny 规则
-    const denyMatch = findMatchingRule(toolName, this.denyRules)
+    const denyMatch = findMatchingRule(toolName, this.denyRules, toolName)
     if (denyMatch) {
       this.recordDenial()
       return {
@@ -185,9 +207,12 @@ export class PermissionContext {
     }
 
     // 1b. 检查 ask 规则
-    const askMatch = findMatchingRule(toolName, this.askRules)
+    const askMatch = findMatchingRule(toolName, this.askRules, toolName)
     if (askMatch) {
-      // 继续到用户交互层
+      forcedConfirmation = {
+        reason: 'ask_rule',
+        message: `需要用户确认: ${toolName}`,
+      }
     }
 
     // 1c. 工具自身的安全检查
@@ -216,7 +241,10 @@ export class PermissionContext {
         }
       }
       if (bashResult.behavior === 'ask' && this.mode !== 'bypassPermissions') {
-        // 需要用户确认
+        forcedConfirmation = {
+          reason: 'bash_ask',
+          message: bashResult.message || `需要用户确认: ${toolName}`,
+        }
       }
     }
 
@@ -246,13 +274,6 @@ export class PermissionContext {
       return { allowed: true, reason: 'bypass' }
     }
 
-    // 2b. 检查 allow 规则
-    const allowMatch = findMatchingRule(toolName, this.allowRules)
-    if (allowMatch) {
-      this.recordSuccess()
-      return { allowed: true, reason: 'allow_rule' }
-    }
-
     // ─────────────────────────────────────────
     // 第 3 层：模式转换
     // ─────────────────────────────────────────
@@ -279,6 +300,22 @@ export class PermissionContext {
           message: `Plan 模式不允许修改操作: ${toolName}`,
         }
       }
+    }
+
+    if (forcedConfirmation) {
+      return {
+        allowed: false,
+        reason: forcedConfirmation.reason,
+        message: forcedConfirmation.message,
+        suggestions: getSuggestedRules(input?.command || ''),
+      }
+    }
+
+    // 3c. 检查 allow 规则。显式确认和模式限制已经在上方处理。
+    const allowMatch = findMatchingRule(toolName, this.allowRules, toolName)
+    if (allowMatch) {
+      this.recordSuccess()
+      return { allowed: true, reason: 'allow_rule' }
     }
 
     if (configuredAllow) {

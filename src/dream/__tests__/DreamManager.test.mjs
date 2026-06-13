@@ -1,6 +1,6 @@
 import { describe, it, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'fs'
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync } from 'fs'
 import { join } from 'path'
 import { tmpdir } from 'os'
 import { DreamManager } from '../DreamManager.mjs'
@@ -49,6 +49,41 @@ describe('DreamManager (real)', () => {
     assert.match(text, /## Rules/)
     assert.match(text, /prefer pnpm over npm/)
     assert.match(text, /## Architecture/)
+    assert.deepEqual(readdirSync(join(baseDir, 'projects', projectHash(dir))).sort(), ['MEMORY.md'])
+  })
+
+  it('fails instead of rewriting memory when signals exist but no LLM is configured', async () => {
+    const baseDir = join(dir, 'memory-no-llm')
+    const mgr = new DreamManager({
+      baseDir,
+      llm: false,
+      collectSignals: async () => ({
+        headers: [{ path: 'rule.md', age: 'new', description: 'prefer rg', type: 'rule' }],
+        session: [],
+      }),
+    })
+
+    const out = await mgr.run(dir)
+
+    assert.equal(out.success, false)
+    assert.match(out.error, /configured LLM/)
+    assert.equal(out.added, 0)
+  })
+
+  it('fails when the LLM does not return valid consolidation JSON', async () => {
+    const mgr = new DreamManager({
+      baseDir: join(dir, 'memory-invalid-json'),
+      llm: { generateJson: async () => null },
+      collectSignals: async () => ({
+        headers: [],
+        session: [{ id: 's1', title: 'Session', text: 'user: remember this' }],
+      }),
+    })
+
+    const out = await mgr.run(dir)
+
+    assert.equal(out.success, false)
+    assert.match(out.error, /valid consolidation JSON/)
   })
 
   it('exposes status', async () => {

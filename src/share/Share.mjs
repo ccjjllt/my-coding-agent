@@ -1,9 +1,10 @@
-// ============================================================
-// Share �?会话分享系统
-// 导出/导入会话
+﻿// ============================================================
+// Share 鈥?浼氳瘽鍒嗕韩绯荤粺
+// 瀵煎嚭/瀵煎叆浼氳瘽
 // ============================================================
 
-import { readFile, writeFile, mkdir } from 'fs/promises'
+import { readFile, mkdir } from 'fs/promises'
+import { atomicWriteFile } from '../memory/atomicWrite.mjs'
 import { join } from 'path'
 import { createHash } from 'crypto'
 import { randomBytes } from 'crypto'
@@ -33,7 +34,7 @@ export class SessionSharer {
     shareData.checksum = createHash('sha256').update(content).digest('hex')
 
     const filePath = join(this.shareDir, `${shareId}.json`)
-    await writeFile(filePath, JSON.stringify(shareData, null, 2), 'utf-8')
+    await atomicWriteFile(filePath, JSON.stringify(shareData, null, 2), 'utf-8')
 
     return { shareId, filePath, checksum: shareData.checksum }
   }

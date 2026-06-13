@@ -1,5 +1,5 @@
-// ============================================================
-// LSP 模块 �?统一导出
+﻿// ============================================================
+// LSP 妯″潡 鈥?缁熶竴瀵煎嚭
 // ============================================================
 
 export {
@@ -33,11 +33,11 @@ import { LSPRegistry } from './LSPRegistry.mjs'
 import { LSPClient } from './LSPClient.mjs'
 import { getBuiltinLSPServers } from './builtin-servers.mjs'
 
-// 单例
+// 鍗曚緥
 let _registry = null
 
 /**
- * 获取 LSP 注册表单�? */
+ * 鑾峰彇 LSP 娉ㄥ唽琛ㄥ崟渚? */
 export function getLSPRegistryInstance() {
   if (!_registry) {
     _registry = new LSPRegistry()
@@ -46,13 +46,13 @@ export function getLSPRegistryInstance() {
 }
 
 /**
- * 重置 LSP 注册表（用于测试�? */
+ * 閲嶇疆 LSP 娉ㄥ唽琛紙鐢ㄤ簬娴嬭瘯锛? */
 export function resetLSP() {
   _registry = null
 }
 
 /**
- * 初始化默�?LSP 服务器（加载内置服务器）
+ * 鍒濆鍖栭粯璁?LSP 鏈嶅姟鍣紙鍔犺浇鍐呯疆鏈嶅姟鍣級
  */
 export function initDefaultLSPServers(config) {
   const registry = getLSPRegistryInstance()

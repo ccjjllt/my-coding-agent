@@ -139,6 +139,7 @@ export class QueryEngine {
     // 智能上下文重建
     this._autoCheckpoint = null
     this._contextRebuilder = null
+    this._abortController = null
 
     // 全局系统集成
     this.eventBus = getEventBus()
@@ -318,8 +319,10 @@ export class QueryEngine {
   // ================================================================
 
   async *submitMessage(userInput) {
-    this.messages.push(createUserMessage(userInput))
-    yield { type: 'user_message', data: { text: userInput } }
+    this._abortController = new AbortController()
+    try {
+      this.messages.push(createUserMessage(userInput))
+      yield { type: 'user_message', data: { text: userInput } }
 
     const systemPrompt = await this.buildSystemPrompt()
     let turnCount = 0
@@ -393,10 +396,16 @@ export class QueryEngine {
         model: this.model,
         maxTokens: this.maxTokens,
         provider: this.provider,
+        signal: this._abortController.signal,
       })
 
       const apiDuration = Date.now() - apiStartTime
       recordAPIDuration(apiDuration)
+
+      if (result.aborted || this._abortController.signal.aborted) {
+        yield { type: 'aborted', data: { reason: this._abortController.signal.reason?.message || 'aborted' } }
+        return
+      }
 
       // ─────────────────────────────────────────
       // 成本追踪
@@ -473,7 +482,7 @@ export class QueryEngine {
 
       const context = {
         cwd: this.cwd,
-        signal: new AbortController().signal,
+        signal: this._abortController.signal,
         model: this.model,
         providerKey: this.providerKey,
         provider: this.provider,
@@ -481,7 +490,16 @@ export class QueryEngine {
         sessionId: this.sessionId,
         runtimeConfig: this.runtimeConfig,
       }
+
+      if (this._abortController.signal.aborted) {
+        yield { type: 'aborted', data: { reason: this._abortController.signal.reason?.message || 'aborted' } }
+        return
+      }
       for await (const event of runTools(result.toolUseBlocks, this.tools, context, this.permissionCtx)) {
+        if (event.type === 'aborted') {
+          yield event
+          return
+        }
         if (event.type === 'tool_result') {
           this.messages.push(event.data.message)
           yield { type: 'tool_result', data: { name: event.data.block.name, result: event.data.message } }
@@ -498,6 +516,9 @@ export class QueryEngine {
     }
 
     yield { type: 'max_turns_reached', data: { maxTurns: this.maxTurns } }
+    } finally {
+      this._abortController = null
+    }
   }
 
   // ================================================================
@@ -708,5 +729,11 @@ export class QueryEngine {
     return true
   }
 
-  abort() {}
+  abort(reason = 'user_abort') {
+    if (this._abortController && !this._abortController.signal.aborted) {
+      this._abortController.abort(new Error(reason))
+      return true
+    }
+    return false
+  }
 }

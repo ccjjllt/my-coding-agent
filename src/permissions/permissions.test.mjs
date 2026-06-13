@@ -4,6 +4,9 @@
 
 import { describe, it, beforeEach } from 'node:test'
 import assert from 'node:assert'
+import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
 import {
   PermissionAction,
   wildcardMatch,
@@ -175,6 +178,14 @@ describe('PermissionEvaluator', () => {
     assert.strictEqual(result.allowed, true)
   })
 
+  it('does not treat sibling paths with the same prefix as inside the workspace', () => {
+    const ruleset = [
+      { permission: 'external_directory', pattern: '*', action: 'deny' },
+    ]
+    const result = checkExternalDirectory('/workspace/project2/secret.txt', '/workspace/project', ruleset)
+    assert.strictEqual(result.allowed, false)
+  })
+
   it('应检�?doom loop', () => {
     const calls = [
       { tool: 'Bash', inputKey: 'npm install' },
@@ -311,6 +322,18 @@ describe('PermissionContext config rules', () => {
     assert.strictEqual((await ctx.check(bashTool, { command: 'rm -rf dist' })).allowed, false)
   })
 
+  it('Bash config allow does not bypass structural shell confirmation gates', async () => {
+    const ctx = new PermissionContext('default', {
+      permission: {
+        bash: { '*': 'allow' },
+      },
+    })
+
+    const result = await ctx.check(bashTool, { command: 'echo hi > pwned' })
+    assert.strictEqual(result.allowed, false)
+    assert.strictEqual(result.reason, 'bash_ask')
+  })
+
   it('plan 模式不应被配置 allow 绕过', async () => {
     const ctx = new PermissionContext('plan', { permission: 'allow' })
     const result = await ctx.check(editTool, { file_path: 'src/a.mjs' })
@@ -329,5 +352,124 @@ describe('PermissionContext config rules', () => {
     const result = await ctx.check(readTool, { file_path: '/tmp/secret.txt' })
     assert.strictEqual(result.allowed, false)
     assert.strictEqual(result.reason, 'external_directory')
+  })
+
+  it('requires confirmation before FileRead reads outside the workspace by default', async () => {
+    const ctx = new PermissionContext('default', { cwd: '/workspace/project' })
+    const result = await ctx.check(readTool, { file_path: '/tmp/secret.txt' })
+
+    assert.strictEqual(result.allowed, false)
+    assert.strictEqual(result.reason, 'external_directory')
+  })
+
+  it('allows external FileRead only when external_directory is explicitly allowed', async () => {
+    const ctx = new PermissionContext('default', {
+      cwd: '/workspace/project',
+      permission: {
+        external_directory: { '*': 'allow' },
+      },
+    })
+    const result = await ctx.check(readTool, { file_path: '/tmp/secret.txt' })
+
+    assert.strictEqual(result.allowed, true)
+    assert.strictEqual(result.reason, 'readonly')
+  })
+
+  it('requires confirmation before FileRead follows a workspace symlink outside the workspace', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'chovy-read-perm-'))
+    const workspace = join(root, 'workspace')
+    const outside = join(root, 'outside')
+    const link = join(workspace, 'linked-outside')
+
+    mkdirSync(workspace)
+    mkdirSync(outside)
+    writeFileSync(join(outside, 'secret.txt'), 'secret')
+
+    try {
+      try {
+        symlinkSync(outside, link, 'dir')
+      } catch (err) {
+        if (process.platform === 'win32') symlinkSync(outside, link, 'junction')
+        else throw err
+      }
+
+      const ctx = new PermissionContext('default', { cwd: workspace })
+      const result = await ctx.check(readTool, { file_path: join(link, 'secret.txt') })
+      assert.strictEqual(result.allowed, false)
+      assert.strictEqual(result.reason, 'external_directory')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('acceptEdits rejects writes through symlinks that escape the workspace', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'chovy-perm-'))
+    const workspace = join(root, 'workspace')
+    const outside = join(root, 'outside')
+    const link = join(workspace, 'linked-outside')
+
+    mkdirSync(workspace)
+    mkdirSync(outside)
+    writeFileSync(join(outside, 'secret.txt'), 'secret')
+
+    try {
+      try {
+        symlinkSync(outside, link, 'dir')
+      } catch (err) {
+        if (process.platform === 'win32') symlinkSync(outside, link, 'junction')
+        else throw err
+      }
+
+      const ctx = new PermissionContext('acceptEdits', { cwd: workspace })
+      const result = await ctx.check(editTool, { file_path: join(link, 'secret.txt') })
+      assert.strictEqual(result.allowed, false)
+      assert.strictEqual(result.reason, 'safety_check')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('Bash deny rules override read-only auto-allow behavior', async () => {
+    const ctx = new PermissionContext('default', {
+      denyRules: [{
+        ruleBehavior: 'deny',
+        ruleValue: { toolName: 'Bash', ruleContent: 'ls secret' },
+      }],
+    })
+
+    const result = await ctx.check(bashTool, { command: 'ls secret' })
+    assert.strictEqual(result.allowed, false)
+    assert.strictEqual(result.reason, 'bash_check')
+  })
+
+  it('Bash ask rules force confirmation before read-only auto-allow behavior', async () => {
+    const ctx = new PermissionContext('default', {
+      askRules: [{
+        ruleBehavior: 'ask',
+        ruleValue: { toolName: 'Bash', ruleContent: 'ls secret' },
+      }],
+    })
+
+    const result = await ctx.check(bashTool, { command: 'ls secret' })
+    assert.strictEqual(result.allowed, false)
+    assert.strictEqual(result.reason, 'bash_ask')
+  })
+
+  it('tool safety checks override config allow and bypass modes', async () => {
+    const rejectingTool = {
+      name: 'DangerousTool',
+      isReadOnly: () => false,
+      checkPermission: async () => ({ allowed: false, reason: 'tool-level rejection' }),
+    }
+
+    const configAllowed = new PermissionContext('default', { permission: 'allow' })
+    const configResult = await configAllowed.check(rejectingTool, {})
+    assert.strictEqual(configResult.allowed, false)
+    assert.strictEqual(configResult.reason, 'tool_check')
+
+    const bypass = new PermissionContext('bypassPermissions', { permission: 'allow' })
+    const bypassResult = await bypass.check(rejectingTool, {})
+    assert.strictEqual(bypassResult.allowed, false)
+    assert.strictEqual(bypassResult.reason, 'tool_check')
   })
 })

@@ -1,84 +1,84 @@
-# 子智能体系统 �?设计规范
+﻿# 瀛愭櫤鑳戒綋绯荤粺 鈥?璁捐瑙勮寖
 
-## [S1] 问题
+## [S1] 闂
 
-当前系统缺少�?- 子智能体生成（只能手动调�?AgentTool�?- 生命周期追踪（无法监控子智能体状态）
-- 取消机制（无法取消正在运行的子智能体�?- 后台执行（无法并行执行多个子智能体）
-- Workflow 框架（无法编排复杂工作流�?
-## [S2] 解决方案
+褰撳墠绯荤粺缂哄皯锛?- 瀛愭櫤鑳戒綋鐢熸垚锛堝彧鑳芥墜鍔ㄨ皟鐢?AgentTool锛?- 鐢熷懡鍛ㄦ湡杩借釜锛堟棤娉曠洃鎺у瓙鏅鸿兘浣撶姸鎬侊級
+- 鍙栨秷鏈哄埗锛堟棤娉曞彇娑堟鍦ㄨ繍琛岀殑瀛愭櫤鑳戒綋锛?- 鍚庡彴鎵ц锛堟棤娉曞苟琛屾墽琛屽涓瓙鏅鸿兘浣擄級
+- Workflow 妗嗘灦锛堟棤娉曠紪鎺掑鏉傚伐浣滄祦锛?
+## [S2] 瑙ｅ喅鏂规
 
-参�?MiMo-Code 项目，实现子智能体系统：
+鍙傝€?MiMo-Code 椤圭洰锛屽疄鐜板瓙鏅鸿兘浣撶郴缁燂細
 
-### Actor 数据模型
+### Actor 鏁版嵁妯″瀷
 
 ```javascript
 {
-  sessionId: 'ses_abc123',      // 会话 ID
-  actorId: 'explore-1',        // 智能�?ID
+  sessionId: 'ses_abc123',      // 浼氳瘽 ID
+  actorId: 'explore-1',        // 鏅鸿兘浣?ID
   mode: 'subagent',            // peer | subagent | main
-  parentActorId: 'main',       // 父智能体 ID
+  parentActorId: 'main',       // 鐖舵櫤鑳戒綋 ID
   status: 'running',           // pending | running | idle
   lastOutcome: 'success',      // success | failure | cancelled
   lifecycle: 'ephemeral',      // ephemeral | persistent
-  agent: 'Explore',            // 智能体类�?  description: 'Search codebase', // 描述
+  agent: 'Explore',            // 鏅鸿兘浣撶被鍨?  description: 'Search codebase', // 鎻忚堪
   contextMode: 'full',         // none | state | full
-  background: true,            // 是否后台运行
-  tools: ['read', 'glob'],     // 工具白名�?  turnCount: 3,                // 对话轮数
-  createdAt: 1686480000000,    // 创建时间
-  updatedAt: 1686480001000,    // 更新时间
-  completedAt: null,           // 完成时间
+  background: true,            // 鏄惁鍚庡彴杩愯
+  tools: ['read', 'glob'],     // 宸ュ叿鐧藉悕鍗?  turnCount: 3,                // 瀵硅瘽杞暟
+  createdAt: 1686480000000,    // 鍒涘缓鏃堕棿
+  updatedAt: 1686480001000,    // 鏇存柊鏃堕棿
+  completedAt: null,           // 瀹屾垚鏃堕棿
 }
 ```
 
-### 任务状态机
+### 浠诲姟鐘舵€佹満
 
 ```
-pending �?running �?idle (success/failure/cancelled)
+pending 鈫?running 鈫?idle (success/failure/cancelled)
 ```
 
-### 文件结构
+### 鏂囦欢缁撴瀯
 
 ```
 src/actor/
-├── ActorStore.mjs         # SQLite 存储
-├── ActorRegistry.mjs      # Actor 注册�?├── SpawnManager.mjs       # 生成管理�?└── index.mjs              # 统一导出
+鈹溾攢鈹€ ActorStore.mjs         # SQLite 瀛樺偍
+鈹溾攢鈹€ ActorRegistry.mjs      # Actor 娉ㄥ唽琛?鈹溾攢鈹€ SpawnManager.mjs       # 鐢熸垚绠＄悊鍣?鈹斺攢鈹€ index.mjs              # 缁熶竴瀵煎嚭
 
 src/tools/
-├── ActorTool.mjs          # Actor 工具
-└── WorkflowTool.mjs       # Workflow 工具
+鈹溾攢鈹€ ActorTool.mjs          # Actor 宸ュ叿
+鈹斺攢鈹€ WorkflowTool.mjs       # Workflow 宸ュ叿
 ```
 
 ## [S3] Actor Registry
 
-### 功能
+### 鍔熻兘
 
-- `register` �?注册 Actor
-- `updateStatus` �?更新状�?- `updateTurn` �?更新轮数
-- `get` �?获取 Actor
-- `listBySession` �?按会话列�?- `listActive` �?列出活跃 Actor
-- `listByParent` �?按父 Actor 列出
-- `renderForAgent` �?渲染�?Agent �?- `allocateActorId` �?分配 Actor ID
+- `register` 鈥?娉ㄥ唽 Actor
+- `updateStatus` 鈥?鏇存柊鐘舵€?- `updateTurn` 鈥?鏇存柊杞暟
+- `get` 鈥?鑾峰彇 Actor
+- `listBySession` 鈥?鎸変細璇濆垪鍑?- `listActive` 鈥?鍒楀嚭娲昏穬 Actor
+- `listByParent` 鈥?鎸夌埗 Actor 鍒楀嚭
+- `renderForAgent` 鈥?娓叉煋缁?Agent 鐪?- `allocateActorId` 鈥?鍒嗛厤 Actor ID
 
-### 孤儿恢复
+### 瀛ゅ効鎭㈠
 
-启动时将所�?pending/running Actor 标记�?idle + failure�?
-### 卡死检�?
-�?60 秒扫描一次，超过 5 分钟未更新的 Actor 触发 ActorStuck 事件�?
+鍚姩鏃跺皢鎵€鏈?pending/running Actor 鏍囪涓?idle + failure銆?
+### 鍗℃妫€娴?
+姣?60 绉掓壂鎻忎竴娆★紝瓒呰繃 5 鍒嗛挓鏈洿鏂扮殑 Actor 瑙﹀彂 ActorStuck 浜嬩欢銆?
 ## [S4] Spawn Manager
 
-### 生成流程
+### 鐢熸垚娴佺▼
 
-1. 分配 Actor ID
-2. 创建子会�?3. 注册 Actor
-4. 后台执行（如�?background=true�?
-### 取消机制
+1. 鍒嗛厤 Actor ID
+2. 鍒涘缓瀛愪細璇?3. 娉ㄥ唽 Actor
+4. 鍚庡彴鎵ц锛堝鏋?background=true锛?
+### 鍙栨秷鏈哄埗
 
-- 发送取消信�?- 等待 Actor 响应
-- 更新状态为 cancelled
+- 鍙戦€佸彇娑堜俊鍙?- 绛夊緟 Actor 鍝嶅簲
+- 鏇存柊鐘舵€佷负 cancelled
 
-## [S5] Actor 工具
+## [S5] Actor 宸ュ叿
 
-### Shell 命令格式
+### Shell 鍛戒护鏍煎紡
 
 ```
 actor spawn "description" --type Explore --background
@@ -89,7 +89,7 @@ actor cancel <actor_id>
 actor wait <actor_id> [--timeout 60000]
 ```
 
-### JSON 格式
+### JSON 鏍煎紡
 
 ```json
 {
@@ -102,30 +102,30 @@ actor wait <actor_id> [--timeout 60000]
 }
 ```
 
-## [S6] Workflow 工具
+## [S6] Workflow 宸ュ叿
 
-### 操作
+### 鎿嶄綔
 
-- `run` �?启动工作�?- `status` �?查询状�?- `wait` �?等待完成
-- `cancel` �?取消工作�?
-## [S7] 文件变更
+- `run` 鈥?鍚姩宸ヤ綔娴?- `status` 鈥?鏌ヨ鐘舵€?- `wait` 鈥?绛夊緟瀹屾垚
+- `cancel` 鈥?鍙栨秷宸ヤ綔娴?
+## [S7] 鏂囦欢鍙樻洿
 
-| 文件 | 变更 |
+| 鏂囦欢 | 鍙樻洿 |
 |------|------|
-| `src/actor/ActorStore.mjs` | **新建** �?SQLite 存储 |
-| `src/actor/ActorRegistry.mjs` | **新建** �?Actor 注册�?|
-| `src/actor/SpawnManager.mjs` | **新建** �?生成管理�?|
-| `src/actor/index.mjs` | **新建** �?统一导出 |
-| `src/tools/ActorTool.mjs` | **新建** �?Actor 工具 |
-| `src/tools/WorkflowTool.mjs` | **新建** �?Workflow 工具 |
-| `src/tools/index.mjs` | 注册新工�?|
+| `src/actor/ActorStore.mjs` | **鏂板缓** 鈥?SQLite 瀛樺偍 |
+| `src/actor/ActorRegistry.mjs` | **鏂板缓** 鈥?Actor 娉ㄥ唽琛?|
+| `src/actor/SpawnManager.mjs` | **鏂板缓** 鈥?鐢熸垚绠＄悊鍣?|
+| `src/actor/index.mjs` | **鏂板缓** 鈥?缁熶竴瀵煎嚭 |
+| `src/tools/ActorTool.mjs` | **鏂板缓** 鈥?Actor 宸ュ叿 |
+| `src/tools/WorkflowTool.mjs` | **鏂板缓** 鈥?Workflow 宸ュ叿 |
+| `src/tools/index.mjs` | 娉ㄥ唽鏂板伐鍏?|
 
-## [S8] 测试策略
+## [S8] 娴嬭瘯绛栫暐
 
-- Actor Store CRUD 测试
-- Actor Registry 测试
-- Spawn Manager 测试
-- Actor 生命周期测试
-- 取消机制测试
-- 后台执行测试
-- Workflow 工具测试
+- Actor Store CRUD 娴嬭瘯
+- Actor Registry 娴嬭瘯
+- Spawn Manager 娴嬭瘯
+- Actor 鐢熷懡鍛ㄦ湡娴嬭瘯
+- 鍙栨秷鏈哄埗娴嬭瘯
+- 鍚庡彴鎵ц娴嬭瘯
+- Workflow 宸ュ叿娴嬭瘯

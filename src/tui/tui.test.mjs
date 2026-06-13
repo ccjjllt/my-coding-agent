@@ -6,7 +6,7 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert'
 import { InputBox } from './InputBox.mjs'
 import { FileReference } from './FileReference.mjs'
-import { ShellExecutor } from './ShellExecutor.mjs'
+import { ShellExecutor, MAX_TUI_SHELL_OUTPUT_BYTES } from './ShellExecutor.mjs'
 import { SlashCommands } from './SlashCommands.mjs'
 import { TUIConfig } from './TUIConfig.mjs'
 
@@ -190,6 +190,53 @@ describe('ShellExecutor', () => {
     const result = await shell.execute('echo hello')
     assert.strictEqual(result.stdout.trim(), 'hello')
     assert.strictEqual(result.exitCode, 0)
+  })
+})
+
+describe('ShellExecutor command boundaries', () => {
+  it('bounds output and reports truncation metadata', async () => {
+    const shell = new ShellExecutor('/tmp', { maxOutputBytes: 1024, timeoutMs: 5000 })
+    const result = await shell.execute('node -e "process.stdout.write(\'x\'.repeat(4096))"')
+
+    assert.strictEqual(result.exitCode, -1)
+    assert.strictEqual(result.outputTruncated, true)
+    assert.strictEqual(result.outputBytes, 1024)
+    assert.strictEqual(result.maxOutputBytes, 1024)
+    assert.ok(result.stdout.length <= 1024)
+    assert.match(shell.formatOutput(result), /Output truncated/)
+  })
+
+  it('returns timeout metadata after process close', async () => {
+    const shell = new ShellExecutor('/tmp', { timeoutMs: 50 })
+    const result = await shell.execute('node -e "setTimeout(() => {}, 5000)"')
+
+    assert.strictEqual(result.exitCode, -1)
+    assert.strictEqual(result.timedOut, true)
+    assert.strictEqual(shell.currentProcess, null)
+  })
+
+  it('interrupt stops the current process and preserves metadata', async () => {
+    const shell = new ShellExecutor('/tmp', { timeoutMs: 5000 })
+    const running = shell.execute('node -e "setTimeout(() => {}, 5000)"')
+    await new Promise(resolve => setTimeout(resolve, 25))
+
+    assert.strictEqual(shell.interrupt(), true)
+    const result = await running
+
+    assert.strictEqual(result.exitCode, -1)
+    assert.strictEqual(result.interrupted, true)
+    assert.strictEqual(shell.currentProcess, null)
+  })
+
+  it('rejects invalid command strings before spawning', async () => {
+    const shell = new ShellExecutor('/tmp')
+
+    const empty = await shell.execute('')
+    const nul = await shell.execute('echo ok\0echo bad')
+
+    assert.strictEqual(empty.invalidCommand, true)
+    assert.strictEqual(nul.invalidCommand, true)
+    assert.strictEqual(MAX_TUI_SHELL_OUTPUT_BYTES, 1024 * 1024)
   })
 })
 

@@ -5,6 +5,11 @@ import { mkdtempSync, rmSync, mkdirSync } from 'fs'
 import { join } from 'path'
 import { tmpdir } from 'os'
 
+async function* fastRunAgent() {
+  yield { type: 'text_delta', data: { text: 'ok' } }
+  yield { type: 'agent_complete', data: { output: 'ok' } }
+}
+
 describe('Actor System Integration', () => {
   let manager
   let tempDir
@@ -12,7 +17,7 @@ describe('Actor System Integration', () => {
   before(() => {
     tempDir = mkdtempSync(join(tmpdir(), 'actor-integration-'))
     mkdirSync(join(tempDir, 'sessions'), { recursive: true })
-    manager = new SpawnManager(tempDir)
+    manager = new SpawnManager(tempDir, { runAgent: fastRunAgent, forceRun: true })
   })
 
   after(() => {

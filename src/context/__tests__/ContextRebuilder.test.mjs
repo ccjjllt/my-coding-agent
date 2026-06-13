@@ -54,4 +54,26 @@ describe('ContextRebuilder', () => {
     assert.ok(context.includes('Project memory'))
     assert.ok(context.includes('hash-scoped durable memory'))
   })
+
+  it('keeps high-priority context under a tight large-memory budget', async () => {
+    const sessionDir = join(tempDir, '.claude', 'memory', 'sessions', 'ses_pressure')
+    const projectDir = join(tempDir, '.claude', 'memory', 'projects', projectHash(tempDir))
+    const globalDir = join(tempDir, '.claude', 'memory', 'global')
+    await mkdir(sessionDir, { recursive: true })
+    await mkdir(projectDir, { recursive: true })
+    await mkdir(globalDir, { recursive: true })
+
+    await writeFile(join(sessionDir, 'checkpoint.md'), 'CRITICAL-CHECKPOINT\n' + 'checkpoint '.repeat(2000), 'utf-8')
+    await writeFile(join(projectDir, 'MEMORY.md'), 'PROJECT-MEMORY\n' + 'project '.repeat(2000), 'utf-8')
+    await writeFile(join(sessionDir, 'notes.md'), 'LOWER-PRIORITY-NOTES\n' + 'notes '.repeat(2000), 'utf-8')
+    await writeFile(join(globalDir, 'MEMORY.md'), 'GLOBAL-MEMORY\n' + 'global '.repeat(2000), 'utf-8')
+
+    const scoped = new ContextRebuilder(join(tempDir, '.claude', 'memory'), { cwd: tempDir })
+    const context = await scoped.rebuild('ses_pressure', { contextWindow: 23000, maxOutputTokens: 200 }, [])
+
+    assert.ok(context.length > 0)
+    assert.ok(context.includes('CRITICAL-CHECKPOINT'))
+    assert.ok(context.includes('PROJECT-MEMORY'))
+    assert.ok(context.length < 23000 * 4)
+  })
 })

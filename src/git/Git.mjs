@@ -2,11 +2,9 @@
 // Git 模块 — 程序化 Git 操作
 // ============================================================
 
-import { execSync } from 'child_process'
-import { promisify } from 'util'
-import { exec as execCb } from 'child_process'
+import { spawn, spawnSync } from 'child_process'
 
-const execAsync = promisify(execCb)
+export const MAX_GIT_RUN_OUTPUT_BYTES = 10 * 1024 * 1024
 
 export class Git {
   constructor(cwd) {
@@ -18,8 +16,9 @@ export class Git {
     if (this._gitExe) return this._gitExe
     if (process.platform === 'win32') {
       try {
-        const result = execSync('where git', { encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] }).trim()
-        this._gitExe = result.split('\n')[0].trim()
+        const result = spawnSync('where', ['git'], { encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] })
+        if (result.status !== 0) throw new Error(result.stderr || 'where git failed')
+        this._gitExe = result.stdout.trim().split('\n')[0].trim()
       } catch {
         this._gitExe = 'git'
       }
@@ -32,17 +31,11 @@ export class Git {
   async run(args, options = {}) {
     const exe = this.gitExe()
     const cwd = options.cwd || this.cwd
-    try {
-      const result = await execAsync(`${exe} ${args.join(' ')}`, {
-        cwd,
-        encoding: 'utf-8',
-        maxBuffer: 10 * 1024 * 1024,
-        timeout: options.timeout || 30000,
-      })
-      return { stdout: result.stdout.trim(), stderr: result.stderr?.trim() || '' }
-    } catch (err) {
-      return { stdout: '', stderr: err.stderr?.trim() || err.message, error: err }
-    }
+    return runGitProcess(exe, args, {
+      cwd,
+      timeout: options.timeout || 30000,
+      maxOutputBytes: options.maxOutputBytes || MAX_GIT_RUN_OUTPUT_BYTES,
+    })
   }
 
   async isGitRepo(cwd) {
@@ -174,6 +167,71 @@ export class Git {
     const { error } = await this.run(args)
     return { success: !error }
   }
+}
+
+function runGitProcess(exe, args, options) {
+  return new Promise((resolve) => {
+    if (!Array.isArray(args) || args.some(arg => typeof arg !== 'string')) {
+      const error = new Error('Git arguments must be an array of strings')
+      return resolve({ stdout: '', stderr: error.message, error })
+    }
+
+    let stdout = Buffer.alloc(0)
+    let stderr = Buffer.alloc(0)
+    let truncated = false
+    let timedOut = false
+    let settled = false
+    let child
+
+    const append = (current, chunk) => {
+      if (current.length >= options.maxOutputBytes) {
+        truncated = true
+        return current
+      }
+      const next = Buffer.concat([current, chunk])
+      if (next.length <= options.maxOutputBytes) return next
+      truncated = true
+      return next.subarray(0, options.maxOutputBytes)
+    }
+
+    const finish = (result) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      if (truncated) result.truncated = true
+      resolve(result)
+    }
+
+    const timer = setTimeout(() => {
+      timedOut = true
+      child?.kill('SIGTERM')
+    }, options.timeout)
+
+    try {
+      child = spawn(exe, args, { cwd: options.cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    } catch (err) {
+      clearTimeout(timer)
+      return resolve({ stdout: '', stderr: err.message, error: err })
+    }
+
+    child.stdout.on('data', (chunk) => { stdout = append(stdout, chunk) })
+    child.stderr.on('data', (chunk) => { stderr = append(stderr, chunk) })
+    child.on('error', (err) => finish({ stdout: stdout.toString('utf-8').trim(), stderr: err.message, error: err }))
+    child.on('close', (code) => {
+      const out = stdout.toString('utf-8').trim()
+      const errText = stderr.toString('utf-8').trim()
+      if (timedOut) {
+        const error = new Error(`git timed out after ${options.timeout}ms`)
+        return finish({ stdout: out, stderr: errText || error.message, error })
+      }
+      if (code) {
+        const error = new Error(errText || `git exited with code ${code}`)
+        error.code = code
+        return finish({ stdout: out, stderr: errText || error.message, error })
+      }
+      finish({ stdout: out, stderr: errText })
+    })
+  })
 }
 
 let _instance = null

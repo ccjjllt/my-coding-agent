@@ -17,11 +17,13 @@
 //   <body>
 // ============================================================
 
-import { readFile, writeFile, mkdir } from 'fs/promises'
+import { mkdir } from 'fs/promises'
 import { join } from 'path'
 
 import { ConversationStore } from '../services/conversation-store.mjs'
 import { createLLMClient } from '../services/llmClient.mjs'
+import { findConfiguredProvider } from '../services/providers.mjs'
+import { atomicWriteFile } from '../memory/atomicWrite.mjs'
 
 const DISTILL_SYSTEM = `You are the Distill agent.
 You search recent sessions for repeated user workflows worth packaging as skills.
@@ -109,7 +111,9 @@ export class DistillManager {
   constructor(options = {}) {
     this.status = { running: false }
     this.llm = options.llm || null
+    this.disableLLM = options.llm === false
     this.baseDirOverride = options.skillsDir || null
+    this.collectSignals = options.collectSignals || collectSignals
   }
 
   _resolveSkillsDir(cwd) {
@@ -124,29 +128,39 @@ export class DistillManager {
       const skillsDir = this._resolveSkillsDir(cwd)
       await mkdir(skillsDir, { recursive: true })
 
-      const sessions = await collectSignals()
-      const llm = this.llm || (() => { try { return createLLMClient() } catch { return null } })()
+      const sessions = await this.collectSignals()
+      const llm = this.llm || (() => {
+        if (this.disableLLM || !findConfiguredProvider()) return null
+        try { return createLLMClient() } catch { return null }
+      })()
       if (!sessions.length && !(llm && typeof llm.generateJson === 'function')) {
         this.status = { running: false, finishedAt: Date.now() }
         return { success: true, summary: 'Created nothing - no recent sessions to mine.', added: 0, updated: 0, deleted: 0, paths: [] }
       }
 
       let shortlist = []
-      let modelSummary = 'no llm configured; nothing distilled.'
+      let modelSummary = null
 
-      if (llm && typeof llm.generateJson === 'function') {
-        const prompt = [
-          'Recent sessions:',
-          renderSignals(sessions),
-          '',
-          'Produce the JSON now.',
-        ].join('\n')
-        const out = await llm.generateJson(prompt, { system: DISTILL_SYSTEM, maxTokens: 2000 })
-        if (out && typeof out === 'object') {
-          if (Array.isArray(out.shortlist)) shortlist = out.shortlist
-          if (typeof out.summary === 'string') modelSummary = out.summary
-        }
+      if (!llm || typeof llm.generateJson !== 'function') {
+        const error = 'distill requires a configured LLM when recent sessions exist'
+        this.status = { running: false, error }
+        return { success: false, error, added: 0, updated: 0, deleted: 0, skipped: 0, paths: [] }
       }
+
+      const prompt = [
+        'Recent sessions:',
+        renderSignals(sessions),
+        '',
+        'Produce the JSON now.',
+      ].join('\n')
+      const out = await llm.generateJson(prompt, { system: DISTILL_SYSTEM, maxTokens: 2000 })
+      if (!out || typeof out !== 'object') {
+        const error = 'distill LLM did not return valid shortlist JSON'
+        this.status = { running: false, error }
+        return { success: false, error, added: 0, updated: 0, deleted: 0, skipped: 0, paths: [] }
+      }
+      if (Array.isArray(out.shortlist)) shortlist = out.shortlist
+      modelSummary = typeof out.summary === 'string' ? out.summary : 'distilled recent sessions'
 
       const added = []
       const skipped = []
@@ -159,7 +173,7 @@ export class DistillManager {
         const dir = join(skillsDir, slug)
         await mkdir(dir, { recursive: true })
         const path = join(dir, 'SKILL.md')
-        await writeFile(path, renderSkillMd(item), 'utf-8')
+        await atomicWriteFile(path, renderSkillMd(item), 'utf-8')
         added.push(path)
       }
 

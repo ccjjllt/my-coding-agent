@@ -1,13 +1,33 @@
-import { readFile, writeFile, mkdir } from 'fs/promises'
+import { mkdirSync } from 'fs'
+import { readFile, mkdir } from 'fs/promises'
 import { dirname, join } from 'path'
 import { MemoryStore } from './MemoryStore.mjs'
 import { memoryDir, projectHash } from './projectHash.mjs'
+import { atomicWriteFile } from './atomicWrite.mjs'
 
 const TOKEN_BUDGET = 2000
+const CATEGORY_PRIORITY = {
+  directive: 0,
+  decision: 1,
+  preference: 2,
+  fact: 3,
+  note: 4,
+}
+
+function compareMemoryForContext(a, b) {
+  const accessDelta = (b.accessCount || 0) - (a.accessCount || 0)
+  if (accessDelta !== 0) return accessDelta
+
+  const priorityDelta = (CATEGORY_PRIORITY[a.category] ?? 10) - (CATEGORY_PRIORITY[b.category] ?? 10)
+  if (priorityDelta !== 0) return priorityDelta
+
+  return String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''))
+}
 
 export class MemoryManager {
   constructor(baseDir) {
     this.baseDir = baseDir
+    mkdirSync(baseDir, { recursive: true })
     this.store = new MemoryStore(join(baseDir, 'memories.db'))
   }
 
@@ -33,7 +53,7 @@ export class MemoryManager {
       const line = `[${category}] ${content}`
       const mdPath = join(this.baseDir, 'projects', projectHash(projectPath), 'MEMORY.md')
       await this._appendToMarkdown(mdPath, line)
-      const legacyPath = join(memoryDir(projectPath), 'MEMORY.md')
+      const legacyPath = join(projectPath, memoryDir(projectPath), 'MEMORY.md')
       if (legacyPath !== mdPath) {
         await this._appendToMarkdown(legacyPath, line)
       }
@@ -51,7 +71,7 @@ export class MemoryManager {
 
     // Global memories
     const globals = this.store.getGlobal()
-    globals.sort((a, b) => (b.accessCount || 0) - (a.accessCount || 0))
+    globals.sort(compareMemoryForContext)
     if (globals.length > 0) {
       parts.push('### User Preferences')
       for (const m of globals) {
@@ -76,7 +96,7 @@ export class MemoryManager {
     if (projectPath) {
       const hash = projectHash(projectPath)
       const projectMems = this.store.getByProject(hash)
-      projectMems.sort((a, b) => (b.accessCount || 0) - (a.accessCount || 0))
+      projectMems.sort(compareMemoryForContext)
       if (projectMems.length > 0) {
         parts.push('### Project Context')
         for (const m of projectMems) {
@@ -88,7 +108,7 @@ export class MemoryManager {
       // Read project markdown files (baseDir plus legacy .claude/memory path)
       const mdPaths = [
         join(this.baseDir, 'projects', projectHash(projectPath), 'MEMORY.md'),
-        join(memoryDir(projectPath), 'MEMORY.md'),
+        join(projectPath, memoryDir(projectPath), 'MEMORY.md'),
       ]
       let addedDetails = false
       for (const mdPath of [...new Set(mdPaths)]) {
@@ -124,7 +144,7 @@ export class MemoryManager {
 
     const timestamp = new Date().toISOString().split('T')[0]
     const entry = `${existing ? '\n' : ''}- ${line} (${timestamp})`
-    await writeFile(filePath, existing + entry, 'utf-8')
+    await atomicWriteFile(filePath, existing + entry, 'utf-8')
   }
 
   close() {

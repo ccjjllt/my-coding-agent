@@ -2,9 +2,10 @@
 // TUI Config — TUI 配置管理
 // ============================================================
 
-import { readFile, writeFile, mkdir } from 'fs/promises'
+import { readFile, mkdir } from 'fs/promises'
 import { existsSync } from 'fs'
 import { join, dirname } from 'path'
+import { atomicWriteFile } from '../memory/atomicWrite.mjs'
 
 /**
  * 默认 TUI 配置
@@ -58,7 +59,7 @@ export class TUIConfig {
 
     try {
       await mkdir(dirname(path), { recursive: true })
-      await writeFile(path, JSON.stringify(this.config, null, 2), 'utf-8')
+      await atomicWriteFile(path, JSON.stringify(this.config, null, 2), 'utf-8')
     } catch (err) {
       console.error(`Failed to save config: ${err.message}`)
     }

@@ -2,11 +2,15 @@
 // FileEditTool - 编辑文件（替换指定内容）
 // ============================================================
 
-import { buildTool } from '../types/index.mjs'
-import { readFile, writeFile } from 'fs/promises'
+import { readFile, stat } from 'fs/promises'
 import { resolve } from 'path'
+import { buildTool } from '../types/index.mjs'
+import { atomicWriteFile } from '../memory/atomicWrite.mjs'
+import { checkPathSafety } from '../permissions/filesystem.mjs'
+import { isLikelyBinaryFile } from './FileReadTool.mjs'
 
 export const FILE_EDIT_TOOL_NAME = 'FileEdit'
+export const MAX_FILE_EDIT_BYTES = 5 * 1024 * 1024
 
 export const FileEditTool = buildTool({
   name: FILE_EDIT_TOOL_NAME,
@@ -41,9 +45,36 @@ export const FileEditTool = buildTool({
   isReadOnly: () => false,
 
   call: async (input, context) => {
-    const filePath = resolve(context.cwd, input.file_path)
+    const cwd = context?.cwd || process.cwd()
+    const filePath = resolve(cwd, input.file_path)
 
     try {
+      if (context?.signal?.aborted) return abortedEditResult(filePath, context.signal.reason)
+
+      const safety = checkPathSafety(input.file_path, cwd)
+      if (!safety.safe) {
+        return { output: `Error: ${safety.message}`, isError: true, metadata: { filePath, safety: false } }
+      }
+
+      const fileStat = await stat(filePath)
+      if (fileStat.isDirectory()) {
+        return { output: `Error: ${filePath} is a directory, not a file`, isError: true }
+      }
+      if (fileStat.size > MAX_FILE_EDIT_BYTES) {
+        return {
+          output: `Error: ${filePath} is too large for FileEdit (${fileStat.size} bytes; limit ${MAX_FILE_EDIT_BYTES}).`,
+          isError: true,
+          metadata: { filePath, fileSizeBytes: fileStat.size, sizeLimitBytes: MAX_FILE_EDIT_BYTES },
+        }
+      }
+      if (fileStat.size > 0 && await isLikelyBinaryFile(filePath, fileStat.size)) {
+        return {
+          output: `Error: ${filePath} appears to be a binary file. FileEdit only modifies text content.`,
+          isError: true,
+          metadata: { filePath, fileSizeBytes: fileStat.size, binary: true },
+        }
+      }
+
       let content = await readFile(filePath, 'utf-8')
 
       if (!content.includes(input.old_string)) {
@@ -53,34 +84,40 @@ export const FileEditTool = buildTool({
         }
       }
 
-      if (input.replace_all) {
-        const count = content.split(input.old_string).length - 1
-        content = content.replaceAll(input.old_string, input.new_string)
-        await writeFile(filePath, content, 'utf-8')
+      const count = content.split(input.old_string).length - 1
+      if (!input.replace_all && count > 1) {
         return {
-          output: `Replaced ${count} occurrence(s) in ${filePath}`,
-          metadata: { filePath, replacements: count },
+          output: `Error: Found ${count} occurrences of old_string. Use replace_all=true or provide a more specific match.`,
+          isError: true,
         }
-      } else {
-        const count = content.split(input.old_string).length - 1
-        if (count > 1) {
-          return {
-            output: `Error: Found ${count} occurrences of old_string. Use replace_all=true or provide a more specific match.`,
-            isError: true,
-          }
-        }
-        content = content.replace(input.old_string, input.new_string)
-        await writeFile(filePath, content, 'utf-8')
-        return {
-          output: `Successfully edited ${filePath}`,
-          metadata: { filePath },
-        }
+      }
+
+      content = input.replace_all
+        ? content.replaceAll(input.old_string, input.new_string)
+        : content.replace(input.old_string, input.new_string)
+      await atomicWriteFile(filePath, content, 'utf-8')
+
+      return {
+        output: input.replace_all
+          ? `Replaced ${count} occurrence(s) in ${filePath}`
+          : `Successfully edited ${filePath}`,
+        metadata: { filePath, replacements: input.replace_all ? count : 1, atomic: true },
       }
     } catch (err) {
       if (err.code === 'ENOENT') {
         return { output: `Error: File not found: ${filePath}`, isError: true }
       }
+      if (err.name === 'AbortError' || err.code === 'ABORT_ERR') return abortedEditResult(filePath, err)
       return { output: `Error editing file: ${err.message}`, isError: true }
     }
   },
 })
+
+function abortedEditResult(filePath, reason) {
+  const detail = reason?.message || reason || 'operation aborted'
+  return {
+    output: `FileEdit aborted: ${detail}`,
+    isError: true,
+    metadata: { filePath, aborted: true },
+  }
+}

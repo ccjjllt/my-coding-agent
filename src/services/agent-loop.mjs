@@ -2,7 +2,6 @@
 // 模块 2: Agent Loop — 核心循环（多提供商版）
 // ============================================================
 
-import chalk from 'chalk'
 import { streamWithProvider, resolveProvider, findConfiguredProvider, PROVIDERS } from './providers.mjs'
 
 /** 从 provider 对象反查注册表 key */
@@ -16,8 +15,8 @@ import { runTools } from './tool-orchestration.mjs'
 import { ContextManager } from './context.mjs'
 import { buildSystemPrompt } from './system-prompt.mjs'
 import { PermissionContext } from './permission.mjs'
-import { createUserMessage, createAssistantMessage, toAPIMessage } from '../types/messages.mjs'
-import Anthropic from '@anthropic-ai/sdk'
+import { createUserMessage, toAPIMessage } from '../types/messages.mjs'
+import { query } from '../query/query.mjs'
 
 /**
  * Agent Loop — Coding Agent 的核心
@@ -35,7 +34,7 @@ export class AgentLoop {
     const resolved = resolveProvider(options.model || '')
     // 直接用注册表 key，不做任何转换
     this.providerKey = options.providerKey || resolved.providerKey || findProviderKey(resolved.provider) || 'anthropic'
-    this.provider = resolved.provider
+    this.provider = options.provider || resolved.provider
     this.model = options.model || resolved.model
 
     this.tools = options.tools
@@ -110,76 +109,43 @@ export class AgentLoop {
 
       // 准备消息
       const messages = this.contextManager.getMessages().map(toAPIMessage).filter(Boolean)
-      const toolUseBlocks = []
-      const assistantMessages = []
-
       // 流式调用 API（自动路由到对应提供商）
       yield { type: 'api_call_start', data: null }
 
-      let currentText = ''
-      let currentToolUse = null
-      let stopReason = null
-
-      for await (const event of streamWithProvider({
+      const api = query({
         providerKey: this.providerKey,
         model: this.model,
         messages,
         systemPrompt,
         tools: this.tools,
         maxTokens: this.maxTokens,
+        provider: this.provider,
         signal: this.abortController.signal,
-      })) {
-        switch (event.type) {
-          case 'text_start':
-            currentText = ''
-            break
-          case 'text_delta':
-            currentText += event.data.text
-            yield { type: 'text_delta', data: { text: event.data.text } }
-            break
-          case 'tool_use_start':
-            currentToolUse = { id: event.data.id, name: event.data.name, input: '' }
-            yield { type: 'tool_use_start', data: event.data }
-            break
-          case 'input_json_delta':
-            if (currentToolUse) currentToolUse.input += event.data.partial
-            break
-          case 'content_block_stop':
-            if (currentToolUse) {
-              try {
-                currentToolUse.input = JSON.parse(currentToolUse.input || '{}')
-              } catch {
-                currentToolUse.input = {}
-              }
-              toolUseBlocks.push(currentToolUse)
-              currentToolUse = null
-            }
-            break
-          case 'stop':
-            stopReason = event.data.reason
-            break
-          case 'message_complete':
-            const content = []
-            if (currentText) content.push({ type: 'text', text: currentText })
-            for (const tb of toolUseBlocks) {
-              content.push({ type: 'tool_use', id: tb.id, name: tb.name, input: tb.input })
-            }
-            if (content.length > 0) {
-              const assistantMsg = createAssistantMessage(content)
-              assistantMessages.push(assistantMsg)
-              this.contextManager.addMessage(assistantMsg)
-            }
-            break
-          case 'usage':
-            yield { type: 'usage', data: event.data }
-            break
-          case 'aborted':
-            yield { type: 'aborted', data: null }
-            return
+      })
+
+      let result = null
+      while (true) {
+        const next = await api.next()
+        if (next.done) {
+          result = next.value
+          break
         }
+        yield next.value
       }
 
       yield { type: 'api_call_end', data: null }
+
+      if (result?.aborted || this.abortController.signal.aborted) {
+        yield { type: 'aborted', data: null }
+        return
+      }
+
+      if (result?.assistantMessage) {
+        this.contextManager.addMessage(result.assistantMessage)
+      }
+
+      const toolUseBlocks = result?.toolUseBlocks || []
+      const stopReason = result?.stopReason || null
 
       // 如果没有 tool_use，说明模型完成了
       if (toolUseBlocks.length === 0) {
@@ -191,6 +157,10 @@ export class AgentLoop {
       yield { type: 'tools_start', data: { count: toolUseBlocks.length } }
 
       for await (const event of runTools(toolUseBlocks, this.tools, context, this.permissionCtx)) {
+        if (event.type === 'aborted') {
+          yield event
+          return
+        }
         if (event.type === 'tool_result') {
           const resultMsg = event.data.message
           this.contextManager.addMessage(resultMsg)

@@ -193,7 +193,7 @@ describe('CommandTemplate', () => {
 
   it('Shell 命令失败应优雅处', async () => {
     const result = await template.process('Result: !`nonexistent-command-xyz`')
-    assert.ok(result.includes('[Command failed:'))
+    assert.ok(result.includes('[Command blocked:'))
   })
 
   it('应注入文件引', async () => {

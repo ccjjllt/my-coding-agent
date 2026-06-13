@@ -6,13 +6,14 @@
 import { SessionStore } from './SessionStore.mjs'
 import { resolve, join, dirname } from 'path'
 import { homedir } from 'os'
-import { readFile, writeFile, mkdir } from 'fs/promises'
+import { readFile, mkdir } from 'fs/promises'
+import { atomicWriteFile } from '../memory/atomicWrite.mjs'
 import { existsSync } from 'fs'
 
 /**
  * 默认数据目录
  */
-const DEFAULT_DATA_DIR = join(homedir(), '.chovy-code')
+const DEFAULT_DATA_DIR = process.env.CHOVY_DATA_DIR || process.env.MIMOCODE_DATA_DIR || join(homedir(), '.chovy-code')
 
 /**
  * 会话管理
@@ -338,9 +339,9 @@ export class SessionManager {
       await mkdir(dir, { recursive: true })
     }
 
-    const outPath = filePath || join(dir, `session-${sessionId}-${Date.now()}.json`)
-    await writeFile(outPath, JSON.stringify(data, null, 2), 'utf-8')
-    return outPath
+   const outPath = filePath || join(dir, `session-${sessionId}-${Date.now()}.json`)
+    await atomicWriteFile(outPath, JSON.stringify(data, null, 2), 'utf-8')
+   return outPath
   }
 
   /**

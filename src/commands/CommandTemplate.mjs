@@ -6,6 +6,12 @@ import { readFileSync } from 'fs'
 import { execSync } from 'child_process'
 import { join, isAbsolute } from 'path'
 import { homedir } from 'os'
+import { bashToolHasPermission } from '../permissions/bashPermissions.mjs'
+
+export const MAX_TEMPLATE_SHELL_COMMANDS = 5
+export const MAX_TEMPLATE_SHELL_COMMAND_LENGTH = 200
+export const MAX_TEMPLATE_SHELL_OUTPUT_BYTES = 64 * 1024
+export const TEMPLATE_SHELL_TIMEOUT_MS = 10000
 
 /**
  * 模板处理
@@ -22,7 +28,9 @@ export class CommandTemplate {
    */
   constructor(options = {}) {
     this.cwd = options.cwd || process.cwd()
+    this.homeDir = options.homeDir || homedir()
     this.silent = options.silent ?? true
+    this.allowUnsafeShellOutput = options.allowUnsafeShellOutput ?? false
   }
 
   /**
@@ -105,20 +113,30 @@ export class CommandTemplate {
 
     if (matches.length === 0) return template
 
+    if (matches.length > MAX_TEMPLATE_SHELL_COMMANDS) {
+      return template.replace(regex, '[Command blocked: too many shell injections]')
+    }
+
     let result = template
     for (const match of matches) {
       const fullMatch = match[0]
       const command = match[1]
 
+      const guard = this._checkShellInjection(command)
+      if (!guard.allowed) {
+        result = result.replace(fullMatch, `[Command blocked: ${guard.reason}]`)
+        continue
+      }
+
       try {
         const output = execSync(command, {
           cwd: this.cwd,
           encoding: 'utf-8',
-          timeout: 30000,
-          maxBuffer: 1024 * 1024,
+          timeout: TEMPLATE_SHELL_TIMEOUT_MS,
+          maxBuffer: MAX_TEMPLATE_SHELL_OUTPUT_BYTES * 2,
           stdio: ['pipe', 'pipe', 'pipe'],
         })
-        result = result.replace(fullMatch, output.trim())
+        result = result.replace(fullMatch, this._formatShellOutput(output))
       } catch (err) {
         if (!this.silent) {
           console.warn(`Failed to execute shell command "${command}": ${err.message}`)
@@ -128,6 +146,24 @@ export class CommandTemplate {
     }
 
     return result
+  }
+
+  _checkShellInjection(command) {
+    if (command.length > MAX_TEMPLATE_SHELL_COMMAND_LENGTH) {
+      return { allowed: false, reason: `command too long (${command.length}/${MAX_TEMPLATE_SHELL_COMMAND_LENGTH})` }
+    }
+
+    const permission = bashToolHasPermission(command)
+    if (permission.behavior === 'allow') return { allowed: true }
+    if (this.allowUnsafeShellOutput) return { allowed: true }
+    return { allowed: false, reason: permission.reason || permission.message || 'command requires confirmation' }
+  }
+
+  _formatShellOutput(output) {
+    const text = String(output || '').trim()
+    const bytes = Buffer.byteLength(text, 'utf-8')
+    if (bytes <= MAX_TEMPLATE_SHELL_OUTPUT_BYTES) return text
+    return `${Buffer.from(text, 'utf-8').subarray(0, MAX_TEMPLATE_SHELL_OUTPUT_BYTES).toString('utf-8')}\n\n... (truncated)`
   }
 
   /**
@@ -154,7 +190,7 @@ export class CommandTemplate {
       try {
         let resolvedPath = filepath
         if (filepath.startsWith('~')) {
-          resolvedPath = join(homedir(), filepath.slice(1))
+          resolvedPath = join(this.homeDir, filepath.slice(1))
         } else if (!isAbsolute(filepath)) {
           resolvedPath = join(this.cwd, filepath)
         }

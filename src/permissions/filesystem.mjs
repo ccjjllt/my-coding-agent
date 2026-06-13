@@ -2,8 +2,8 @@
 // 文件系统沙箱 — 路径验证、危险文件保护
 // ============================================================
 
-import { resolve, relative, normalize, sep, join, isAbsolute } from 'path'
-import { readlinkSync, existsSync, statSync } from 'fs'
+import { resolve, relative, normalize, sep, join, isAbsolute, dirname } from 'path'
+import { existsSync, realpathSync } from 'fs'
 
 // ─────────────────────────────────────────────
 // 危险文件/目录列表（对所有模式免疫）
@@ -77,15 +77,27 @@ export function pathInWorkingPath(path, workingPath) {
  * @param {string} path
  * @returns {string}
  */
-function resolveSymlinks(path) {
+export function resolveSymlinks(path) {
+  const absolutePath = resolve(path)
+
   try {
-    const stat = statSync(path)
-    if (stat.isSymbolicLink()) {
-      return resolve(readlinkSync(path))
-    }
-    return resolve(path)
+    return realpathSync(absolutePath)
   } catch {
-    return resolve(path)
+    let existing = absolutePath
+    const missingParts = []
+
+    while (!existsSync(existing)) {
+      const parent = dirname(existing)
+      if (parent === existing) return absolutePath
+      missingParts.unshift(existing.split(/[/\\]/).pop() || '')
+      existing = parent
+    }
+
+    try {
+      return resolve(realpathSync(existing), ...missingParts)
+    } catch {
+      return absolutePath
+    }
   }
 }
 

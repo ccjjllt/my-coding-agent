@@ -6,7 +6,8 @@
 // - 会话绑定
 // ============================================================
 
-import { mkdir, writeFile, readFile, readdir, unlink, stat, symlink, access } from 'fs/promises'
+import { mkdir, readFile, readdir, unlink, stat, symlink, access } from 'fs/promises'
+import { atomicWriteFile } from '../memory/atomicWrite.mjs'
 import { join, resolve, basename } from 'path'
 import { existsSync } from 'fs'
 import { randomBytes } from 'crypto'
@@ -245,9 +246,9 @@ export class Worktree {
       throw new Error(`Worktree not found: ${id}`)
     }
 
-    const fullPath = join(info.path, filePath)
-    await writeFile(fullPath, content, 'utf-8')
-    return { success: true, path: fullPath }
+   const fullPath = join(info.path, filePath)
+    await atomicWriteFile(fullPath, content, 'utf-8')
+   return { success: true, path: fullPath }
   }
 
   // ================================================================
@@ -263,9 +264,9 @@ export class Worktree {
   async _saveMetadata(id, info) {
     const metaDir = join(this.baseDir, id)
     await mkdir(metaDir, { recursive: true })
-    const metaPath = join(metaDir, 'worktree.json')
-    await writeFile(metaPath, JSON.stringify(info, null, 2), 'utf-8')
-  }
+   const metaPath = join(metaDir, 'worktree.json')
+    await atomicWriteFile(metaPath, JSON.stringify(info, null, 2), 'utf-8')
+ }
 
   async _symlinkNodeModules(sourceRoot, worktreePath) {
     const sourceModules = join(sourceRoot, 'node_modules')

@@ -1,6 +1,6 @@
-import { readFile, writeFile, mkdir } from 'fs/promises'
-import { dirname } from 'path'
+import { readFile } from 'fs/promises'
 import { progressPath } from './memoryPaths.mjs'
+import { atomicWriteFile } from './atomicWrite.mjs'
 
 export class TaskProgressManager {
   constructor(baseDir) {
@@ -9,10 +9,8 @@ export class TaskProgressManager {
 
   async create(sessionId, taskId, summary) {
     const filePath = progressPath(this.baseDir, sessionId, taskId)
-    await mkdir(dirname(filePath), { recursive: true })
-
     const markdown = this._toMarkdown({ summary, status: 'pending', steps: [] })
-    await writeFile(filePath, markdown, 'utf-8')
+    await atomicWriteFile(filePath, markdown, 'utf-8')
   }
 
   async read(sessionId, taskId) {
@@ -32,7 +30,7 @@ export class TaskProgressManager {
     const parsed = this._parseMarkdown(existing)
     parsed.status = status
     const markdown = this._toMarkdown(parsed)
-    await writeFile(filePath, markdown, 'utf-8')
+    await atomicWriteFile(filePath, markdown, 'utf-8')
     return true
   }
 
@@ -44,7 +42,7 @@ export class TaskProgressManager {
     const parsed = this._parseMarkdown(existing)
     parsed.steps.push(step)
     const markdown = this._toMarkdown(parsed)
-    await writeFile(filePath, markdown, 'utf-8')
+    await atomicWriteFile(filePath, markdown, 'utf-8')
     return true
   }
 

@@ -1,14 +1,14 @@
-# Goal / Dream / Distill 实施计划
+﻿# Goal / Dream / Distill 瀹炴柦璁″垝
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use compose:subagent (recommended) or compose:execute to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** 实现 Goal 停止条件、Dream 知识提取�?Distill 工作流打包三个功能�?
-**Architecture:** 创建 GoalManager、DreamManager、DistillManager 管理各自功能，实�?GoalTool、DreamTool、DistillTool 提供操作接口�?
+**Goal:** 瀹炵幇 Goal 鍋滄鏉′欢銆丏ream 鐭ヨ瘑鎻愬彇鍜?Distill 宸ヤ綔娴佹墦鍖呬笁涓姛鑳姐€?
+**Architecture:** 鍒涘缓 GoalManager銆丏reamManager銆丏istillManager 绠＄悊鍚勮嚜鍔熻兘锛屽疄鐜?GoalTool銆丏reamTool銆丏istillTool 鎻愪緵鎿嶄綔鎺ュ彛銆?
 **Tech Stack:** Node.js built-in `node:test` + `node:assert`, fs/promises
 
 ---
 
-### Task 1: GoalManager �?Goal 管理�?
+### Task 1: GoalManager 鈥?Goal 绠＄悊鍣?
 **Covers:** [S3]
 
 **Files:**
@@ -115,7 +115,7 @@ git commit -m "feat(goal): add GoalManager"
 
 ---
 
-### Task 2: JudgeSystem �?裁判系统
+### Task 2: JudgeSystem 鈥?瑁佸垽绯荤粺
 
 **Covers:** [S3]
 
@@ -229,7 +229,7 @@ git commit -m "feat(goal): add JudgeSystem"
 
 ---
 
-### Task 3: GoalTool �?Goal 工具
+### Task 3: GoalTool 鈥?Goal 宸ュ叿
 
 **Covers:** [S3]
 
@@ -318,7 +318,7 @@ git commit -m "feat(goal): add GoalTool"
 
 ---
 
-### Task 4: DreamManager �?Dream 管理�?
+### Task 4: DreamManager 鈥?Dream 绠＄悊鍣?
 **Covers:** [S4]
 
 **Files:**
@@ -455,28 +455,28 @@ export class DreamManager {
   }
 
   async phaseLocate(sessionId, options) {
-    // 定位记忆文件和数据库
+    // 瀹氫綅璁板繂鏂囦欢鍜屾暟鎹簱
   }
 
   async phaseOrient(sessionId, options) {
-    // 读取当前项目记忆和检查点
+    // 璇诲彇褰撳墠椤圭洰璁板繂鍜屾鏌ョ偣
   }
 
   async phaseGather(sessionId, options) {
-    // 从记忆文件提取候选知�?    return []
+    // 浠庤蹇嗘枃浠舵彁鍙栧€欓€夌煡璇?    return []
   }
 
   async phaseVerify(candidates, options) {
-    // 对照原始轨迹验证
+    // 瀵圭収鍘熷杞ㄨ抗楠岃瘉
     return candidates
   }
 
   async phaseConsolidate(verified, options) {
-    // 编辑项目记忆
+    // 缂栬緫椤圭洰璁板繂
   }
 
   async phasePrune(options) {
-    // 删除过时条目
+    // 鍒犻櫎杩囨椂鏉＄洰
   }
 }
 ```
@@ -490,7 +490,7 @@ git commit -m "feat(goal): add GoalManager"
 
 ---
 
-### Task 4: DreamTool �?Dream 工具
+### Task 4: DreamTool 鈥?Dream 宸ュ叿
 
 **Covers:** [S4]
 
@@ -578,7 +578,7 @@ git commit -m "feat(dream): add DreamTool"
 
 ---
 
-### Task 5: DistillManager �?Distill 管理�?
+### Task 5: DistillManager 鈥?Distill 绠＄悊鍣?
 **Covers:** [S5]
 
 **Files:**
@@ -668,7 +668,7 @@ git commit -m "feat(distill): add DistillManager"
 
 ---
 
-### Task 6: DistillTool �?Distill 工具
+### Task 6: DistillTool 鈥?Distill 宸ュ叿
 
 **Covers:** [S5]
 
@@ -754,7 +754,7 @@ git commit -m "feat(distill): add DistillTool"
 
 ---
 
-### Task 7: 注册工具
+### Task 7: 娉ㄥ唽宸ュ叿
 
 **Covers:** [S6]
 
@@ -763,15 +763,15 @@ git commit -m "feat(distill): add DistillTool"
 
 - [ ] **Step 1: Add exports and imports**
 
-�?`src/tools/index.mjs` 中添加：
+鍦?`src/tools/index.mjs` 涓坊鍔狅細
 
 ```javascript
-// 导出
+// 瀵煎嚭
 export { GoalTool } from './GoalTool.mjs'
 export { DreamTool } from './DreamTool.mjs'
 export { DistillTool } from './DistillTool.mjs'
 
-// 导入
+// 瀵煎叆
 import { GoalTool } from './GoalTool.mjs'
 import { DreamTool } from './DreamTool.mjs'
 import { DistillTool } from './DistillTool.mjs'
@@ -779,7 +779,7 @@ import { DistillTool } from './DistillTool.mjs'
 
 - [ ] **Step 2: Add to getAllTools**
 
-�?`getAllTools()` 函数中添加：
+鍦?`getAllTools()` 鍑芥暟涓坊鍔狅細
 
 ```javascript
 // Goal/Dream/Distill (3)
@@ -797,7 +797,7 @@ git commit -m "feat(goal,dream,distill): register tools"
 
 ---
 
-### Task 8: 集成测试
+### Task 8: 闆嗘垚娴嬭瘯
 
 **Covers:** [S7]
 

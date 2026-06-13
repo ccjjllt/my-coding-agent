@@ -1,5 +1,5 @@
-// ============================================================
-// Formatter 模块 �?统一导出
+﻿// ============================================================
+// Formatter 妯″潡 鈥?缁熶竴瀵煎嚭
 // ============================================================
 
 export {
@@ -31,12 +31,12 @@ import { FormatterRegistry } from './FormatterRegistry.mjs'
 import { FormatterExecutor } from './FormatterExecutor.mjs'
 import { getBuiltinFormatters } from './builtin-formatters.mjs'
 
-// 单例
+// 鍗曚緥
 let _registry = null
 let _executor = null
 
 /**
- * 获取格式化工具注册表单例
+ * 鑾峰彇鏍煎紡鍖栧伐鍏锋敞鍐岃〃鍗曚緥
  */
 export function getFormatterRegistryInstance() {
   if (!_registry) {
@@ -46,7 +46,7 @@ export function getFormatterRegistryInstance() {
 }
 
 /**
- * 获取格式化执行器单例
+ * 鑾峰彇鏍煎紡鍖栨墽琛屽櫒鍗曚緥
  */
 export function getFormatterExecutor(options) {
   if (!_executor) {
@@ -56,7 +56,7 @@ export function getFormatterExecutor(options) {
 }
 
 /**
- * 重置单例（用于测试）
+ * 閲嶇疆鍗曚緥锛堢敤浜庢祴璇曪級
  */
 export function resetFormatters() {
   _registry = null
@@ -64,7 +64,7 @@ export function resetFormatters() {
 }
 
 /**
- * 初始化默认格式化工具（加载内置工具）
+ * 鍒濆鍖栭粯璁ゆ牸寮忓寲宸ュ叿锛堝姞杞藉唴缃伐鍏凤級
  */
 export function initDefaultFormatters(config) {
   const registry = getFormatterRegistryInstance()

@@ -1,22 +1,57 @@
 {
   "name": "chovy-code",
   "version": "1.0.0",
+  "description": "A production-oriented JavaScript coding agent with multi-provider LLM support, tool orchestration, permissions, sessions, and terminal workflows.",
   "type": "module",
+  "license": "MIT",
+  "keywords": [
+    "coding-agent",
+    "ai-agent",
+    "llm",
+    "developer-tools",
+    "terminal",
+    "automation"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "files": [
+    "assets/",
+    "bin/",
+    "docs/*.md",
+    "docs/compose/plans/*.md",
+    "docs/compose/specs/*.md",
+    "scripts/",
+    "src/",
+    "!src/**/*.test.mjs",
+    "!src/**/__tests__/**",
+    "README.md",
+    "AGENTS.md",
+    "LICENSE"
+  ],
   "bin": {
-    "agent": "./bin/agent.mjs"
+    "chovy": "./bin/agent.mjs",
+    "chovy-agent": "./bin/agent.mjs",
+    "chovy-tui": "./bin/tui.mjs",
+    "chovy-ppt": "./bin/ppt.mjs"
   },
   "scripts": {
     "start": "node bin/agent.mjs",
     "dev": "node --watch bin/agent.mjs",
-    "test": "node --test src/**/*.test.mjs"
+    "test": "node --test src/**/*.test.mjs",
+    "smoke:providers": "node scripts/provider-smoke.mjs",
+    "smoke:providers:matrix": "node scripts/provider-smoke.mjs --matrix",
+    "prepublishOnly": "node scripts/verify.mjs",
+    "verify": "node scripts/verify.mjs"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.80.0",
+    "@anthropic-ai/sdk": "^0.104.1",
     "better-sqlite3": "^12.10.0",
     "chalk": "^5.6.2",
     "commander": "^12.1.0",
     "glob": "^11.0.0",
     "openai": "^6.39.1",
+    "pptxgenjs": "^4.0.1",
     "uuid": "^14.0.0",
     "zod": "^3.23.0"
   }

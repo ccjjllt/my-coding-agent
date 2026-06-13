@@ -1,6 +1,6 @@
-import { readFile, writeFile, mkdir, unlink } from 'fs/promises'
-import { dirname } from 'path'
+import { readFile, unlink } from 'fs/promises'
 import { notesPath } from './memoryPaths.mjs'
+import { atomicWriteFile } from './atomicWrite.mjs'
 
 export class NotesManager {
   constructor(baseDir) {
@@ -9,8 +9,6 @@ export class NotesManager {
 
   async write(sessionId, content) {
     const filePath = notesPath(this.baseDir, sessionId)
-    await mkdir(dirname(filePath), { recursive: true })
-
     let existing = ''
     try {
       existing = await readFile(filePath, 'utf-8')
@@ -19,7 +17,7 @@ export class NotesManager {
     }
 
     const separator = existing ? '\n\n' : ''
-    await writeFile(filePath, existing + separator + content, 'utf-8')
+    await atomicWriteFile(filePath, existing + separator + content, 'utf-8')
   }
 
   async read(sessionId) {

@@ -1,5 +1,5 @@
-// ============================================================
-// Config 模块 �?统一导出
+﻿// ============================================================
+// Config 妯″潡 鈥?缁熶竴瀵煎嚭
 // ============================================================
 
 export {
@@ -23,12 +23,12 @@ import { ConfigLoader } from './ConfigLoader.mjs'
 import { ConfigMerger } from './ConfigMerger.mjs'
 import { VariableSubstitution } from './VariableSubstitution.mjs'
 
-// 单例
+// 鍗曚緥
 let _loader = null
 let _merger = null
 
 /**
- * 获取配置加载器单�? */
+ * 鑾峰彇閰嶇疆鍔犺浇鍣ㄥ崟渚? */
 export function getConfigLoader(options) {
   if (!_loader) {
     _loader = new ConfigLoader(options)
@@ -37,7 +37,7 @@ export function getConfigLoader(options) {
 }
 
 /**
- * 获取配置合并器单�? */
+ * 鑾峰彇閰嶇疆鍚堝苟鍣ㄥ崟渚? */
 export function getConfigMerger() {
   if (!_merger) {
     _merger = new ConfigMerger()
@@ -46,7 +46,7 @@ export function getConfigMerger() {
 }
 
 /**
- * 重置单例（用于测试）
+ * 閲嶇疆鍗曚緥锛堢敤浜庢祴璇曪級
  */
 export function resetConfig() {
   _loader = null
@@ -54,7 +54,7 @@ export function resetConfig() {
 }
 
 /**
- * 加载配置（快捷函数）
+ * 鍔犺浇閰嶇疆锛堝揩鎹峰嚱鏁帮級
  */
 export async function loadConfig(options) {
   const loader = getConfigLoader(options)

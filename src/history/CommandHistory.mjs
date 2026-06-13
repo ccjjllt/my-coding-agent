@@ -1,10 +1,11 @@
-// ============================================================
-// History �?命令历史系统
-// 搜索、重复、统�?// ============================================================
+﻿// ============================================================
+// History 鈥?鍛戒护鍘嗗彶绯荤粺
+// 鎼滅储銆侀噸澶嶃€佺粺璁?// ============================================================
 
-import { readFile, writeFile, mkdir } from 'fs/promises'
-import { join } from 'path'
+import { readFile, mkdir } from 'fs/promises'
+import { dirname, join } from 'path'
 import { homedir } from 'os'
+import { atomicWriteFile } from '../memory/atomicWrite.mjs'
 
 export class CommandHistory {
   constructor(options = {}) {
@@ -26,8 +27,8 @@ export class CommandHistory {
   }
 
   async save() {
-    await mkdir(join(this.filePath, '..'), { recursive: true })
-    await writeFile(this.filePath, JSON.stringify(this.entries.slice(-this.maxSize), null, 2), 'utf-8')
+    await mkdir(dirname(this.filePath), { recursive: true })
+    await atomicWriteFile(this.filePath, JSON.stringify(this.entries.slice(-this.maxSize), null, 2), 'utf-8')
   }
 
   async add(entry) {

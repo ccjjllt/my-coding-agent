@@ -1,6 +1,46 @@
-import { readFile, writeFile, mkdir } from 'fs/promises'
-import { dirname } from 'path'
+import { readFile } from 'fs/promises'
 import { checkpointPath } from './memoryPaths.mjs'
+import { atomicWriteFile } from './atomicWrite.mjs'
+
+export const MAX_CHECKPOINT_BYTES = 64 * 1024
+export const CHECKPOINT_SECTION_LIMITS = {
+  activeIntent: 8 * 1024,
+  nextAction: 4 * 1024,
+  taskTree: 10 * 1024,
+  currentWork: 24 * 1024,
+  directives: 8 * 1024,
+  learnings: 8 * 1024,
+  errors: 8 * 1024,
+  liveResources: 6 * 1024,
+  designDecisions: 8 * 1024,
+  openNotes: 6 * 1024,
+}
+
+function byteLength(text) {
+  return Buffer.byteLength(String(text || ''), 'utf8')
+}
+
+function truncateUtf8(value, maxBytes) {
+  const text = String(value || '')
+  if (byteLength(text) <= maxBytes) return { text, truncated: false }
+
+  let used = 0
+  let out = ''
+  for (const ch of text) {
+    const bytes = Buffer.byteLength(ch, 'utf8')
+    if (used + bytes > maxBytes) break
+    out += ch
+    used += bytes
+  }
+  return { text: out, truncated: true }
+}
+
+function section(title, value, maxBytes) {
+  if (!value) return null
+  const truncated = truncateUtf8(value, maxBytes)
+  const suffix = truncated.truncated ? `\n\n[truncated to ${maxBytes} bytes]` : ''
+  return `## ${title}\n\n${truncated.text}${suffix}`
+}
 
 export class CheckpointManager {
   constructor(baseDir) {
@@ -9,10 +49,8 @@ export class CheckpointManager {
 
   async save(sessionId, content) {
     const filePath = checkpointPath(this.baseDir, sessionId)
-    await mkdir(dirname(filePath), { recursive: true })
-
     const markdown = this._toMarkdown(content)
-    await writeFile(filePath, markdown, 'utf-8')
+    await atomicWriteFile(filePath, markdown, 'utf-8')
   }
 
   async load(sessionId) {
@@ -31,17 +69,30 @@ export class CheckpointManager {
   }
 
   _toMarkdown(content) {
-    const sections = []
-    if (content.activeIntent) sections.push(`## Active Intent\n\n${content.activeIntent}`)
-    if (content.nextAction) sections.push(`## Next Action\n\n${content.nextAction}`)
-    if (content.taskTree) sections.push(`## Task Tree\n\n${content.taskTree}`)
-    if (content.currentWork) sections.push(`## Current Work\n\n${content.currentWork}`)
-    if (content.directives) sections.push(`## Directives\n\n${content.directives}`)
-    if (content.learnings) sections.push(`## Learnings\n\n${content.learnings}`)
-    if (content.errors) sections.push(`## Errors\n\n${content.errors}`)
-    if (content.liveResources) sections.push(`## Live Resources\n\n${content.liveResources}`)
-    if (content.designDecisions) sections.push(`## Design Decisions\n\n${content.designDecisions}`)
-    if (content.openNotes) sections.push(`## Open Notes\n\n${content.openNotes}`)
-    return sections.join('\n\n')
+    if (typeof content === 'string') {
+      return truncateUtf8(content, MAX_CHECKPOINT_BYTES).text
+    }
+
+    const source = content && typeof content === 'object' ? content : {}
+    const sections = [
+      section('Active Intent', source.activeIntent, CHECKPOINT_SECTION_LIMITS.activeIntent),
+      section('Next Action', source.nextAction, CHECKPOINT_SECTION_LIMITS.nextAction),
+      section('Task Tree', source.taskTree, CHECKPOINT_SECTION_LIMITS.taskTree),
+      section('Current Work', source.currentWork, CHECKPOINT_SECTION_LIMITS.currentWork),
+      section('Directives', source.directives, CHECKPOINT_SECTION_LIMITS.directives),
+      section('Learnings', source.learnings, CHECKPOINT_SECTION_LIMITS.learnings),
+      section('Errors', source.errors, CHECKPOINT_SECTION_LIMITS.errors),
+      section('Live Resources', source.liveResources, CHECKPOINT_SECTION_LIMITS.liveResources),
+      section('Design Decisions', source.designDecisions, CHECKPOINT_SECTION_LIMITS.designDecisions),
+      section('Open Notes', source.openNotes, CHECKPOINT_SECTION_LIMITS.openNotes),
+    ].filter(Boolean)
+
+    const markdown = sections.join('\n\n')
+    if (byteLength(markdown) <= MAX_CHECKPOINT_BYTES) return markdown
+
+    const critical = sections.slice(0, 2).join('\n\n')
+    const remainingBytes = Math.max(0, MAX_CHECKPOINT_BYTES - byteLength(critical) - 64)
+    const rest = truncateUtf8(sections.slice(2).join('\n\n'), remainingBytes)
+    return [critical, rest.text, '[checkpoint truncated to release size budget]'].filter(Boolean).join('\n\n')
   }
 }

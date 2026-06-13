@@ -1,39 +1,77 @@
 // ============================================================
-// Daemon �?后台守护进程
+// Background daemon process manager
 // ============================================================
 
-import { spawn, execSync } from 'child_process'
-import { readFile, writeFile, mkdir } from 'fs/promises'
-import { join } from 'path'
+import { spawn } from 'child_process'
+import { createWriteStream } from 'fs'
+import { readFile, writeFile, mkdir, unlink } from 'fs/promises'
+import { dirname, join } from 'path'
 import { homedir } from 'os'
-import { existsSync } from 'fs'
+
+function validateCommand(command) {
+  if (typeof command !== 'string' || command.trim() === '' || command.includes('\0')) {
+    throw new Error('Daemon command must be a non-empty string without NUL bytes')
+  }
+}
+
+function validateArgs(args) {
+  if (!Array.isArray(args)) throw new Error('Daemon args must be an array')
+  for (const arg of args) {
+    if (typeof arg !== 'string' || arg.includes('\0')) {
+      throw new Error('Daemon args must be strings without NUL bytes')
+    }
+  }
+}
+
+function validPid(pid) {
+  return Number.isInteger(pid) && pid > 0
+}
 
 export class Daemon {
   constructor(options = {}) {
-this.name = options.name || 'cc-agent'
-
+    this.name = options.name || 'cc-agent'
     this.pidFile = options.pidFile || join(homedir(), '.cc', `${this.name}.pid`)
-
     this.logFile = options.logFile || join(homedir(), '.cc', `${this.name}.log`)
+    this.spawnImpl = options.spawnImpl || spawn
+    this.killImpl = options.killImpl || process.kill
+    this.stopGraceMs = Number.isFinite(options.stopGraceMs) ? Math.max(0, options.stopGraceMs) : 1000
   }
 
   async start(command, args = []) {
+    validateCommand(command)
+    validateArgs(args)
+
     if (await this.isRunning()) {
       return { started: false, reason: 'Already running' }
     }
 
-    await mkdir(join(this.pidFile, '..'), { recursive: true })
+    await mkdir(dirname(this.pidFile), { recursive: true })
+    await mkdir(dirname(this.logFile), { recursive: true })
 
-    const child = spawn(command, args, {
-      detached: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    })
+    let child
+    try {
+      child = this.spawnImpl(command, args, {
+        detached: true,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true,
+      })
+    } catch (err) {
+      throw err
+    }
+
+    if (!validPid(child.pid)) {
+      throw new Error('Daemon process did not provide a valid pid')
+    }
 
     await writeFile(this.pidFile, String(child.pid), 'utf-8')
 
-    child.stdout?.pipe?.(require('fs').createWriteStream(this.logFile, { flags: 'a' }))
-    child.stderr?.pipe?.(require('fs').createWriteStream(this.logFile, { flags: 'a' }))
-    child.unref()
+    const log = createWriteStream(this.logFile, { flags: 'a' })
+    log.on('error', () => {})
+    child.stdout?.pipe?.(log, { end: false })
+    child.stderr?.pipe?.(log, { end: false })
+    child.on?.('close', () => log.end())
+    child.on?.('error', () => log.end())
+    child.unref?.()
 
     return { started: true, pid: child.pid }
   }
@@ -43,19 +81,20 @@ this.name = options.name || 'cc-agent'
     if (!pid) return { stopped: false, reason: 'Not running' }
 
     try {
-      process.kill(pid, 'SIGTERM')
-      await new Promise(r => setTimeout(r, 1000))
-      try { process.kill(pid, 'SIGKILL') } catch {}
+      this.killImpl(pid, 'SIGTERM')
+      await new Promise(r => setTimeout(r, this.stopGraceMs))
+      try { this.killImpl(pid, 'SIGKILL') } catch {}
     } catch {}
 
-    try { require('fs').unlinkSync(this.pidFile) } catch {}
+    try { await unlink(this.pidFile) } catch {}
     return { stopped: true }
   }
 
   async getPid() {
     try {
       const content = await readFile(this.pidFile, 'utf-8')
-      return parseInt(content.trim()) || null
+      const pid = Number.parseInt(content.trim(), 10)
+      return validPid(pid) ? pid : null
     } catch {
       return null
     }
@@ -65,7 +104,7 @@ this.name = options.name || 'cc-agent'
     const pid = await this.getPid()
     if (!pid) return false
     try {
-      process.kill(pid, 0)
+      this.killImpl(pid, 0)
       return true
     } catch {
       return false

@@ -102,7 +102,7 @@ export const ruff = defineFormatter({
   checkAvailable: async (cwd) => {
     // 检?ruff 是否可用
     try {
-      execSync('which ruff', { stdio: 'ignore' })
+      hasExecutable('ruff')
       return ['ruff', 'format', '$FILE']
     } catch {}
     return false
@@ -117,7 +117,7 @@ export const black = defineFormatter({
   command: ['black', '$FILE'],
   checkAvailable: async (cwd) => {
     try {
-      execSync('which black', { stdio: 'ignore' })
+      hasExecutable('black')
       return ['black', '$FILE']
     } catch {}
     return false
@@ -135,7 +135,7 @@ export const gofmt = defineFormatter({
   command: ['gofmt', '-w', '$FILE'],
   checkAvailable: async (cwd) => {
     try {
-      execSync('which gofmt', { stdio: 'ignore' })
+      hasExecutable('gofmt')
       return ['gofmt', '-w', '$FILE']
     } catch {}
     return false
@@ -153,7 +153,7 @@ export const rustfmt = defineFormatter({
   command: ['rustfmt', '$FILE'],
   checkAvailable: async (cwd) => {
     try {
-      execSync('which rustfmt', { stdio: 'ignore' })
+      hasExecutable('rustfmt')
       return ['rustfmt', '$FILE']
     } catch {}
     return false
@@ -169,7 +169,7 @@ export const cargofmt = defineFormatter({
   checkAvailable: async (cwd) => {
     if (existsSync(join(cwd, 'Cargo.toml'))) {
       try {
-        execSync('which cargo', { stdio: 'ignore' })
+        hasExecutable('cargo')
         return ['cargo', 'fmt']
       } catch {}
     }
@@ -189,7 +189,7 @@ export const clangFormat = defineFormatter({
   checkAvailable: async (cwd) => {
     if (existsSync(join(cwd, '.clang-format'))) {
       try {
-        execSync('which clang-format', { stdio: 'ignore' })
+        hasExecutable('clang-format')
         return ['clang-format', '-i', '$FILE']
       } catch {}
     }
@@ -205,7 +205,7 @@ export const ktlint = defineFormatter({
   command: ['ktlint', '-F', '$FILE'],
   checkAvailable: async (cwd) => {
     try {
-      execSync('which ktlint', { stdio: 'ignore' })
+      hasExecutable('ktlint')
       return ['ktlint', '-F', '$FILE']
     } catch {}
     return false
@@ -220,7 +220,7 @@ export const dartFormat = defineFormatter({
   command: ['dart', 'format', '$FILE'],
   checkAvailable: async (cwd) => {
     try {
-      execSync('which dart', { stdio: 'ignore' })
+      hasExecutable('dart')
       return ['dart', 'format', '$FILE']
     } catch {}
     return false
@@ -235,7 +235,7 @@ export const zigFmt = defineFormatter({
   command: ['zig', 'fmt', '$FILE'],
   checkAvailable: async (cwd) => {
     try {
-      execSync('which zig', { stdio: 'ignore' })
+      hasExecutable('zig')
       return ['zig', 'fmt', '$FILE']
     } catch {}
     return false
@@ -250,7 +250,7 @@ export const shfmt = defineFormatter({
   command: ['shfmt', '-w', '$FILE'],
   checkAvailable: async (cwd) => {
     try {
-      execSync('which shfmt', { stdio: 'ignore' })
+      hasExecutable('shfmt')
       return ['shfmt', '-w', '$FILE']
     } catch {}
     return false
@@ -265,7 +265,7 @@ export const gofmt2 = defineFormatter({
   command: ['gofmt', '-w', '$FILE'],
   checkAvailable: async (cwd) => {
     try {
-      execSync('which gofmt', { stdio: 'ignore' })
+      hasExecutable('gofmt')
       return ['gofmt', '-w', '$FILE']
     } catch {}
     return false
@@ -302,6 +302,13 @@ export function getBuiltinFormatters() {
 // 辅助函数
 // ================================================================
 
-import { execSync } from 'child_process'
+import { spawnSync } from 'child_process'
 import { join } from 'path'
 import { existsSync, readFileSync } from 'fs'
+
+export function hasExecutable(name) {
+  if (!/^[A-Za-z0-9_.-]+$/.test(String(name || ''))) return false
+  const checker = process.platform === 'win32' ? 'where' : 'which'
+  const result = spawnSync(checker, [name], { stdio: ['ignore', 'ignore', 'ignore'] })
+  return result.status === 0
+}

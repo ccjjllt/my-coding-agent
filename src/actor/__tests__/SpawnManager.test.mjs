@@ -5,6 +5,25 @@ import { mkdtempSync, rmSync, mkdirSync } from 'fs'
 import { join } from 'path'
 import { tmpdir } from 'os'
 
+function delay(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms))
+}
+
+async function* fastRunAgent() {
+  yield { type: 'text_delta', data: { text: 'ok' } }
+  yield { type: 'agent_complete', data: { output: 'ok' } }
+}
+
+async function waitFor(fn, timeoutMs = 1000) {
+  const start = Date.now()
+  while (Date.now() - start < timeoutMs) {
+    const value = await fn()
+    if (value) return value
+    await delay(10)
+  }
+  throw new Error('timed out waiting for condition')
+}
+
 describe('SpawnManager', () => {
   let manager
   let tempDir
@@ -12,7 +31,7 @@ describe('SpawnManager', () => {
   before(() => {
     tempDir = mkdtempSync(join(tmpdir(), 'spawn-manager-test-'))
     mkdirSync(join(tempDir, 'sessions'), { recursive: true })
-    manager = new SpawnManager(tempDir)
+    manager = new SpawnManager(tempDir, { runAgent: fastRunAgent, forceRun: true })
   })
 
   after(() => {
@@ -32,6 +51,47 @@ describe('SpawnManager', () => {
     
     assert.ok(result.actorId)
     assert.ok(result.sessionId)
+    assert.equal(result.status, 'completed')
+    const actor = await manager.getStatus(result.sessionId, result.actorId)
+    assert.equal(actor.status, 'completed')
+  })
+
+  it('fails explicitly instead of pretending to run when no provider is configured', async () => {
+    const noProviderDir = tempDir + '-no-provider'
+    const originalKeys = {
+      ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
+      MIMO_API_KEY: process.env.MIMO_API_KEY,
+      DEEPSEEK_API_KEY: process.env.DEEPSEEK_API_KEY,
+      GLM_API_KEY: process.env.GLM_API_KEY,
+      KIMI_API_KEY: process.env.KIMI_API_KEY,
+      MINIMAX_API_KEY: process.env.MINIMAX_API_KEY,
+    }
+    for (const key of Object.keys(originalKeys)) delete process.env[key]
+
+    const noProvider = new SpawnManager(noProviderDir, { runAgent: fastRunAgent })
+    try {
+      const result = await noProvider.spawn({
+        sessionId: 'ses_no_provider',
+        agentType: 'Explore',
+        task: 'Should not pretend to run',
+        description: 'No provider failure',
+        contextMode: 'full',
+        background: false,
+      })
+
+      assert.equal(result.status, 'failed')
+      assert.match(result.error, /No provider configured/)
+      const actor = await noProvider.getStatus(result.sessionId, result.actorId)
+      assert.equal(actor.status, 'failed')
+      assert.match(actor.result, /No provider configured/)
+    } finally {
+      noProvider.close()
+      rmSync(noProviderDir, { recursive: true, force: true })
+      for (const [key, value] of Object.entries(originalKeys)) {
+        if (value === undefined) delete process.env[key]
+        else process.env[key] = value
+      }
+    }
   })
 
   it('spawns background subagent', async () => {
@@ -73,5 +133,50 @@ describe('SpawnManager', () => {
     
     const cancelled = await manager.cancel(result.sessionId, result.actorId)
     assert.ok(cancelled)
+  })
+
+  it('aborts a long-running background subagent when cancelled', async () => {
+    let receivedSignal = null
+    let startedResolve
+    const started = new Promise(resolve => { startedResolve = resolve })
+    const runAgent = async function* ({ signal }) {
+      receivedSignal = signal
+      startedResolve()
+      yield { type: 'text_delta', data: { text: 'started' } }
+      if (!signal.aborted) {
+        await new Promise(done => signal.addEventListener('abort', done, { once: true }))
+      }
+      const reason = signal.reason?.message || 'aborted'
+      yield { type: 'aborted', data: { reason } }
+    }
+    const longRunningDir = tempDir + '-long-running'
+    const longRunning = new SpawnManager(longRunningDir, { runAgent, forceRun: true })
+
+    try {
+      const result = await longRunning.spawn({
+        sessionId: 'ses_long_cancel',
+        agentType: 'Explore',
+        task: 'Long cancellable task',
+        description: 'Long cancel',
+        contextMode: 'full',
+        background: true,
+      })
+      await started
+      assert.equal(receivedSignal?.aborted, false)
+
+      const cancelled = await longRunning.cancel(result.sessionId, result.actorId)
+      assert.equal(cancelled, true)
+      assert.equal(receivedSignal.aborted, true)
+      assert.match(receivedSignal.reason?.message || '', /cancelled/)
+
+      const status = await waitFor(async () => {
+        const actor = await longRunning.getStatus(result.sessionId, result.actorId)
+        return actor?.status === 'cancelled' ? actor : null
+      })
+      assert.equal(status.result, 'cancelled mid-run')
+    } finally {
+      longRunning.close()
+      rmSync(longRunningDir, { recursive: true, force: true })
+    }
   })
 })

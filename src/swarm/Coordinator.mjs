@@ -45,6 +45,10 @@ function truncate(s, n) {
   return s.length > n ? s.slice(0, n) + `\n...[truncated ${s.length - n} chars]` : s
 }
 
+function abortReason(signal) {
+  return signal?.reason?.message || signal?.reason || 'aborted'
+}
+
 function mergeAgentDef(base, override) {
   if (!override) return base
   if (!base) return override
@@ -81,6 +85,7 @@ export class Coordinator {
     this.model = options.model || null
     this.runtimeConfig = options.runtimeConfig || options.config || {}
     this.maxWorkers = options.maxWorkers || DEFAULT_MAX_WORKERS
+    this.signal = options.signal || null
     this.eventBus = options.eventBus || getEventBus()
     this.registry = options.registry || new ActorRegistry(join(this.baseDir, 'registry'))
     this._runAgent = options.runAgentImpl || runAgent
@@ -99,6 +104,9 @@ export class Coordinator {
     if (tasks.length > this.maxWorkers) {
       throw new Error(`Coordinator supports at most ${this.maxWorkers} worker tasks per dispatch; received ${tasks.length}`)
     }
+    if (this.signal?.aborted) {
+      return tasks.map(t => this._cancelledResult(t, abortReason(this.signal)))
+    }
 
     const parallel = []
     const serial = []
@@ -112,6 +120,10 @@ export class Coordinator {
       out.push(...results)
     }
     for (const t of serial) {
+      if (this.signal?.aborted) {
+        out.push(this._cancelledResult(t, abortReason(this.signal)))
+        continue
+      }
       out.push(await this._runOne(t))
     }
     return out
@@ -127,6 +139,9 @@ export class Coordinator {
 
   async _runOne(task) {
     const agentType = task.agentType || DEFAULT_AGENT_TYPE
+    if (this.signal?.aborted) {
+      return this._cancelledResult(task, abortReason(this.signal))
+    }
     const agentDef = task.agentDef || await this._resolveAgentDef(agentType) || getBuiltInAgent(DEFAULT_AGENT_TYPE)
     if (!agentDef) {
       const notification = renderTaskNotification({
@@ -160,7 +175,7 @@ export class Coordinator {
     let output = ''
     let toolCalls = 0
     let error = null
-    let status = 'idle'
+    let status = 'completed'
 
     try {
       for await (const ev of this._runAgent({
@@ -172,7 +187,13 @@ export class Coordinator {
         provider: this.provider || undefined,
         providerKey: this.providerKey || undefined,
         config: this.runtimeConfig,
+        signal: this.signal || undefined,
       })) {
+        if (ev.type === 'aborted') {
+          error = ev.data?.reason || abortReason(this.signal)
+          status = 'cancelled'
+          break
+        }
         if (ev.type === 'text_delta') {
           output += ev.data.text
           await appendFile(transcriptPath, ev.data.text, 'utf-8')
@@ -185,8 +206,10 @@ export class Coordinator {
         } else if (ev.type === 'agent_error') {
           error = ev.data.error
           status = 'failed'
+          break
         } else if (ev.type === 'agent_complete') {
-          status = 'idle'
+          status = 'completed'
+          break
         }
       }
     } catch (err) {
@@ -195,7 +218,10 @@ export class Coordinator {
     }
 
     await this.registry.updateStatus(this.sessionId, actor.actorId, status, error || 'ok')
-    this.eventBus.publish(error ? 'coordinator:worker:error' : 'coordinator:worker:end', {
+    const eventName = status === 'cancelled'
+      ? 'coordinator:worker:cancelled'
+      : error ? 'coordinator:worker:error' : 'coordinator:worker:end'
+    this.eventBus.publish(eventName, {
       sessionId: this.sessionId,
       actorId: actor.actorId,
       agentType,
@@ -229,6 +255,19 @@ export class Coordinator {
     const out = this.notifications.slice()
     this.notifications.length = 0
     return out
+  }
+
+  _cancelledResult(task = {}, reason = 'aborted') {
+    const agentType = task.agentType || DEFAULT_AGENT_TYPE
+    const notification = renderTaskNotification({
+      actorId: 'none',
+      agentType,
+      status: 'cancelled',
+      summary: reason,
+      output: '',
+    })
+    this.notifications.push(notification)
+    return { actorId: null, agent: agentType, status: 'cancelled', output: '', error: reason, notification }
   }
 
   async _resolveAgentDef(agentType) {

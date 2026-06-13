@@ -5,6 +5,9 @@
 
 import Anthropic from '@anthropic-ai/sdk'
 import OpenAI from 'openai'
+import { withRetry } from './retry.mjs'
+
+export const DEFAULT_PROVIDER_CONNECT_RETRIES = 2
 
 /**
  * @typedef {Object} ProviderConfig
@@ -115,7 +118,7 @@ function providerOptionsFromConfig(config, providerKey) {
   if (!entry || typeof entry !== 'object') return {}
   const rawOptions = entry.options || {}
   const passthroughOptions = {}
-  for (const key of ['apiKey', 'baseURL', 'baseUrl', 'enterpriseUrl', 'timeout', 'chunkTimeout', 'fetch']) {
+  for (const key of ['apiKey', 'baseURL', 'baseUrl', 'enterpriseUrl', 'timeout', 'chunkTimeout', 'fetch', 'maxRetries']) {
     if (rawOptions[key] !== undefined) passthroughOptions[key] = rawOptions[key]
   }
   return {
@@ -160,7 +163,7 @@ function splitModelRef(input) {
  * 找到第一个已配置 API Key 的提供商
  */
 export function findConfiguredProvider(config = {}) {
-  const preferred = ['mimo', 'mimo_anthropic', 'anthropic', 'deepseek', 'glm', 'kimi', 'minimax']
+  const preferred = ['mimo_anthropic', 'mimo', 'anthropic', 'deepseek', 'glm', 'kimi', 'minimax']
   for (const key of preferred) {
     const p = PROVIDERS[key]
     if (!p || !providerAllowed(key, config)) continue
@@ -198,12 +201,12 @@ export function resolveProvider(providerOrModel = '', config = {}) {
 
   const input = rawInput.toLowerCase()
 
-  // MiMo model names default to the OpenAI-compatible /v1 endpoint.
+  // MiMo model names default to the Anthropic-compatible endpoint, which is the validated live path.
   if (input.startsWith('mimo-')) {
-    if (providerAllowed('mimo', config)) {
-      const p = PROVIDERS.mimo
+    if (providerAllowed('mimo_anthropic', config)) {
+      const p = PROVIDERS.mimo_anthropic
       const matchedModel = p.models.find(m => m.toLowerCase() === input) || p.defaultModel
-      return { provider: withConfig('mimo', p, config), model: matchedModel, providerKey: 'mimo' }
+      return { provider: withConfig('mimo_anthropic', p, config), model: matchedModel, providerKey: 'mimo_anthropic' }
     }
   }
 
@@ -237,7 +240,7 @@ export function resolveProvider(providerOrModel = '', config = {}) {
     'kimi': 'kimi',
     'minimax': 'minimax',
     'abab': 'minimax',
-    'mimo': 'mimo',
+    'mimo': 'mimo_anthropic',
     'claude': 'anthropic',
   }
   for (const [keyword, providerKey] of Object.entries(keywordMap)) {
@@ -333,6 +336,7 @@ function createAnthropicStream(provider, model, messages, systemPrompt, tools, m
     apiKey: getApiKey(provider),
     baseURL: provider.baseUrl,
     fetch: createProviderFetch(provider),
+    maxRetries: 0,
   })
 
   const apiTools = tools.map(tool => ({
@@ -347,7 +351,7 @@ function createAnthropicStream(provider, model, messages, systemPrompt, tools, m
     system: systemPrompt,
     messages,
     tools: apiTools,
-  })
+  }, { signal })
 }
 
 /**
@@ -358,19 +362,22 @@ async function createOpenAIStream(provider, model, messages, systemPrompt, tools
     apiKey: getApiKey(provider),
     baseURL: provider.baseUrl,
     fetch: createProviderFetch(provider),
+    maxRetries: 0,
   })
 
   // 转换 messages 格式：将 tool_result 块转为 OpenAI 格式
   const openaiMessages = [{ role: 'system', content: systemPrompt }]
   for (const msg of messages) {
     if (msg.role === 'assistant') {
-      // 助手消息：保留 text 和 tool_use
-      const content = []
+      // 助手消息：OpenAI 要求工具调用通过 tool_calls 字段回放。
+      const textParts = []
+      const toolCalls = []
       for (const block of msg.content) {
         if (block.type === 'text') {
-          content.push({ type: 'text', text: block.text })
+          textParts.push(block.text || '')
         } else if (block.type === 'tool_use') {
-          content.push({
+          toolCalls.push({
+            id: block.id,
             type: 'function',
             function: {
               name: block.name,
@@ -379,7 +386,11 @@ async function createOpenAIStream(provider, model, messages, systemPrompt, tools
           })
         }
       }
-      openaiMessages.push({ role: 'assistant', content: content.length === 1 && content[0].type === 'text' ? content[0].text : content })
+      openaiMessages.push({
+        role: 'assistant',
+        content: textParts.join('\n') || null,
+        ...(toolCalls.length ? { tool_calls: toolCalls } : {}),
+      })
     } else if (msg.role === 'user') {
       // 用户消息：处理 tool_result 和 text
       const content = []
@@ -414,11 +425,27 @@ async function createOpenAIStream(provider, model, messages, systemPrompt, tools
     model,
     max_tokens: maxTokens,
     messages: openaiMessages,
-    tools: openaiTools,
+    ...(openaiTools.length ? { tools: openaiTools } : {}),
     stream: true,
-  })
+  }, { signal })
 
   return stream
+}
+
+async function createProviderStreamWithRetry(createStream, provider, signal) {
+  const options = provider.options || {}
+  const maxRetries = options.maxRetries === undefined
+    ? DEFAULT_PROVIDER_CONNECT_RETRIES
+    : Math.max(0, Number(options.maxRetries) || 0)
+  return withRetry(
+    () => createStream(),
+    {
+      maxRetries,
+      signal,
+      sleepFn: options.retrySleepFn,
+      onRetry: options.onRetry,
+    },
+  )
 }
 
 /**
@@ -449,7 +476,11 @@ export async function* streamWithProvider({
  * Anthropic 协议流式输出
  */
 async function* streamAnthropicProtocol(provider, model, messages, systemPrompt, tools, maxTokens, signal) {
-  const stream = await createAnthropicStream(provider, model, messages, systemPrompt, tools, maxTokens, signal)
+  const stream = await createProviderStreamWithRetry(
+    () => createAnthropicStream(provider, model, messages, systemPrompt, tools, maxTokens, signal),
+    provider,
+    signal,
+  )
 
   for await (const event of stream) {
     if (signal?.aborted) {
@@ -499,11 +530,28 @@ async function* streamAnthropicProtocol(provider, model, messages, systemPrompt,
  * OpenAI 协议流式输出（统一转换为内部事件格式）
  */
 async function* streamOpenAIProtocol(provider, model, messages, systemPrompt, tools, maxTokens, signal) {
-  const stream = await createOpenAIStream(provider, model, messages, systemPrompt, tools, maxTokens, signal)
+  const stream = await createProviderStreamWithRetry(
+    () => createOpenAIStream(provider, model, messages, systemPrompt, tools, maxTokens, signal),
+    provider,
+    signal,
+  )
 
-  let currentToolCall = null
+  const toolCalls = new Map()
+  const toolOrder = []
   let fullContent = []
   let textStarted = false
+
+  const getToolCall = (tc) => {
+    const key = tc.index ?? toolOrder.length
+    if (!toolCalls.has(key)) {
+      const id = tc.id || `call_${Date.now()}_${key}`
+      toolCalls.set(key, { id, name: '', arguments: '', started: false })
+      toolOrder.push(key)
+    }
+    const call = toolCalls.get(key)
+    if (tc.id) call.id = tc.id
+    return call
+  }
 
   for await (const chunk of stream) {
     if (signal?.aborted) {
@@ -527,28 +575,30 @@ async function* streamOpenAIProtocol(provider, model, messages, systemPrompt, to
     // 工具调用
     if (delta.tool_calls) {
       for (const tc of delta.tool_calls) {
-        if (tc.index !== undefined && !currentToolCall) {
-          currentToolCall = { id: tc.id || `call_${Date.now()}`, name: '', arguments: '' }
-        }
+        const call = getToolCall(tc)
         if (tc.function?.name) {
-          if (currentToolCall) currentToolCall.name = tc.function.name
-          yield { type: 'tool_use_start', data: { id: currentToolCall?.id, name: tc.function.name, input: {} } }
+          call.name = tc.function.name
+          if (!call.started) {
+            call.started = true
+            yield { type: 'tool_use_start', data: { id: call.id, name: call.name, input: {} } }
+          }
         }
         if (tc.function?.arguments) {
-          if (currentToolCall) currentToolCall.arguments += tc.function.arguments
-          yield { type: 'input_json_delta', data: { partial: tc.function.arguments } }
+          call.arguments += tc.function.arguments
+          yield { type: 'input_json_delta', data: { id: call.id, partial: tc.function.arguments } }
         }
       }
     }
 
     // 完成原因
     if (chunk.choices[0]?.finish_reason === 'tool_calls') {
-      if (currentToolCall) {
+      for (const key of toolOrder) {
+        const call = toolCalls.get(key)
+        if (!call || !call.name) continue
         let parsedArgs = {}
-        try { parsedArgs = JSON.parse(currentToolCall.arguments) } catch {}
-        fullContent.push({ type: 'tool_use', id: currentToolCall.id, name: currentToolCall.name, input: parsedArgs })
+        try { parsedArgs = JSON.parse(call.arguments || '{}') } catch {}
+        fullContent.push({ type: 'tool_use', id: call.id, name: call.name, input: parsedArgs })
         yield { type: 'content_block_stop', data: null }
-        currentToolCall = null
       }
       yield { type: 'stop', data: { reason: 'tool_use' } }
     } else if (chunk.choices[0]?.finish_reason === 'stop') {

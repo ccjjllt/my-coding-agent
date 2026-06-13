@@ -10,6 +10,14 @@ import { createToolResultMessage } from '../types/messages.mjs'
 async function executeSingleTool(tool, input, context, permissionCtx) {
   const startTime = Date.now()
 
+  if (context.signal?.aborted) {
+    return {
+      message: createToolResultMessage('__pending__', `Tool execution aborted before start: ${context.signal.reason?.message || 'aborted'}`, true),
+      duration: Date.now() - startTime,
+      aborted: true,
+    }
+  }
+
   // 权限检查
   const permission = await permissionCtx.check(tool, input)
   if (!permission.allowed) {
@@ -81,6 +89,11 @@ export async function* runTools(toolUseBlocks, tools, context, permissionCtx) {
   const batches = partitionToolCalls(toolUseBlocks, tools)
 
   for (const batch of batches) {
+    if (context.signal?.aborted) {
+      yield { type: 'aborted', data: { reason: context.signal.reason?.message || 'aborted' } }
+      return
+    }
+
     if (batch.type === 'concurrent') {
       // 并发执行只读工具
       yield { type: 'batch_start', data: { count: batch.blocks.length, concurrent: true } }
@@ -100,11 +113,20 @@ export async function* runTools(toolUseBlocks, tools, context, permissionCtx) {
 
       const results = await Promise.all(promises)
       for (const result of results) {
+        if (result.aborted) {
+          yield { type: 'aborted', data: { reason: context.signal?.reason?.message || 'aborted' } }
+          return
+        }
         yield { type: 'tool_result', data: result }
       }
     } else {
       // 串行执行写入工具
       for (const block of batch.blocks) {
+        if (context.signal?.aborted) {
+          yield { type: 'aborted', data: { reason: context.signal.reason?.message || 'aborted' } }
+          return
+        }
+
         yield { type: 'tool_start', data: { name: block.name, id: block.id } }
 
         const tool = tools.find(t => t.name === block.name)

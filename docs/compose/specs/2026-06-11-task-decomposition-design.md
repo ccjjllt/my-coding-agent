@@ -1,4 +1,4 @@
-# Task Decomposition System â€?Design Spec
+ï»¿# Task Decomposition System éˆ¥?Design Spec
 
 ## [S1] Problem
 
@@ -13,8 +13,8 @@ The agent can plan but can't systematically decompose complex tasks or track pro
 ## [S2] Solution Overview
 
 Two additions:
-1. **TaskDecompose tool** â€?lets the agent break a complex task into subtasks with dependencies
-2. **Enhanced Plan agent** â€?adds progress tracking and task status to its output
+1. **TaskDecompose tool** éˆ¥?lets the agent break a complex task into subtasks with dependencies
+2. **Enhanced Plan agent** éˆ¥?adds progress tracking and task status to its output
 
 Both use the existing `Task` tool infrastructure (in-memory state machine).
 
@@ -70,9 +70,9 @@ Task tree for: "Implement user authentication"
 
 T1: Set up auth database schema (done)
 T2: Create user model (done)
-T3: Implement login endpoint (in_progress) â†?depends on T1, T2
-T4: Add session management (pending) â†?depends on T3
-T5: Write integration tests (pending) â†?depends on T3, T4
+T3: Implement login endpoint (in_progress) éˆ«?depends on T1, T2
+T4: Add session management (pending) éˆ«?depends on T3
+T5: Write integration tests (pending) éˆ«?depends on T3, T4
 
 Progress: 2/5 done, 1 in_progress, 2 pending
 ```
@@ -119,9 +119,9 @@ Allow the agent to update task status as work progresses.
 
 The Plan agent's system prompt is updated to include:
 
-1. **Task decomposition recommendation** â€?for complex tasks, recommend breaking into subtasks
-2. **Progress tracking format** â€?include task status in plan output
-3. **Dependency awareness** â€?identify which steps depend on others
+1. **Task decomposition recommendation** éˆ¥?for complex tasks, recommend breaking into subtasks
+2. **Progress tracking format** éˆ¥?include task status in plan output
+3. **Dependency awareness** éˆ¥?identify which steps depend on others
 
 ### Updated Output Format
 
@@ -134,13 +134,13 @@ The Plan agent's system prompt is updated to include:
 3. [T3] Implement base repository
 
 ### Phase 2: Business Logic (T4-T6)
-4. [T4] Implement service layer â†?depends on T3
-5. [T5] Add validation â†?depends on T2
-6. [T6] Create API endpoints â†?depends on T4, T5
+4. [T4] Implement service layer éˆ«?depends on T3
+5. [T5] Add validation éˆ«?depends on T2
+6. [T6] Create API endpoints éˆ«?depends on T4, T5
 
 ### Phase 3: Testing (T7-T8)
-7. [T7] Write unit tests â†?depends on T4, T5, T6
-8. [T8] Write integration tests â†?depends on T6
+7. [T7] Write unit tests éˆ«?depends on T4, T5, T6
+8. [T8] Write integration tests éˆ«?depends on T6
 
 ## Task Status
 - T1-T3: Pending (Phase 1)
@@ -158,18 +158,18 @@ The Plan agent's system prompt is updated to include:
 
 | File | Change |
 |------|--------|
-| `src/tools/TaskDecomposeTool.mjs` | **NEW** â€?Task decomposition tool |
-| `src/tools/TaskUpdateTool.mjs` | **NEW** â€?Update task status tool |
+| `src/tools/TaskDecomposeTool.mjs` | **NEW** éˆ¥?Task decomposition tool |
+| `src/tools/TaskUpdateTool.mjs` | **NEW** éˆ¥?Update task status tool |
 | `src/tools/index.mjs` | Register new tools |
 | `src/agents/built-in/planAgent.mjs` | Enhanced system prompt with progress tracking |
 
 ## [S7] Dependencies
 
-No new dependencies â€?uses existing Task tool infrastructure.
+No new dependencies éˆ¥?uses existing Task tool infrastructure.
 
 ## [S8] Testing Strategy
 
 - Unit test for TaskDecompose tool (create subtasks, return tree)
 - Unit test for TaskUpdate tool (update status, check dependencies)
-- Integration test: decompose â†?update â†?verify progress tracking
+- Integration test: decompose éˆ«?update éˆ«?verify progress tracking
 - Manual test: verify Plan agent output includes task status

@@ -1,98 +1,115 @@
-# My Coding Agent
+# Chovy Code
 
-一个从零实现的 AI 编程助手，参考了 Claude Code 的核心架构。
+Chovy Code is a pure JavaScript coding agent inspired by Claude Code. It supports interactive chat, one-shot runs, a terminal UI, multi-provider LLM backends, tool execution, permission modes, sessions, sub-agents, and package-level release checks.
 
-## 核心模块
+## Requirements
 
-| # | 模块 | 文件 | 说明 |
-|---|------|------|------|
-| 1 | Tool 抽象层 | `src/types/index.mjs` | 统一的工具接口和 `buildTool()` 工厂 |
-| 2 | Agent Loop | `src/services/agent-loop.mjs` | 核心 `while(true)` 循环 |
-| 3 | API 客户端 | `src/services/api-client.mjs` | 流式调用 Anthropic API |
-| 4 | 基础工具集 | `src/tools/` | Bash、FileRead、FileWrite、FileEdit、Glob、Grep |
-| 5 | 权限系统 | `src/services/permission.mjs` | allow/deny + 用户确认 |
-| 6 | Context 管理 | `src/services/context.mjs` | 消息历史 + 自动压缩 |
-| 7 | System Prompt | `src/services/system-prompt.mjs` | 动态构建系统提示词 |
-| 8 | 工具编排 | `src/services/tool-orchestration.mjs` | 只读并发 + 写入串行 |
-| 9 | 对话管理 | `src/services/conversation-store.mjs` | 对话持久化 + 删除功能 |
+- Node.js 20 or newer.
+- At least one provider API key for real model runs.
+- On Windows, Chovy resolves Git Bash, `cmd.exe`, or PowerShell for shell tools. Set `CHOVY_SHELL` to force a specific shell.
 
-## 快速开始
+## Install
 
 ```bash
-# 1. 安装依赖
 npm install
-
-# 2. 配置 API Key
 cp .env.example .env
-# 编辑 .env 填入你的 ANTHROPIC_API_KEY
+```
 
-# 3. 启动交互模式
+Set one or more API keys in `.env`:
+
+```bash
+ANTHROPIC_API_KEY=your-key
+MIMO_API_KEY=your-key
+DEEPSEEK_API_KEY=your-key
+GLM_API_KEY=your-key
+KIMI_API_KEY=your-key
+MINIMAX_API_KEY=your-key
+```
+
+## Commands
+
+```bash
 node bin/agent.mjs chat
-
-# 4. 单次执行
-node bin/agent.mjs run "创建一个 hello world 的 Python 文件"
+node bin/agent.mjs run "inspect this project and summarize risks"
+node bin/agent.mjs run "fix the bug" --mode build --permission acceptEdits
+node bin/agent.mjs tui
+node bin/agent.mjs providers
+node bin/ppt.mjs "release plan"
 ```
 
-## 交互命令
+Installed package bins:
 
-| 命令 | 说明 |
-|------|------|
-| `/help` | 显示帮助 |
-| `/clear` | 清空当前对话 |
-| `/history` | 查看对话历史 |
-| `/delete <n>` | 删除第 n 轮对话 |
-| `/delete-sel` | 交互式选择删除 |
-| `/conversations` | 列出所有对话 |
-| `/new` | 新建对话 |
-| `/save` | 保存对话 |
-| `/quit` | 退出 |
-
-## 架构说明
-
-### Agent Loop 核心流程
-
-```
-用户输入 → 构建 system prompt + messages → 调用 LLM API (streaming)
-   → 如果有 tool_use → 执行工具 → 追加 tool_result → 继续循环
-   → 如果没有 tool_use → 返回（完成）
+```bash
+chovy --help
+chovy-agent --help
+chovy-tui --help
+chovy-ppt --help
 ```
 
-### 工具执行策略
+## Provider Selection
 
-- **只读工具** (FileRead, Glob, Grep) → 并发执行
-- **写入工具** (FileWrite, FileEdit, Bash) → 串行执行
+Use `-m` or config `model` values in `provider/model` form:
 
-### Context 管理
-
-当消息 token 总量超过上下文窗口的 80% 时，自动压缩早期对话为摘要。
-
-## 文件结构
-
+```bash
+node bin/agent.mjs run "hello" -m anthropic/claude-sonnet-4-20250514
+node bin/agent.mjs run "hello" -m mimo_anthropic/mimo-v2.5-pro
+node bin/agent.mjs run "hello" -m deepseek/deepseek-chat
 ```
-chovy-code/
-├── bin/agent.mjs              # CLI 入口
-├── src/
-│   ├── types/
-│   │   ├── index.mjs          # Tool 接口定义
-│   │   └── messages.mjs       # 消息类型
-│   ├── tools/
-│   │   ├── BashTool.mjs       # Shell 命令执行
-│   │   ├── FileReadTool.mjs   # 文件读取
-│   │   ├── FileWriteTool.mjs  # 文件写入
-│   │   ├── FileEditTool.mjs   # 文件编辑
-│   │   ├── GlobTool.mjs       # 文件模式匹配
-│   │   ├── GrepTool.mjs       # 内容搜索
-│   │   └── index.mjs          # 工具注册中心
-│   └── services/
-│       ├── agent-loop.mjs     # Agent 核心循环
-│       ├── api-client.mjs     # API 流式调用
-│       ├── context.mjs        # Context 管理
-│       ├── permission.mjs     # 权限系统
-│       ├── system-prompt.mjs  # System Prompt 构建
-│       ├── tool-orchestration.mjs  # 工具编排
-│       ├── conversation-store.mjs  # 对话存储
-│       └── index.mjs          # 服务导出
-├── package.json
-├── .env.example
-└── README.md
+
+Supported built-in providers:
+
+| Provider | Protocol | Key |
+|---|---|---|
+| `anthropic` | Anthropic | `ANTHROPIC_API_KEY` |
+| `mimo_anthropic` | Anthropic-compatible | `MIMO_API_KEY` |
+| `mimo` | OpenAI-compatible | `MIMO_API_KEY` |
+| `deepseek` | OpenAI-compatible | `DEEPSEEK_API_KEY` |
+| `glm` | OpenAI-compatible | `GLM_API_KEY` |
+| `kimi` | OpenAI-compatible | `KIMI_API_KEY` |
+| `minimax` | OpenAI-compatible | `MINIMAX_API_KEY` |
+
+## Verification
+
+Run the full local release gate before publishing or packaging:
+
+```bash
+npm run verify
 ```
+
+The gate checks syntax, the full test suite, `npm audit --audit-level=moderate`, mocked provider streaming, install-from-tarball command smoke, and package contents.
+
+Run provider smoke checks directly:
+
+```bash
+npm run smoke:providers
+CHOVY_LIVE_PROVIDER_SMOKE=1 npm run smoke:providers
+node scripts/provider-smoke.mjs --live --model mimo_anthropic/mimo-v2.5-pro
+npm run smoke:providers:matrix
+node scripts/provider-smoke.mjs --matrix --strict
+```
+
+The default provider smoke path is offline and deterministic. The live path is opt-in because it uses network access and provider credits. The matrix path checks the release-supported providers, skips missing keys by default, and fails if no configured provider can be tested; add `--strict` before a market release to fail on every missing provider key.
+
+## Architecture
+
+- `bin/agent.mjs`: main CLI for chat, run, TUI forwarding, providers, sessions, and conversations.
+- `bin/tui.mjs`: full-screen terminal UI entrypoint.
+- `src/query/QueryEngine.mjs`: main runtime loop used by REPL/TUI/run.
+- `src/query/query.mjs`: shared provider stream parser.
+- `src/services/providers.mjs`: Anthropic and OpenAI-compatible provider adapters.
+- `src/services/tool-orchestration.mjs`: read-only tool parallelism and write-tool serialization.
+- `src/permissions/`: permission evaluation, path safety, and mode behavior.
+- `src/tools/`: built-in tools such as Bash, FileRead, FileWrite, FileEdit, Glob, Grep, Agent, and Compose.
+- `src/agents/`: built-in and custom sub-agent loading/runtime.
+- `src/session/`: persisted session bridge and stores.
+
+## Safety Notes
+
+- `.env` is gitignored and must not be published.
+- `acceptEdits` allows approved edit flows but still enforces path safety checks.
+- `bypass` and `--dangerously-skip-permissions` are intended only for trusted local workflows.
+- `BashTool` is destructive by default and is serialized with write tools.
+
+## Product Hardening
+
+See `docs/product-hardening-audit.md` for the current audit against the reference projects, implemented hardening work, verification evidence, and remaining maturity plan.

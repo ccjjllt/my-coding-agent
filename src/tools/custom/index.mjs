@@ -1,5 +1,5 @@
-// ============================================================
-// Custom Tools 模块 �?统一导出
+﻿// ============================================================
+// Custom Tools 妯″潡 鈥?缁熶竴瀵煎嚭
 // ============================================================
 
 export {
@@ -21,7 +21,7 @@ export {
 import { CustomToolLoader } from './CustomToolLoader.mjs'
 import { ToolExecutor } from './ToolContext.mjs'
 
-// 别名导出（兼�?tools/index.mjs 的导入）
+// 鍒悕瀵煎嚭锛堝吋瀹?tools/index.mjs 鐨勫鍏ワ級
 export const CustomToolManager = CustomToolLoader
 export const MCPToolWrapper = ToolExecutor
 export const getCustomToolManager = (opts) => new CustomToolLoader(opts)
@@ -29,12 +29,12 @@ export const getToolExecutor = (opts) => new ToolExecutor(opts)
 export const resetCustomToolManager = () => {}
 export const resetCustomTools = () => {}
 
-// 单例
+// 鍗曚緥
 let _loader = null
 let _executor = null
 
 /**
- * 获取自定义工具加载器单例
+ * 鑾峰彇鑷畾涔夊伐鍏峰姞杞藉櫒鍗曚緥
  */
 export function getCustomToolLoaderInstance(options) {
   if (!_loader) {
@@ -44,7 +44,7 @@ export function getCustomToolLoaderInstance(options) {
 }
 
 /**
- * 获取工具执行器单�? */
+ * 鑾峰彇宸ュ叿鎵ц鍣ㄥ崟渚? */
 export function getToolExecutorInstance(options) {
   if (!_executor) {
     _executor = new ToolExecutor(options)

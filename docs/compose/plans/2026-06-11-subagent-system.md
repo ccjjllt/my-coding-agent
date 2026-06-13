@@ -1,14 +1,14 @@
-# 子智能体系统实施计划
+﻿# 瀛愭櫤鑳戒綋绯荤粺瀹炴柦璁″垝
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use compose:subagent (recommended) or compose:execute to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** 实现子智能体系统，支持生命周期追踪、取消机制和后台执行�?
-**Architecture:** 创建 ActorRegistry �?SpawnManager 管理子智能体，实�?ActorTool �?WorkflowTool 提供操作接口�?
+**Goal:** 瀹炵幇瀛愭櫤鑳戒綋绯荤粺锛屾敮鎸佺敓鍛藉懆鏈熻拷韪€佸彇娑堟満鍒跺拰鍚庡彴鎵ц銆?
+**Architecture:** 鍒涘缓 ActorRegistry 鍜?SpawnManager 绠＄悊瀛愭櫤鑳戒綋锛屽疄鐜?ActorTool 鍜?WorkflowTool 鎻愪緵鎿嶄綔鎺ュ彛銆?
 **Tech Stack:** better-sqlite3, Node.js built-in `node:test` + `node:assert`
 
 ---
 
-### Task 1: ActorStore �?SQLite 存储
+### Task 1: ActorStore 鈥?SQLite 瀛樺偍
 
 **Covers:** [S3]
 
@@ -195,7 +195,7 @@ git commit -m "feat(actor): add ActorStore with SQLite storage"
 
 ---
 
-### Task 2: ActorRegistry �?Actor 注册�?
+### Task 2: ActorRegistry 鈥?Actor 娉ㄥ唽琛?
 **Covers:** [S3]
 
 **Files:**
@@ -424,7 +424,7 @@ git commit -m "feat(actor): add ActorRegistry"
 
 ---
 
-### Task 3: SpawnManager �?生成管理�?
+### Task 3: SpawnManager 鈥?鐢熸垚绠＄悊鍣?
 **Covers:** [S4]
 
 **Files:**
@@ -535,11 +535,11 @@ export class SpawnManager {
   }
 
   async spawn({ sessionId, agentType, task, description, contextMode = 'none', tools = null, background = false, parentActorId = 'main', model }) {
-    // 1. 创建会话目录
+    // 1. 鍒涘缓浼氳瘽鐩綍
     const sessionDir = join(this.baseDir, 'sessions', sessionId)
     await mkdir(sessionDir, { recursive: true })
 
-    // 2. 注册 Actor
+    // 2. 娉ㄥ唽 Actor
     const actor = await this.actorRegistry.register({
       sessionId,
       agent: agentType,
@@ -551,11 +551,11 @@ export class SpawnManager {
       tools,
     })
 
-    // 3. 写入任务文件
+    // 3. 鍐欏叆浠诲姟鏂囦欢
     const taskFile = join(sessionDir, `${actor.actorId}.md`)
     await writeFile(taskFile, `# ${agentType}: ${description}\n\n## Task\n\n${task}\n`, 'utf-8')
 
-    // 4. 后台执行（简化版�?    if (background) {
+    // 4. 鍚庡彴鎵ц锛堢畝鍖栫増锛?    if (background) {
       this.runInBackground(sessionId, actor.actorId, task, model)
     } else {
       await this.runSync(sessionId, actor.actorId, task, model)
@@ -571,7 +571,7 @@ export class SpawnManager {
     try {
       await this.actorRegistry.updateStatus(sessionId, actorId, 'running')
       
-      // 简化的执行逻辑 - 实际应调�?LLM
+      // 绠€鍖栫殑鎵ц閫昏緫 - 瀹為檯搴旇皟鐢?LLM
       await new Promise(resolve => setTimeout(resolve, 100))
       
       await this.actorRegistry.updateStatus(sessionId, actorId, 'idle', 'success')
@@ -583,7 +583,7 @@ export class SpawnManager {
   }
 
   async runInBackground(sessionId, actorId, task, model) {
-    // 异步执行，不等待完成
+    // 寮傛鎵ц锛屼笉绛夊緟瀹屾垚
     this.runSync(sessionId, actorId, task, model).catch(() => {})
   }
 
@@ -626,7 +626,7 @@ git commit -m "feat(actor): add SpawnManager"
 
 ---
 
-### Task 4: 统一导出
+### Task 4: 缁熶竴瀵煎嚭
 
 **Covers:** [S7]
 
@@ -651,7 +651,7 @@ git commit -m "feat(actor): add actor module exports"
 
 ---
 
-### Task 5: ActorTool �?Actor 工具
+### Task 5: ActorTool 鈥?Actor 宸ュ叿
 
 **Covers:** [S5]
 
@@ -725,7 +725,7 @@ export const ActorTool = buildTool({
 
         case 'list': {
           const actors = await manager.listActive()
-          const lines = actors.map(a => `${a.actor_id} ${a.status} �?${a.description}`)
+          const lines = actors.map(a => `${a.actor_id} ${a.status} 鈥?${a.description}`)
           return {
             output: lines.length ? lines.join('\n') : 'No active actors',
             metadata: { count: actors.length },
@@ -777,7 +777,7 @@ git commit -m "feat(actor): add ActorTool"
 
 ---
 
-### Task 6: WorkflowTool �?Workflow 工具
+### Task 6: WorkflowTool 鈥?Workflow 宸ュ叿
 
 **Covers:** [S6]
 
@@ -900,7 +900,7 @@ git commit -m "feat(actor): add WorkflowTool"
 
 ---
 
-### Task 7: 注册工具
+### Task 7: 娉ㄥ唽宸ュ叿
 
 **Covers:** [S7]
 
@@ -909,21 +909,21 @@ git commit -m "feat(actor): add WorkflowTool"
 
 - [ ] **Step 1: Add exports and imports**
 
-�?`src/tools/index.mjs` 中添加：
+鍦?`src/tools/index.mjs` 涓坊鍔狅細
 
 ```javascript
-// 导出
+// 瀵煎嚭
 export { ActorTool } from './ActorTool.mjs'
 export { WorkflowTool } from './WorkflowTool.mjs'
 
-// 导入
+// 瀵煎叆
 import { ActorTool } from './ActorTool.mjs'
 import { WorkflowTool } from './WorkflowTool.mjs'
 ```
 
 - [ ] **Step 2: Add to getAllTools**
 
-�?`getAllTools()` 函数中添加：
+鍦?`getAllTools()` 鍑芥暟涓坊鍔狅細
 
 ```javascript
 // AI/Actor (2)
@@ -940,7 +940,7 @@ git commit -m "feat(actor): register ActorTool and WorkflowTool"
 
 ---
 
-### Task 8: 集成测试
+### Task 8: 闆嗘垚娴嬭瘯
 
 **Covers:** [S8]
 

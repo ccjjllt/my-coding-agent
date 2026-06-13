@@ -4,6 +4,10 @@
 
 import { spawn } from 'child_process'
 
+export const MAX_HOOK_INPUT_BYTES = 1024 * 1024
+export const MAX_HOOK_OUTPUT_BYTES = 1024 * 1024
+export const MAX_HOOK_HTTP_RESPONSE_BYTES = 1024 * 1024
+
 /**
  * 默认超时（毫秒）
  */
@@ -41,15 +45,38 @@ export async function execCommandHook(hook, input, options = {}) {
   const timeout = (hook.timeout || options.timeoutMs || TOOL_HOOK_TIMEOUT_MS / 1000) * 1000
   const command = hook.command
 
+  if (typeof command !== 'string' || command.length === 0 || command.includes('\0')) {
+    return { outcome: 'error', message: 'Invalid command hook command', durationMs: 0 }
+  }
+
+  const inputPayload = JSON.stringify(input) + '\n'
+  if (Buffer.byteLength(inputPayload, 'utf-8') > MAX_HOOK_INPUT_BYTES) {
+    return {
+      outcome: 'error',
+      message: `Hook input exceeded ${MAX_HOOK_INPUT_BYTES} bytes`,
+      durationMs: 0,
+    }
+  }
+
   return new Promise((resolve) => {
     const startTime = Date.now()
     let stdout = ''
     let stderr = ''
     let resolved = false
+    let outputTruncated = false
 
     // 选择 shell
     const isWin = process.platform === 'win32'
     const shell = isWin ? 'powershell.exe' : (hook.shell || 'bash')
+    if (typeof shell !== 'string' || shell.length === 0 || shell.includes('\0')) {
+      resolve({
+        outcome: 'error',
+        message: 'Invalid command hook shell',
+        durationMs: Date.now() - startTime,
+      })
+      return
+    }
+
     const args = isWin
       ? ['-NoProfile', '-NonInteractive', '-Command', command]
       : ['-c', command]
@@ -63,22 +90,32 @@ export async function execCommandHook(hook, input, options = {}) {
         ...options.envVars,
       },
       cwd: options.cwd || process.cwd(),
+      windowsHide: true,
     })
 
     // 写入 stdin
     if (child.stdin) {
-      child.stdin.write(JSON.stringify(input) + '\n')
+      child.stdin.write(inputPayload)
       child.stdin.end()
+    }
+
+    const appendOutput = (target, data) => {
+      if (outputTruncated) return target
+      const next = target + data.toString()
+      if (Buffer.byteLength(next, 'utf-8') <= MAX_HOOK_OUTPUT_BYTES) return next
+      outputTruncated = true
+      child.kill('SIGTERM')
+      return Buffer.from(next, 'utf-8').subarray(0, MAX_HOOK_OUTPUT_BYTES).toString('utf-8')
     }
 
     // 收集 stdout
     child.stdout.on('data', (data) => {
-      stdout += data.toString()
+      stdout = appendOutput(stdout, data)
     })
 
     // 收集 stderr
     child.stderr.on('data', (data) => {
-      stderr += data.toString()
+      stderr = appendOutput(stderr, data)
     })
 
     // 超时控制
@@ -90,6 +127,7 @@ export async function execCommandHook(hook, input, options = {}) {
           outcome: 'timeout',
           message: `钩子超时（${timeout / 1000}秒）`,
           durationMs: Date.now() - startTime,
+          outputTruncated,
         })
       }
     }, timeout)
@@ -112,7 +150,9 @@ export async function execCommandHook(hook, input, options = {}) {
 
       // 退出码语义
       let outcome
-      if (code === EXIT_CODES.SUCCESS) {
+      if (outputTruncated) {
+        outcome = 'non_blocking_error'
+      } else if (code === EXIT_CODES.SUCCESS) {
         outcome = 'success'
       } else if (code === EXIT_CODES.BLOCKING_ERROR) {
         outcome = 'blocking_error'
@@ -127,6 +167,7 @@ export async function execCommandHook(hook, input, options = {}) {
         stderr: stderr.trim(),
         jsonOutput,
         durationMs,
+        outputTruncated,
       })
     })
 
@@ -157,6 +198,15 @@ export async function execHttpHook(hook, input, options = {}) {
   const timeout = (hook.timeout || HTTP_TIMEOUT_MS / 1000) * 1000
   const url = hook.url
 
+  const inputPayload = JSON.stringify(input)
+  if (Buffer.byteLength(inputPayload, 'utf-8') > MAX_HOOK_INPUT_BYTES) {
+    return {
+      outcome: 'error',
+      message: `Hook input exceeded ${MAX_HOOK_INPUT_BYTES} bytes`,
+      durationMs: 0,
+    }
+  }
+
   // 解析环境变量
   const headers = {
     'Content-Type': 'application/json',
@@ -172,18 +222,19 @@ export async function execHttpHook(hook, input, options = {}) {
     const response = await fetch(url, {
       method: 'POST',
       headers,
-      body: JSON.stringify(input),
+      body: inputPayload,
       signal: controller.signal,
     })
 
     clearTimeout(timer)
 
-    const data = await response.json().catch(() => null)
+    const { data, responseTruncated } = await readBoundedJsonResponse(response)
 
     return {
       outcome: response.ok ? 'success' : 'non_blocking_error',
       status: response.status,
       data,
+      responseTruncated,
       durationMs: Date.now() - startTime,
     }
   } catch (err) {
@@ -295,10 +346,61 @@ export function parseHookDecision(result) {
 function interpolateHeaders(headers, allowedVars) {
   const result = {}
   for (const [key, value] of Object.entries(headers)) {
+    if (typeof value !== 'string') continue
     result[key] = value.replace(/\$([A-Z_][A-Z0-9_]*)/g, (_, varName) => {
       if (allowedVars.length > 0 && !allowedVars.includes(varName)) return ''
       return process.env[varName] || ''
     })
   }
   return result
+}
+
+async function readBoundedJsonResponse(response) {
+  const reader = response.body?.getReader?.()
+  if (!reader) {
+    const text = await response.text().catch(() => '')
+    return parseBoundedJsonText(text)
+  }
+
+  const chunks = []
+  let total = 0
+  let responseTruncated = false
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      total += value.byteLength
+      if (total > MAX_HOOK_HTTP_RESPONSE_BYTES) {
+        const remaining = Math.max(0, MAX_HOOK_HTTP_RESPONSE_BYTES - (total - value.byteLength))
+        if (remaining > 0) chunks.push(value.slice(0, remaining))
+        responseTruncated = true
+        await reader.cancel().catch(() => {})
+        break
+      }
+      chunks.push(value)
+    }
+  } catch {
+    return { data: null, responseTruncated }
+  }
+
+  const size = chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0)
+  const bytes = new Uint8Array(size)
+  let offset = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+
+  const text = new TextDecoder().decode(bytes)
+  const parsed = parseBoundedJsonText(text)
+  return { ...parsed, responseTruncated }
+}
+
+function parseBoundedJsonText(text) {
+  try {
+    return { data: JSON.parse(text), responseTruncated: false }
+  } catch {
+    return { data: null, responseTruncated: false }
+  }
 }

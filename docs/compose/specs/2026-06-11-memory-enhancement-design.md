@@ -1,36 +1,36 @@
-# 记忆系统增强 �?设计规范
+﻿# 璁板繂绯荤粺澧炲己 鈥?璁捐瑙勮寖
 
-## [S1] 问题
+## [S1] 闂
 
-现有记忆系统只支持简单的 SQLite 存储�?Markdown 文件，缺少：
-- FTS5 全文搜索（当前使�?LIKE 查询，效率低�?- 会话检查点（无法保存和恢复会话状态）
-- 临时笔记区（agent 无法记录临时想法�?- 任务进展追踪（缺少逐任务日志）
-- 记忆范围和类型分�?
-## [S2] 解决方案
+鐜版湁璁板繂绯荤粺鍙敮鎸佺畝鍗曠殑 SQLite 瀛樺偍鍜?Markdown 鏂囦欢锛岀己灏戯細
+- FTS5 鍏ㄦ枃鎼滅储锛堝綋鍓嶄娇鐢?LIKE 鏌ヨ锛屾晥鐜囦綆锛?- 浼氳瘽妫€鏌ョ偣锛堟棤娉曚繚瀛樺拰鎭㈠浼氳瘽鐘舵€侊級
+- 涓存椂绗旇鍖猴紙agent 鏃犳硶璁板綍涓存椂鎯虫硶锛?- 浠诲姟杩涘睍杩借釜锛堢己灏戦€愪换鍔℃棩蹇楋級
+- 璁板繂鑼冨洿鍜岀被鍨嬪垎绫?
+## [S2] 瑙ｅ喅鏂规
 
-参�?MiMo-Code 项目，扩展现有系统：
+鍙傝€?MiMo-Code 椤圭洰锛屾墿灞曠幇鏈夌郴缁燂細
 
-### 文件结构
+### 鏂囦欢缁撴瀯
 
 ```
 .claude/memory/
-├── global/
-�?  └── MEMORY.md              # 全局用户偏好
-├── projects/
-�?  └── {project_hash}/
-�?      └── MEMORY.md          # 项目特定知识
-├── sessions/
-�?  └── {session_id}/
-�?      ├── checkpoint.md      # 会话检查点
-�?      ├── notes.md           # 临时笔记
-�?      └── tasks/
-�?          └── {task_id}/
-�?              └── progress.md # 任务进展
+鈹溾攢鈹€ global/
+鈹?  鈹斺攢鈹€ MEMORY.md              # 鍏ㄥ眬鐢ㄦ埛鍋忓ソ
+鈹溾攢鈹€ projects/
+鈹?  鈹斺攢鈹€ {project_hash}/
+鈹?      鈹斺攢鈹€ MEMORY.md          # 椤圭洰鐗瑰畾鐭ヨ瘑
+鈹溾攢鈹€ sessions/
+鈹?  鈹斺攢鈹€ {session_id}/
+鈹?      鈹溾攢鈹€ checkpoint.md      # 浼氳瘽妫€鏌ョ偣
+鈹?      鈹溾攢鈹€ notes.md           # 涓存椂绗旇
+鈹?      鈹斺攢鈹€ tasks/
+鈹?          鈹斺攢鈹€ {task_id}/
+鈹?              鈹斺攢鈹€ progress.md # 浠诲姟杩涘睍
 ```
 
-## [S3] FTS5 全文搜索
+## [S3] FTS5 鍏ㄦ枃鎼滅储
 
-### 数据库表
+### 鏁版嵁搴撹〃
 
 ```sql
 CREATE TABLE IF NOT EXISTS memory_index (
@@ -55,143 +55,143 @@ CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
 )
 ```
 
-### 记忆范围（Scope�?
-- `global` �?跨项目用户偏�?- `projects` �?项目特定知识
-- `sessions` �?会话特定数据（检查点、笔记）
-- `cc` �?Claude Code 兼容
+### 璁板繂鑼冨洿锛圫cope锛?
+- `global` 鈥?璺ㄩ」鐩敤鎴峰亸濂?- `projects` 鈥?椤圭洰鐗瑰畾鐭ヨ瘑
+- `sessions` 鈥?浼氳瘽鐗瑰畾鏁版嵁锛堟鏌ョ偣銆佺瑪璁帮級
+- `cc` 鈥?Claude Code 鍏煎
 
-### 记忆类型（Type�?
-- `memory` �?项目记忆（MEMORY.md�?- `checkpoint` �?会话检查点
-- `progress` �?任务进展
-- `notes` �?临时笔记
-- `free` �?自由格式
+### 璁板繂绫诲瀷锛圱ype锛?
+- `memory` 鈥?椤圭洰璁板繂锛圡EMORY.md锛?- `checkpoint` 鈥?浼氳瘽妫€鏌ョ偣
+- `progress` 鈥?浠诲姟杩涘睍
+- `notes` 鈥?涓存椂绗旇
+- `free` 鈥?鑷敱鏍煎紡
 
-### 搜索算法
+### 鎼滅储绠楁硶
 
-1. 使用 FTS5 MATCH 查询
-2. BM25 排序（分数越低越好，转换为越高越好）
-3. 支持范围过滤（scope、scope_id、type�?4. 相对分数过滤（丢弃低于最高分 15% 的结果）
+1. 浣跨敤 FTS5 MATCH 鏌ヨ
+2. BM25 鎺掑簭锛堝垎鏁拌秺浣庤秺濂斤紝杞崲涓鸿秺楂樿秺濂斤級
+3. 鏀寔鑼冨洿杩囨护锛坰cope銆乻cope_id銆乼ype锛?4. 鐩稿鍒嗘暟杩囨护锛堜涪寮冧綆浜庢渶楂樺垎 15% 鐨勭粨鏋滐級
 
-## [S4] 检查点系统
+## [S4] 妫€鏌ョ偣绯荤粺
 
-### 检查点格式
+### 妫€鏌ョ偣鏍煎紡
 
 ```markdown
 # Session Checkpoint
 
 ## Active Intent
-[当前正在做什么]
+[褰撳墠姝ｅ湪鍋氫粈涔圿
 
 ## Next Action
-[下一步计划]
+[涓嬩竴姝ヨ鍒抅
 
 ## Directives
-[重要规则和约束]
+[閲嶈瑙勫垯鍜岀害鏉焆
 
 ## Task Tree
-[任务分解和状态]
+[浠诲姟鍒嗚В鍜岀姸鎬乚
 
 ## Current Work
-[当前工作细节]
+[褰撳墠宸ヤ綔缁嗚妭]
 
 ## Files
-[相关文件列表]
+[鐩稿叧鏂囦欢鍒楄〃]
 
 ## Learnings
-[学到的经验]
+[瀛﹀埌鐨勭粡楠宂
 
 ## Errors
-[遇到的错误]
+[閬囧埌鐨勯敊璇痌
 
 ## Live Resources
-[活跃资源链接]
+[娲昏穬璧勬簮閾炬帴]
 
 ## Design Decisions
-[设计决策]
+[璁捐鍐崇瓥]
 
 ## Open Notes
-[未完成的笔记]
+[鏈畬鎴愮殑绗旇]
 ```
 
-### 工具
+### 宸ュ叿
 
-- `CheckpointSave` �?保存当前状态到检查点
-- `CheckpointLoad` �?加载最近的检查点
+- `CheckpointSave` 鈥?淇濆瓨褰撳墠鐘舵€佸埌妫€鏌ョ偣
+- `CheckpointLoad` 鈥?鍔犺浇鏈€杩戠殑妫€鏌ョ偣
 
-## [S5] 笔记系统
+## [S5] 绗旇绯荤粺
 
-### 文件
+### 鏂囦欢
 
 `.claude/memory/sessions/{session_id}/notes.md`
 
-### 工具
+### 宸ュ叿
 
-- `NoteWrite` �?写入笔记（追加模式）
-- `NoteRead` �?读取笔记内容
-- `NoteClear` �?清空笔记
+- `NoteWrite` 鈥?鍐欏叆绗旇锛堣拷鍔犳ā寮忥級
+- `NoteRead` 鈥?璇诲彇绗旇鍐呭
+- `NoteClear` 鈥?娓呯┖绗旇
 
-### 行为
+### 琛屼负
 
-- 笔记在会话内临时记录
-- 会话结束后保留到文件
-- 新会话开始时自动清空
+- 绗旇鍦ㄤ細璇濆唴涓存椂璁板綍
+- 浼氳瘽缁撴潫鍚庝繚鐣欏埌鏂囦欢
+- 鏂颁細璇濆紑濮嬫椂鑷姩娓呯┖
 
-## [S6] 任务进展系统
+## [S6] 浠诲姟杩涘睍绯荤粺
 
-### 文件结构
+### 鏂囦欢缁撴瀯
 
 ```
 .claude/memory/sessions/{session_id}/tasks/
-├── T1/
-�?  └── progress.md
-├── T2/
-�?  └── progress.md
-└── ...
+鈹溾攢鈹€ T1/
+鈹?  鈹斺攢鈹€ progress.md
+鈹溾攢鈹€ T2/
+鈹?  鈹斺攢鈹€ progress.md
+鈹斺攢鈹€ ...
 ```
 
-### 进展格式
+### 杩涘睍鏍煎紡
 
 ```markdown
-# Task T1: [任务标题]
+# Task T1: [浠诲姟鏍囬]
 
 ## Status: in_progress
 
 ## Progress
-- [x] Step 1: 完成
-- [ ] Step 2: 进行�?- [ ] Step 3: 待开�?
+- [x] Step 1: 瀹屾垚
+- [ ] Step 2: 杩涜涓?- [ ] Step 3: 寰呭紑濮?
 ## Notes
-[任务相关笔记]
+[浠诲姟鐩稿叧绗旇]
 
 ## Decisions
-[任务相关决策]
+[浠诲姟鐩稿叧鍐崇瓥]
 ```
 
-### 工具
+### 宸ュ叿
 
-- `TaskProgress` �?更新任务进展
+- `TaskProgress` 鈥?鏇存柊浠诲姟杩涘睍
 
-## [S7] 文件变更
+## [S7] 鏂囦欢鍙樻洿
 
-| 文件 | 变更 |
+| 鏂囦欢 | 鍙樻洿 |
 |------|------|
-| `src/memory/MemoryStore.mjs` | 添加 FTS5 索引�?reconcile |
-| `src/memory/CheckpointManager.mjs` | **新建** �?检查点管理 |
-| `src/memory/NotesManager.mjs` | **新建** �?笔记管理 |
-| `src/memory/TaskProgressManager.mjs` | **新建** �?任务进展管理 |
-| `src/tools/CheckpointSaveTool.mjs` | **新建** �?保存检查点 |
-| `src/tools/CheckpointLoadTool.mjs` | **新建** �?加载检查点 |
-| `src/tools/NoteWriteTool.mjs` | **新建** �?写入笔记 |
-| `src/tools/NoteReadTool.mjs` | **新建** �?读取笔记 |
-| `src/tools/TaskProgressTool.mjs` | **新建** �?更新任务进展 |
-| `src/tools/MemorySearchTool.mjs` | 升级�?FTS5 搜索 |
-| `src/tools/index.mjs` | 注册新工�?|
-| `src/query/QueryEngine.mjs` | 加载检查点和笔记到上下�?|
+| `src/memory/MemoryStore.mjs` | 娣诲姞 FTS5 绱㈠紩鍜?reconcile |
+| `src/memory/CheckpointManager.mjs` | **鏂板缓** 鈥?妫€鏌ョ偣绠＄悊 |
+| `src/memory/NotesManager.mjs` | **鏂板缓** 鈥?绗旇绠＄悊 |
+| `src/memory/TaskProgressManager.mjs` | **鏂板缓** 鈥?浠诲姟杩涘睍绠＄悊 |
+| `src/tools/CheckpointSaveTool.mjs` | **鏂板缓** 鈥?淇濆瓨妫€鏌ョ偣 |
+| `src/tools/CheckpointLoadTool.mjs` | **鏂板缓** 鈥?鍔犺浇妫€鏌ョ偣 |
+| `src/tools/NoteWriteTool.mjs` | **鏂板缓** 鈥?鍐欏叆绗旇 |
+| `src/tools/NoteReadTool.mjs` | **鏂板缓** 鈥?璇诲彇绗旇 |
+| `src/tools/TaskProgressTool.mjs` | **鏂板缓** 鈥?鏇存柊浠诲姟杩涘睍 |
+| `src/tools/MemorySearchTool.mjs` | 鍗囩骇涓?FTS5 鎼滅储 |
+| `src/tools/index.mjs` | 娉ㄥ唽鏂板伐鍏?|
+| `src/query/QueryEngine.mjs` | 鍔犺浇妫€鏌ョ偣鍜岀瑪璁板埌涓婁笅鏂?|
 
-## [S8] 测试策略
+## [S8] 娴嬭瘯绛栫暐
 
-- FTS5 搜索测试
-- 检查点保存/加载测试
-- 笔记写入/读取/清空测试
-- 任务进展更新测试
-- Reconcile 测试
-- 集成测试：完整的记忆流程
+- FTS5 鎼滅储娴嬭瘯
+- 妫€鏌ョ偣淇濆瓨/鍔犺浇娴嬭瘯
+- 绗旇鍐欏叆/璇诲彇/娓呯┖娴嬭瘯
+- 浠诲姟杩涘睍鏇存柊娴嬭瘯
+- Reconcile 娴嬭瘯
+- 闆嗘垚娴嬭瘯锛氬畬鏁寸殑璁板繂娴佺▼

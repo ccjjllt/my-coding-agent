@@ -12,10 +12,13 @@ import {
   detectType,
   fromClaudeConfig,
   validateConfig,
+  MAX_MCP_COMMAND_PART_LENGTH,
 } from './MCPConfig.mjs'
 import {
   MCPClientStatus,
   MCPClient,
+  MAX_MCP_REQUEST_BYTES,
+  MAX_MCP_STDOUT_BUFFER_BYTES,
 } from './MCPClient.mjs'
 import {
   MCPManager,
@@ -84,6 +87,28 @@ describe('MCPConfig', () => {
     const invalid = validateConfig({ name: 'test' })
     assert.strictEqual(invalid.valid, false)
   })
+  it('rejects unsafe local command and environment boundaries', () => {
+    assert.throws(
+      () => fromConfig('bad', { command: ['node', 42] }),
+      /command part 1 must be a string/
+    )
+    assert.throws(
+      () => fromConfig('bad', { command: [''] }),
+      /command executable must not be empty/
+    )
+    assert.throws(
+      () => fromConfig('bad', { command: ['node', 'x'.repeat(MAX_MCP_COMMAND_PART_LENGTH + 1)] }),
+      /command part 1 is too long/
+    )
+    assert.throws(
+      () => fromConfig('bad', { command: ['node'], environment: { 'BAD-NAME': 'x' } }),
+      /environment key "BAD-NAME" is invalid/
+    )
+    assert.throws(
+      () => fromConfig('bad', { command: ['node'], environment: { OK: 1 } }),
+      /environment value for "OK" must be a string/
+    )
+  })
 })
 
 describe('MCPClient', () => {
@@ -115,6 +140,52 @@ describe('MCPClient', () => {
       command: ['echo'],
     })
     await assert.rejects(() => client.callTool('test'), /not connected/)
+  })
+  it('rejects oversized MCP requests before writing to stdin', async () => {
+    let wrote = false
+    const client = new MCPClient({
+      name: 'test',
+      type: MCPServerType.LOCAL,
+      command: ['node'],
+    })
+    client.process = {
+      stdin: {
+        writable: true,
+        write: () => { wrote = true },
+      },
+    }
+
+    await assert.rejects(
+      () => client._request('tools/call', { payload: 'x'.repeat(MAX_MCP_REQUEST_BYTES) }),
+      /MCP request exceeded/
+    )
+    assert.strictEqual(wrote, false)
+    assert.strictEqual(client._pendingRequests.size, 0)
+  })
+
+  it('fails pending requests and kills the process when stdout buffer grows too large', async () => {
+    let killed = false
+    const client = new MCPClient({
+      name: 'test',
+      type: MCPServerType.LOCAL,
+      command: ['node'],
+      timeout: 60_000,
+    })
+    client.process = {
+      kill: () => { killed = true },
+      stdin: {
+        writable: true,
+        write: (_payload, cb) => cb?.(),
+      },
+    }
+
+    const pending = client._request('tools/list')
+    client._handleData('x'.repeat(MAX_MCP_STDOUT_BUFFER_BYTES + 1))
+
+    await assert.rejects(pending, /MCP stdout buffer exceeded/)
+    assert.strictEqual(killed, true)
+    assert.strictEqual(client._pendingRequests.size, 0)
+    assert.strictEqual(client.status, MCPClientStatus.ERROR)
   })
 })
 

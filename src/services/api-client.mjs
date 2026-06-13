@@ -43,7 +43,7 @@ export async function* streamQuery({
     system: systemPrompt,
     messages,
     tools: apiTools,
-  })
+  }, { signal })
 
   let currentContent = []
   let currentRole = 'assistant'

@@ -2,7 +2,7 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'fs'
 import { join } from 'path'
-import { homedir, tmpdir } from 'os'
+import { tmpdir } from 'os'
 
 import { AgentLoader } from '../agents/AgentLoader.mjs'
 import { CommandLoader } from '../commands/CommandLoader.mjs'
@@ -112,14 +112,15 @@ describe('MiMo custom tools', () => {
 
 describe('MiMo template and config behavior', () => {
   it('resolves home file references in command templates', async () => {
-    const file = join(homedir(), `mimo-template-${Date.now()}.txt`)
-    writeFileSync(file, 'Home content here')
+    const homeDir = mkdtempSync(join(tmpdir(), 'mimo-template-home-'))
+    const file = join(homeDir, `mimo-template-${Date.now()}.txt`)
     try {
-      const template = new CommandTemplate({ silent: true })
+      writeFileSync(file, 'Home content here')
+      const template = new CommandTemplate({ silent: true, homeDir })
       const result = await template.process(`Check @~/${file.split(/[\\/]/).pop()}`)
       assert.ok(result.includes('Home content here'))
     } finally {
-      rmSync(file, { force: true })
+      rmSync(homeDir, { recursive: true, force: true })
     }
   })
 

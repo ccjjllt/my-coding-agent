@@ -10,6 +10,10 @@ export const MCPServerType = {
   REMOTE: 'remote',
 }
 
+export const MAX_MCP_COMMAND_PARTS = 128
+export const MAX_MCP_COMMAND_PART_LENGTH = 8192
+export const MAX_MCP_ENV_VALUE_LENGTH = 32768
+
 /**
  * MCP 配置 Schema
  * @typedef {Object} MCPConfig
@@ -59,13 +63,13 @@ export function fromLocalConfig(name, config) {
 
   // 支持字符串或数组格式
   const args = Array.isArray(config.args) ? config.args : []
-  const cmdArray = Array.isArray(command) ? command : [command, ...args]
+  const cmdArray = normalizeCommandArray(name, command, args)
 
   return {
     name,
     type: MCPServerType.LOCAL,
     command: cmdArray,
-    environment: config.environment || config.env,
+    environment: normalizeEnvironment(name, config.environment || config.env),
     enabled: config.disabled !== true && config.enabled !== false,
     timeout: config.timeout,
   }
@@ -127,7 +131,7 @@ export function fromClaudeConfig(name, config) {
 
   const args = Array.isArray(config.args) ? config.args : []
   const enabled = config.disabled !== true && config.enabled !== false
-  const environment = config.environment || config.env
+  const environment = normalizeEnvironment(name, config.environment || config.env)
   const timeout = typeof config.timeout === 'number' ? config.timeout : undefined
 
   // 本地服务�
@@ -135,7 +139,7 @@ export function fromClaudeConfig(name, config) {
     return {
       name,
       type: MCPServerType.LOCAL,
-      command: [config.command, ...args],
+      command: normalizeCommandArray(name, config.command, args),
       environment,
       enabled,
       timeout,
@@ -177,6 +181,18 @@ export function validateConfig(config) {
   if (config.type === MCPServerType.LOCAL) {
     if (!config.command || !Array.isArray(config.command) || config.command.length === 0) {
       errors.push('Local MCP server must have a command array')
+    } else {
+      try {
+        normalizeCommandArray(config.name || 'mcp', config.command, [])
+      } catch (err) {
+        errors.push(err.message)
+      }
+    }
+
+    try {
+      normalizeEnvironment(config.name || 'mcp', config.environment)
+    } catch (err) {
+      errors.push(err.message)
     }
   }
 
@@ -187,4 +203,55 @@ export function validateConfig(config) {
   }
 
   return { valid: errors.length === 0, errors }
+}
+
+function normalizeCommandArray(name, command, args = []) {
+  const cmdArray = Array.isArray(command) ? command : [command, ...args]
+  if (cmdArray.length === 0) {
+    throw new Error(`Local MCP server "${name}" requires a command`)
+  }
+  if (cmdArray.length > MAX_MCP_COMMAND_PARTS) {
+    throw new Error(`Local MCP server "${name}" command has too many arguments`)
+  }
+
+  return cmdArray.map((part, index) => {
+    if (typeof part !== 'string') {
+      throw new Error(`Local MCP server "${name}" command part ${index} must be a string`)
+    }
+    if (index === 0 && part.trim() === '') {
+      throw new Error(`Local MCP server "${name}" command executable must not be empty`)
+    }
+    if (part.includes('\0')) {
+      throw new Error(`Local MCP server "${name}" command part ${index} contains a NUL byte`)
+    }
+    if (part.length > MAX_MCP_COMMAND_PART_LENGTH) {
+      throw new Error(`Local MCP server "${name}" command part ${index} is too long`)
+    }
+    return part
+  })
+}
+
+function normalizeEnvironment(name, environment) {
+  if (environment === undefined || environment === null) return undefined
+  if (typeof environment !== 'object' || Array.isArray(environment)) {
+    throw new Error(`Local MCP server "${name}" environment must be an object`)
+  }
+
+  const normalized = {}
+  for (const [key, value] of Object.entries(environment)) {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) {
+      throw new Error(`Local MCP server "${name}" environment key "${key}" is invalid`)
+    }
+    if (typeof value !== 'string') {
+      throw new Error(`Local MCP server "${name}" environment value for "${key}" must be a string`)
+    }
+    if (value.includes('\0')) {
+      throw new Error(`Local MCP server "${name}" environment value for "${key}" contains a NUL byte`)
+    }
+    if (value.length > MAX_MCP_ENV_VALUE_LENGTH) {
+      throw new Error(`Local MCP server "${name}" environment value for "${key}" is too long`)
+    }
+    normalized[key] = value
+  }
+  return normalized
 }

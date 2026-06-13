@@ -127,7 +127,10 @@ export function isReadOnlyCommand(command) {
     'wget --spider',
   ]
 
-  return readOnlyPrefixes.some(prefix => cmd.startsWith(prefix))
+  return readOnlyPrefixes.some(prefix => {
+    if (cmd === prefix) return true
+    return cmd.startsWith(`${prefix} `)
+  })
 }
 
 /**

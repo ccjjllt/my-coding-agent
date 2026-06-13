@@ -2,6 +2,13 @@
 // Swarm 运行器 — 后端检测 + 队友执行
 // ============================================================
 
+import { spawnSync } from 'child_process'
+
+function hasTmux() {
+  const result = spawnSync('tmux', ['-V'], { stdio: ['ignore', 'ignore', 'ignore'], timeout: 3000 })
+  return result.status === 0
+}
+
 /**
  * 后端类型
  */
@@ -20,14 +27,12 @@ export const BACKEND_TYPES = ['in-process', 'tmux', 'iterm2']
 export async function detectBackend() {
   // 检查 tmux
   try {
-    const { execSync } = require('child_process')
     const tmuxEnv = process.env.TMUX
     if (tmuxEnv) {
       return 'tmux'
     }
     // 检查 tmux 是否安装
-    execSync('tmux -V', { stdio: ['pipe', 'pipe', 'pipe'], timeout: 3000 })
-    return 'tmux'
+    if (hasTmux()) return 'tmux'
   } catch {}
 
   // 默认 in-process
@@ -39,13 +44,7 @@ export async function detectBackend() {
  * @returns {boolean}
  */
 export function isTmuxAvailable() {
-  try {
-    const { execSync } = require('child_process')
-    execSync('tmux -V', { stdio: ['pipe', 'pipe', 'pipe'], timeout: 3000 })
-    return true
-  } catch {
-    return false
-  }
+  try { return hasTmux() } catch { return false }
 }
 
 /**

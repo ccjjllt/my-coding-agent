@@ -24,7 +24,7 @@ import { findConfiguredProvider, PROVIDERS } from '../services/providers.mjs'
  * setup() — 启动初始化
  *
  * 流程：
- * 1. 检查 Node.js 版本（≥18）
+ * 1. 检查 Node.js 版本（>=20）
  * 2. 检查 Git 可用性
  * 3. 设置项目根目录和会话 ID
  * 4. 初始化会话内存

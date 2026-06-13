@@ -1,12 +1,12 @@
-// ============================================================
-// Claude Code 风格 REPL — 使用 QueryEngine
+﻿// ============================================================
+// Claude Code 椋庢牸 REPL 鈥?浣跨敤 QueryEngine
 // ============================================================
 
 import { createInterface } from 'readline'
 import { writeFile, readFile, access, mkdir } from 'fs/promises'
 import { join } from 'path'
-import { execSync } from 'child_process'
 import { c, box, cursor, color, getTerminalWidth } from '../utils/ansi.mjs'
+import { copyToClipboard } from '../utils/clipboard.mjs'
 import { renderToolUse, renderToolResult, renderHeader } from '../utils/render.mjs'
 import { selectList, confirm } from '../utils/selector.mjs'
 import { QueryEngine } from '../query/QueryEngine.mjs'
@@ -23,12 +23,34 @@ import { assembleToolPool } from '../tools/index.mjs'
 import { getModeRegistry } from '../modes/index.mjs'
 import { BUILTIN_COMMANDS, listCommandsByCategory, normalizeCommandName } from '../tui/CommandCatalog.mjs'
 import { getEventBus } from '../bus/index.mjs'
+import { runGitDiff } from '../git/safeDiff.mjs'
 
-function renderWorkerEvent(type, data = {}) {
+export function renderWorkerEvent(type, data = {}) {
   const label = data.actorId || data.agentType || 'worker'
   if (type === 'start') return `${c.gray('[worker]')} ${c.cyan(label)} ${c.gray('started')} ${data.description ? c.gray('- ' + data.description) : ''}`
-  if (type === 'error') return `${c.gray('[worker]')} ${c.red(label)} ${c.gray('failed')} ${data.error ? c.red(': ' + data.error) : ''}`
+  if (type === 'error') return `${c.gray('[worker]')} ${c.red(label)} ${c.gray(`failed${data.error ? ': ' + data.error : ''}`)}`
+  if (type === 'cancelled') return `${c.gray('[worker]')} ${c.yellow(label)} ${c.gray(`cancelled${data.error ? ': ' + data.error : ''}`)}`
   return `${c.gray('[worker]')} ${c.green(label)} ${c.gray('done')} ${data.toolCalls ? c.gray(` tools:${data.toolCalls}`) : ''}`
+}
+
+export function renderEngineStatusEvent(event) {
+  const data = event?.data || {}
+  switch (event?.type) {
+    case 'context_blocked':
+      return c.red(`Context blocked: ${data.message || 'context limit reached'}`)
+    case 'compact_failed':
+      return c.yellow('Context compaction failed; continuing with the current transcript')
+    case 'token_warning':
+      return c.yellow(`Context ${data.level || 'warning'}: ${data.percent ?? '?'}%`)
+    case 'aborted':
+      return c.yellow(`Turn cancelled: ${data.reason || 'aborted'}`)
+    case 'max_turns_reached':
+      return c.red(`Max turns reached: ${data.maxTurns}`)
+    case 'goal_continue':
+      return c.gray(`Continuing goal: ${data.reason || 'next turn requested'}`)
+    default:
+      return null
+  }
 }
 
 export class REPL {
@@ -45,7 +67,7 @@ export class REPL {
       workMode: this.currentMode,
       maxTokens: options.maxTokens || 8192,
       permissionCtx: options.permissionCtx,
-      // 5 层 prompt
+      // 5 灞?prompt
       overrideSystemPrompt: options.overrideSystemPrompt,
       coordinatorPrompt: options.coordinatorPrompt,
       agentPrompt: options.agentPrompt,
@@ -195,12 +217,22 @@ export class REPL {
           case 'turn_complete':
             break
           case 'compact_start':
-            process.stdout.write(`\n${c.gray('📦 Compacting...')}\n`)
+            process.stdout.write(`\n${c.gray('馃摝 Compacting...')}\n`)
             this.startSpinner()
             break
           case 'compact_end':
             this.stopSpinner()
             break
+          case 'compact_failed':
+          case 'context_blocked':
+          case 'token_warning':
+          case 'aborted':
+          case 'max_turns_reached':
+          case 'goal_continue': {
+            const status = renderEngineStatusEvent(event)
+            if (status) process.stdout.write(`\n${status}\n`)
+            break
+          }
           case 'token_estimate':
             break
           case 'usage':
@@ -215,7 +247,7 @@ export class REPL {
     this.stopSpinner()
     this.isRunning = false
 
-    // Token 摘要
+    // Token 鎽樿
     const dur = ((Date.now() - turnStart) / 1000).toFixed(1)
     const stats = this.engine.getStats()
     const ctx = this.engine.getTokenUsage()
@@ -265,6 +297,7 @@ export class REPL {
       this.eventBus.subscribe('coordinator:worker:start', show('start')),
       this.eventBus.subscribe('coordinator:worker:end', show('end')),
       this.eventBus.subscribe('coordinator:worker:error', show('error')),
+      this.eventBus.subscribe('coordinator:worker:cancelled', show('cancelled')),
     ]
   }
 
@@ -291,7 +324,7 @@ export class REPL {
     if (this.isRunning) {
       this.engine.abort()
       this.stopSpinner()
-      process.stdout.write(c.yellow('\n\n⚡ Interrupted\n\n'))
+      process.stdout.write(c.yellow('\n\n鈿?Interrupted\n\n'))
     } else {
       process.stdout.write('\n')
     }
@@ -304,12 +337,12 @@ export class REPL {
     this.workerUnsubscribers = []
     await this.persistSession()
     this.sessionBridge.close()
-    console.log(c.gray('\nGoodbye! 👋\n'))
+    console.log(c.gray('\nGoodbye! 馃憢\n'))
     process.exit(0)
   }
 
   // ================================================================
-  // 命令注册
+  // 鍛戒护娉ㄥ唽
   // ================================================================
   buildCommands() {
     const commands = {}
@@ -340,7 +373,7 @@ export class REPL {
   }
 
   // ================================================================
-  // 命令实现
+  // 鍛戒护瀹炵幇
   // ================================================================
 
   cmdHelp() {
@@ -366,7 +399,7 @@ export class REPL {
       ? { id: this.currentSession.id, title: this.currentSession.title, messages: [] }
       : null
     await this.persistSession()
-    console.log(c.green('\n✓ Cleared\n'))
+    console.log(c.green('\n鉁?Cleared\n'))
   }
 
   async cmdNew() {
@@ -376,17 +409,17 @@ export class REPL {
     this.engine.sessionId = this.currentSession.id
     this.engine.clear()
     this.currentConv = { id: this.currentSession.id, title: this.currentSession.title, messages: [] }
-    console.log(c.green(`\n✓ New session: ${this.currentSession.id}\n`))
+    console.log(c.green(`\n鉁?New session: ${this.currentSession.id}\n`))
   }
 
   async cmdCompact(instr) {
     const u = this.engine.getTokenUsage()
-    console.log(c.gray(`\n📦 Compacting (${fmtTk(u.used)}, ${u.percent}%)...`))
+    console.log(c.gray(`\n馃摝 Compacting (${fmtTk(u.used)}, ${u.percent}%)...`))
     const before = u.used
     await this.engine._autoCompact(this.engine.getMessages())
     const after = this.engine.getTokenUsage()
     await this.persistSession()
-    console.log(c.green(`  ✓ ${fmtTk(before)} → ${fmtTk(after.used)} (${after.percent}%)\n`))
+    console.log(c.green(`  鉁?${fmtTk(before)} 鈫?${fmtTk(after.used)} (${after.percent}%)\n`))
   }
 
   cmdHistory() {
@@ -402,7 +435,7 @@ export class REPL {
       } else if (m.type === 'assistant') {
         const txt = m.content.filter(b => b.type === 'text').map(b => b.text).join('').replace(/\n/g, ' ').slice(0, 80)
         const tools = m.content.filter(b => b.type === 'tool_use')
-        console.log(`  ${c.green('  ↳')} ${txt}${tools.length ? c.gray(` [${tools.map(t=>t.name)}]`) : ''}`)
+        console.log(`  ${c.green('  ->')} ${txt}${tools.length ? c.gray(` [${tools.map(t=>t.name)}]`) : ''}`)
       }
     }
     console.log()
@@ -421,14 +454,14 @@ export class REPL {
       }
     }
     const sel = await selectList(turns.map(t => `Turn ${t.num}: ${t.text}`), {
-      title: 'Select to delete (↑↓ Space Enter)', multiSelect: true, maxVisible: Math.min(turns.length, 15),
+      title: 'Select to delete (鈫戔啌 Space Enter)', multiSelect: true, maxVisible: Math.min(turns.length, 15),
     })
     if (!sel?.length) { console.log(c.gray('\nCancelled\n')); return }
     const ok = await confirm(`Delete turn ${sel.map(i => turns[i].num).join(', ')}?`)
     if (!ok) { console.log(c.gray('\nCancelled\n')); return }
     let d = 0
     for (const i of sel.sort((a,b) => b-a)) { if (this.engine.deleteTurn(turns[i].num)) d++ }
-    console.log(c.green(`\n✓ Deleted ${d}\n`))
+    console.log(c.green(`\n鉁?Deleted ${d}\n`))
   }
 
   async cmdModel(name) {
@@ -443,7 +476,7 @@ export class REPL {
     this.engine.provider = r.provider
     this.engine.model = r.model
     this.engine.providerKey = r.providerKey
-    console.log(c.green(`\n✓ ${r.provider.name} / ${r.model}\n`))
+    console.log(c.green(`\n鉁?${r.provider.name} / ${r.model}\n`))
   }
 
   cmdProvider() {
@@ -460,7 +493,7 @@ export class REPL {
     console.log(c.yellow('\nProviders:'))
     for (const [k, p] of Object.entries(PROVIDERS)) {
       const h = !!process.env[p.apiKeyEnv]
-      console.log(`  ${h ? c.green('✓') : c.red('✗')} ${c.cyan(k.padEnd(16))} ${p.name.padEnd(18)} ${c.gray(`ctx:${fmtTk(p.contextWindow||120000)}`)}`)
+      console.log(`  ${h ? c.green('[ok]') : c.red('[missing]')} ${c.cyan(k.padEnd(16))} ${p.name.padEnd(18)} ${c.gray(`ctx:${fmtTk(p.contextWindow||120000)}`)}`)
     }
     console.log()
   }
@@ -483,7 +516,7 @@ export class REPL {
     const u = this.engine.getTokenUsage()
     const w = 40
     const f = Math.round(u.percent / 100 * w)
-    const bar = '█'.repeat(f) + '░'.repeat(w - f)
+    const bar = '#'.repeat(f) + '-'.repeat(w - f)
     const bc = u.percent > 80 ? color.red : u.percent > 50 ? color.yellow : color.green
     console.log(c.yellow('\nContext:'))
     console.log(`  ${bc}${bar}${color.reset} ${u.percent}%`)
@@ -508,7 +541,7 @@ export class REPL {
   async cmdSave() {
     if (this.currentSession) {
       await this.persistSession()
-      console.log(c.green('\n✓ Saved\n'))
+      console.log(c.green('\n鉁?Saved\n'))
     }
   }
 
@@ -528,7 +561,7 @@ export class REPL {
     }
     const out = path || `export-${Date.now()}.md`
     await writeFile(out, lines.join('\n'), 'utf-8')
-    console.log(c.green(`\n✓ Exported: ${out}\n`))
+    console.log(c.green(`\n鉁?Exported: ${out}\n`))
   }
 
   async cmdRename(name) {
@@ -536,7 +569,7 @@ export class REPL {
     if (this.currentSession) {
       this.currentSession = this.sessionBridge.rename(name, this.currentSession.id)
       this.currentConv = { id: this.currentSession.id, title: this.currentSession.title, messages: this.engine.getMessages() }
-      console.log(c.green(`\n✓ ${name}\n`))
+      console.log(c.green(`\n鉁?${name}\n`))
     }
   }
 
@@ -562,7 +595,7 @@ export class REPL {
     this.engine.compactSummary = restored.compactSummary || null
     this.engine.messages.push(...restored.messages)
     this.currentConv.messages = this.engine.getMessages()
-    console.log(c.green(`\n✓ ${session.title}\n`))
+    console.log(c.green(`\n鉁?${session.title}\n`))
   }
 
   async cmdResume(sessionId) {
@@ -588,13 +621,15 @@ export class REPL {
 
   async cmdCopy() {
     if (!this.lastAgentResponse) { console.log(c.gray('\nNothing\n')); return }
-    try { execSync('clip', { input: this.lastAgentResponse }); console.log(c.green('\n✓ Copied\n')) }
-    catch { console.log(c.gray('\nClipboard error\n')) }
+    if (copyToClipboard(this.lastAgentResponse)) console.log(c.green('\n鉁?Copied\n'))
+    else console.log(c.gray('\nClipboard error\n'))
   }
 
-  cmdDiff(path) {
+  async cmdDiff(path) {
     try {
-      const d = execSync(path ? `git diff -- "${path}"` : 'git diff', { encoding: 'utf-8', stdio: ['pipe','pipe','pipe'] })
+      const result = await runGitDiff(this.cwd, path)
+      if (result.isError) { console.log(c.gray(`\n${result.stderr || 'Not a git repo'}\n`)); return }
+      const d = result.stdout
       if (!d.trim()) { console.log(c.gray('\nClean\n')); return }
       console.log(c.yellow('\nDiff:'))
       for (const l of d.split('\n').slice(0, 60)) {
@@ -614,10 +649,10 @@ export class REPL {
 
   cmdThink(arg) {
     if (!arg) { console.log(c.yellow(`\nThinking: ${c.gray(this.engine.customSystemPrompt || '(none)')}`)); console.log(c.gray('  /think <text>  /think off\n')); return }
-    if (arg === 'off') { this.engine.customSystemPrompt = undefined; this.engine._systemPrompt = null; console.log(c.green('\n✓ Cleared\n')); return }
+    if (arg === 'off') { this.engine.customSystemPrompt = undefined; this.engine._systemPrompt = null; console.log(c.green('\n鉁?Cleared\n')); return }
     this.engine.customSystemPrompt = arg
-    this.engine._systemPrompt = null // 强制重建
-    console.log(c.green(`\n✓ ${arg}\n`))
+    this.engine._systemPrompt = null // 寮哄埗閲嶅缓
+    console.log(c.green(`\n鉁?${arg}\n`))
   }
 
   cmdMode(arg) {
@@ -647,7 +682,7 @@ export class REPL {
     const snap = JSON.parse(JSON.stringify(this.engine.messages))
     this.engine.clear()
     this.engine.messages.push(...snap)
-    console.log(c.green(`\n✓ Branched (${snap.length} msgs)\n`))
+    console.log(c.green(`\n鉁?Branched (${snap.length} msgs)\n`))
   }
 
   async cmdRewind() {
@@ -663,7 +698,7 @@ export class REPL {
     const sel = await selectList(turns.map(t => `Turn ${t.num}: ${t.text}`), { title: 'Rewind to' })
     if (!sel) return
     this.engine.messages = msgs.slice(0, turns[sel[0]].idx)
-    console.log(c.green(`\n✓ Rewound to turn ${turns[sel[0]].num}\n`))
+    console.log(c.green(`\n鉁?Rewound to turn ${turns[sel[0]].num}\n`))
   }
 
   cmdRedo() {
@@ -738,24 +773,24 @@ export class REPL {
     }
     if (!['default','auto','bypass'].includes(mode)) { console.log(c.red('\nInvalid\n')); return }
     this.engine.permissionCtx.mode = mode
-    console.log(c.green(`\n✓ ${mode}\n`))
+    console.log(c.green(`\n鉁?${mode}\n`))
   }
 
   cmdTheme(n) {
     if (!n) { console.log(c.gray(`\nTheme: ${this.theme} (dark|light|mono)\n`)); return }
-    if (['dark','light','mono'].includes(n)) { this.theme = n; console.log(c.green(`\n✓ ${n}\n`)) }
+    if (['dark','light','mono'].includes(n)) { this.theme = n; console.log(c.green(`\n鉁?${n}\n`)) }
   }
 
   cmdVim() {
     this.vimMode = !this.vimMode
-    console.log(`\n${this.vimMode ? c.green('✓ Vim ON') : c.gray('Vim OFF')}\n`)
+    console.log(`\n${this.vimMode ? c.green('鉁?Vim ON') : c.gray('Vim OFF')}\n`)
   }
 
   async cmdInit() {
     const p = join(this.engine.cwd, 'CLAUDE.md')
     try { await access(p); console.log(c.gray(`\nExists: ${p}\n`)); return } catch {}
     await writeFile(p, '# CLAUDE.md\n\n## Project\n\n## Stack\n\n## Commands\n```bash\n# build\n# test\n```\n', 'utf-8')
-    console.log(c.green(`\n✓ Created: ${p}\n`))
+    console.log(c.green(`\n鉁?Created: ${p}\n`))
   }
 
   async cmdMemory() {
@@ -796,5 +831,5 @@ function renderTokenSummary({ inputTokens, outputTokens, cacheRead, toolCalls, d
   if (toolCalls > 0) parts.push(`${c.gray('tools:')}${c.yellow(toolCalls)}`)
   parts.push(`${c.gray('ctx:')}${contextUsed > 80 ? c.red(contextUsed+'%') : c.cyan(contextUsed+'%')}`)
   parts.push(`${c.gray(duration+'s')}`)
-  return `${c.gray('  ⤷ ')}${parts.join(c.gray(' · '))}`
+  return `${c.gray('  猡?')}${parts.join(c.gray(' 路 '))}`
 }

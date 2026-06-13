@@ -4,7 +4,8 @@
 // - 差异追踪
 // - 自动清理旧快�?// ============================================================
 
-import { readFile, writeFile, mkdir, readdir, unlink, stat } from 'fs/promises'
+import { readFile, mkdir, readdir, unlink, stat } from 'fs/promises'
+import { atomicWriteFile } from '../memory/atomicWrite.mjs'
 import { join, basename, dirname, extname } from 'path'
 import { existsSync } from 'fs'
 import { createHash } from 'crypto'
@@ -63,8 +64,8 @@ export class FileSnapshot {
       await mkdir(backupDir, { recursive: true })
 
       // 备份文件
-      const backupPath = join(backupDir, `${id}${extname(filePath) || '.backup'}`)
-      await writeFile(backupPath, content, 'utf-8')
+     const backupPath = join(backupDir, `${id}${extname(filePath) || '.backup'}`)
+      await atomicWriteFile(backupPath, content, 'utf-8')
 
       const snapshot = {
         id,
@@ -102,8 +103,8 @@ export class FileSnapshot {
       throw new Error(`Snapshot not found: ${snapshotId}`)
     }
 
-    const content = await readFile(metadata.backupPath, 'utf-8')
-    await writeFile(metadata.filePath, content, 'utf-8')
+   const content = await readFile(metadata.backupPath, 'utf-8')
+    await atomicWriteFile(metadata.filePath, content, 'utf-8')
 
     return { success: true, filePath: metadata.filePath, snapshotId }
   }
@@ -239,8 +240,8 @@ export class FileSnapshot {
   }
 
   async _saveMetadata(backupDir, snapshot) {
-    const metaPath = join(backupDir, `${snapshot.id}.meta.json`)
-    await writeFile(metaPath, JSON.stringify(snapshot, null, 2), 'utf-8')
+   const metaPath = join(backupDir, `${snapshot.id}.meta.json`)
+    await atomicWriteFile(metaPath, JSON.stringify(snapshot, null, 2), 'utf-8')
   }
 
   async _findSnapshot(snapshotId) {

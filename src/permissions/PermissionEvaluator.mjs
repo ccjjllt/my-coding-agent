@@ -2,7 +2,9 @@
 // PermissionEvaluator �?权限规则评估
 // 最后匹配优先、合并规则集、工具禁用检�?// ============================================================
 
+import { resolve } from 'path'
 import { wildcardMatch, isEditTool, PermissionAction } from './PermissionRules.mjs'
+import { pathInWorkingPath, resolveSymlinks } from './filesystem.mjs'
 
 /**
  * 评估权限规则
@@ -167,13 +169,19 @@ export function filterTools(tools, ...rulesets) {
    * @returns {{ allowed: boolean, action: string }}
  */
 export function checkExternalDirectory(path, cwd, ...rulesets) {
-  // 如果路径在工作目录内，总是允许
-  if (path.startsWith(cwd)) {
+  const root = resolve(cwd || process.cwd())
+  const target = resolve(root, path)
+  const realTarget = resolveSymlinks(target)
+
+  // 如果真实路径在工作目录内，总是允许
+  if (pathInWorkingPath(realTarget, root)) {
     return { allowed: true, action: PermissionAction.ALLOW }
   }
 
-  // 检�?external_directory 规则
-  const rule = evaluate('external_directory', path, ...rulesets)
+  // 检查 external_directory 规则，支持配置匹配输入路径或解析后的真实路径。
+  const inputRule = evaluate('external_directory', target, ...rulesets)
+  const realRule = evaluate('external_directory', realTarget, ...rulesets)
+  const rule = realRule.action !== PermissionAction.ASK ? realRule : inputRule
   return {
     allowed: rule.action === PermissionAction.ALLOW,
     action: rule.action,

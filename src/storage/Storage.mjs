@@ -1,11 +1,12 @@
-// ============================================================
-// Storage �?存储抽象�?// JSON + SQLite 统一接口
+﻿// ============================================================
+// Storage 鈥?瀛樺偍鎶借薄灞?// JSON + SQLite 缁熶竴鎺ュ彛
 // ============================================================
 
-import { readFile, writeFile, mkdir } from 'fs/promises'
-import { existsSync } from 'fs'
+import { readFile, mkdir } from 'fs/promises'
+import { existsSync, mkdirSync as fsMkdirSync } from 'fs'
 import { join, dirname } from 'path'
 import Database from 'better-sqlite3'
+import { atomicWriteFile } from '../memory/atomicWrite.mjs'
 
 export class JSONStorage {
   constructor(filePath) {
@@ -25,7 +26,7 @@ export class JSONStorage {
 
   async save() {
     await mkdir(dirname(this.filePath), { recursive: true })
-    await writeFile(this.filePath, JSON.stringify(this.data, null, 2), 'utf-8')
+    await atomicWriteFile(this.filePath, JSON.stringify(this.data, null, 2), 'utf-8')
   }
 
   get(key, defaultValue) {
@@ -114,5 +115,5 @@ export class SQLiteStorage {
 }
 
 function mkdirSync(dir) {
-  try { require('fs').mkdirSync(dir, { recursive: true }) } catch {}
+  try { fsMkdirSync(dir, { recursive: true }) } catch {}
 }

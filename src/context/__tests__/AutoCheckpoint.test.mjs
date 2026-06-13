@@ -22,6 +22,16 @@ describe('AutoCheckpoint', () => {
     assert.equal(await checkpoint.shouldCheckpoint(), true)
   })
 
+  it('checkpoints early under token pressure', async () => {
+    assert.equal(await checkpoint.shouldCheckpoint({ tokenUsage: { used: 81, limit: 100 } }), true)
+  })
+
+  it('checkpoints before compaction or when forced', async () => {
+    assert.equal(await checkpoint.shouldCheckpoint({ beforeCompaction: true }), true)
+    await checkpoint.save('ses_1', {})
+    assert.equal(await checkpoint.shouldCheckpoint({ force: true }), true)
+  })
+
   it('resets after checkpoint', async () => {
     for (let i = 0; i < 5; i++) {
       await checkpoint.shouldCheckpoint()

@@ -6,11 +6,13 @@
 // - 环境变量注入
 // ============================================================
 
-import { spawn, execSync } from 'child_process'
+import { spawn, spawnSync } from 'child_process'
 import { platform, homedir } from 'os'
 import { join } from 'path'
 import { existsSync } from 'fs'
 import { EventEmitter } from 'events'
+
+export const MAX_SHELL_OUTPUT_BYTES = 1024 * 1024
 
 /**
  * @typedef {Object} ShellConfig
@@ -53,21 +55,21 @@ export class Shell extends EventEmitter {
         this._shellCache = {
           shell: 'pwsh',
           shellType: 'powershell',
-          args: ['-NoLogo', '-NoProfile', '-Command', '-'],
+          args: ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command'],
           env: {},
         }
       } else if (this._findExecutable('powershell')) {
         this._shellCache = {
           shell: 'powershell',
           shellType: 'powershell',
-          args: ['-NoLogo', '-NoProfile', '-Command', '-'],
+          args: ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command'],
           env: {},
         }
       } else {
         this._shellCache = {
           shell: 'cmd.exe',
           shellType: 'cmd',
-          args: ['/c'],
+          args: ['/d', '/s', '/c'],
           env: {},
         }
       }
@@ -104,13 +106,17 @@ export class Shell extends EventEmitter {
   }
 
   _findExecutable(name) {
+    if (!/^[A-Za-z0-9_.-]+$/.test(String(name || ''))) return null
+
     try {
       if (platform() === 'win32') {
-        const result = execSync(`where ${name}`, { encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] })
-        return result.trim().split('\n')[0].trim()
+        const result = spawnSync('where', [name], { encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] })
+        if (result.status !== 0) return null
+        return result.stdout.trim().split('\n')[0].trim()
       } else {
-        const result = execSync(`which ${name}`, { encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] })
-        return result.trim()
+        const result = spawnSync('which', [name], { encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] })
+        if (result.status !== 0) return null
+        return result.stdout.trim()
       }
     } catch {
       return null
@@ -147,31 +153,48 @@ export class Shell extends EventEmitter {
 
       let stdout = ''
       let stderr = ''
-      let killed = false
+      let settled = false
+      let outputTruncated = false
 
-      child.stdout.on('data', (data) => { stdout += data.toString() })
-      child.stderr.on('data', (data) => { stderr += data.toString() })
+      const appendOutput = (target, data) => {
+        if (outputTruncated) return target
+        const next = target + data.toString()
+        if (Buffer.byteLength(next, 'utf-8') <= MAX_SHELL_OUTPUT_BYTES) return next
+        outputTruncated = true
+        this._killTree(child.pid)
+        return Buffer.from(next, 'utf-8').subarray(0, MAX_SHELL_OUTPUT_BYTES).toString('utf-8')
+      }
+
+      child.stdout.on('data', (data) => { stdout = appendOutput(stdout, data) })
+      child.stderr.on('data', (data) => { stderr = appendOutput(stderr, data) })
 
       const killTimer = setTimeout(() => {
-        killed = true
+        if (settled) return
+        settled = true
         this._killTree(child.pid)
         processInfo.status = 'killed'
+        this.processes.delete(child.pid)
         resolve({
           stdout,
           stderr: stderr + `\n[Timed out after ${timeout}ms]`,
           exitCode: -1,
           timedOut: true,
+          outputTruncated,
         })
       }, timeout)
 
       child.on('close', (code) => {
+        if (settled) return
+        settled = true
         clearTimeout(killTimer)
         processInfo.status = 'completed'
         this.processes.delete(child.pid)
-        resolve({ stdout, stderr, exitCode: code })
+        resolve({ stdout, stderr, exitCode: outputTruncated ? -1 : code, outputTruncated })
       })
 
       child.on('error', (err) => {
+        if (settled) return
+        settled = true
         clearTimeout(killTimer)
         processInfo.status = 'killed'
         this.processes.delete(child.pid)
@@ -187,14 +210,29 @@ export class Shell extends EventEmitter {
     const shell = this.detectShell()
 
     try {
-      const result = execSync(`${shell.shell} ${shell.args.join(' ')} "${command.replace(/"/g, '\\"')}"`, {
+      const result = spawnSync(shell.shell, [...shell.args, command], {
         cwd: options.cwd || this.cwd,
         encoding: 'utf-8',
         stdio: ['pipe', 'pipe', 'pipe'],
         timeout: options.timeout || 30000,
+        maxBuffer: options.maxBuffer || MAX_SHELL_OUTPUT_BYTES,
         env: { ...process.env, ...shell.env, ...options.env },
       })
-      return { stdout: result.trim(), stderr: '', exitCode: 0 }
+
+      if (result.error) {
+        return {
+          stdout: result.stdout?.trim() || '',
+          stderr: result.error.message,
+          exitCode: result.error.code === 'ETIMEDOUT' ? -1 : 1,
+          timedOut: result.error.code === 'ETIMEDOUT',
+        }
+      }
+
+      return {
+        stdout: result.stdout?.trim() || '',
+        stderr: result.stderr?.trim() || '',
+        exitCode: result.status ?? 0,
+      }
     } catch (err) {
       return {
         stdout: '',
@@ -229,6 +267,12 @@ export class Shell extends EventEmitter {
 
     child.on('close', () => {
       processInfo.status = 'completed'
+      this.processes.delete(child.pid)
+    })
+
+    child.on('error', () => {
+      processInfo.status = 'killed'
+      this.processes.delete(child.pid)
     })
 
     return {
@@ -243,17 +287,26 @@ export class Shell extends EventEmitter {
    */
   _killTree(pid) {
     try {
+      const numericPid = Number(pid)
+      if (!Number.isInteger(numericPid) || numericPid <= 0) return
+
       if (platform() === 'win32') {
         // Windows: 使用 taskkill
-        execSync(`taskkill /PID ${pid} /T /F`, { stdio: 'pipe' })
+        spawnSync('taskkill', ['/PID', String(numericPid), '/T', '/F'], { stdio: 'pipe' })
       } else {
         // Unix: 使用 kill -TERM -> kill -KILL
         try {
-          execSync(`kill -TERM -${pid}`, { stdio: 'pipe' })
+          spawnSync('kill', ['-TERM', `-${numericPid}`], { stdio: 'pipe' })
+        } catch {}
+        try {
+          spawnSync('kill', ['-TERM', String(numericPid)], { stdio: 'pipe' })
         } catch {}
         setTimeout(() => {
           try {
-            execSync(`kill -KILL -${pid}`, { stdio: 'pipe' })
+            spawnSync('kill', ['-KILL', `-${numericPid}`], { stdio: 'pipe' })
+          } catch {}
+          try {
+            spawnSync('kill', ['-KILL', String(numericPid)], { stdio: 'pipe' })
           } catch {}
         }, 1000)
       }

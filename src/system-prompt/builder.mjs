@@ -4,7 +4,7 @@
 
 import { readFile, access } from 'fs/promises'
 import { join } from 'path'
-import { execSync } from 'child_process'
+import { runGitSync } from '../git/syncGit.mjs'
 import {
   buildStaticPromptContent,
   buildDynamicPromptContent,
@@ -219,10 +219,14 @@ export async function readClaudeMd(cwd) {
 
 export function getGitStatus(cwd) {
   try {
-    const opts = { cwd, encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] }
-    const branch = execSync('git branch --show-current', opts).trim()
-    const status = execSync('git status --short', opts).trim()
-    const log = execSync('git log --oneline -5', opts).trim()
+    const opts = { cwd, timeout: 5000 }
+    const branchResult = runGitSync(['branch', '--show-current'], opts)
+    const statusResult = runGitSync(['status', '--short'], opts)
+    const logResult = runGitSync(['log', '--oneline', '-5'], opts)
+    if (branchResult.error || statusResult.error || logResult.error) return null
+    const branch = branchResult.stdout
+    const status = statusResult.stdout
+    const log = logResult.stdout
     return { branch, status, log }
   } catch {
     return null

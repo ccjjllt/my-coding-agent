@@ -1,13 +1,13 @@
-# 智能上下文管理实施计�?
+﻿# 鏅鸿兘涓婁笅鏂囩鐞嗗疄鏂借鍒?
 > **For agentic workers:** REQUIRED SUB-SKILL: Use compose:subagent (recommended) or compose:execute to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** 实现智能上下文管理，包括自动检查点、上下文重建和预算化注入�?
-**Architecture:** 创建 ContextManager 模块，包�?TokenEstimator、OverflowDetector、BudgetedReader、AutoCheckpoint、ContextRebuilder、BudgetedInjector 组件，集成到 QueryEngine�?
+**Goal:** 瀹炵幇鏅鸿兘涓婁笅鏂囩鐞嗭紝鍖呮嫭鑷姩妫€鏌ョ偣銆佷笂涓嬫枃閲嶅缓鍜岄绠楀寲娉ㄥ叆銆?
+**Architecture:** 鍒涘缓 ContextManager 妯″潡锛屽寘鍚?TokenEstimator銆丱verflowDetector銆丅udgetedReader銆丄utoCheckpoint銆丆ontextRebuilder銆丅udgetedInjector 缁勪欢锛岄泦鎴愬埌 QueryEngine銆?
 **Tech Stack:** Node.js built-in `node:test` + `node:assert`, fs/promises
 
 ---
 
-### Task 1: Token 估算�?
+### Task 1: Token 浼扮畻鍣?
 **Covers:** [S3]
 
 **Files:**
@@ -79,7 +79,7 @@ git commit -m "feat(context): add TokenEstimator"
 
 ---
 
-### Task 2: 溢出检测器
+### Task 2: 婧㈠嚭妫€娴嬪櫒
 
 **Covers:** [S4]
 
@@ -177,7 +177,7 @@ git commit -m "feat(context): add OverflowDetector"
 
 ---
 
-### Task 3: 预算化读取器
+### Task 3: 棰勭畻鍖栬鍙栧櫒
 
 **Covers:** [S5]
 
@@ -273,7 +273,7 @@ export async function readBudgeted(filePath, budgetTokens) {
   const lastNewline = truncatedText.lastIndexOf('\n')
   const clean = lastNewline > 0 ? truncatedText.slice(0, lastNewline) : truncatedText
   
-  const hint = `\n\n⚠️ Truncated at ~${budgetTokens} tokens. ` +
+  const hint = `\n\n鈿狅笍 Truncated at ~${budgetTokens} tokens. ` +
     `${filePath} is ~${totalTokens} tokens total.`
   
   return { text: clean + hint, truncated: true, totalTokens }
@@ -336,7 +336,7 @@ export async function readBudgetedSectionAware(filePath, budgetTokens) {
     }
   }
   
-  const hint = `\n\n⚠️ Truncated at ~${budgetTokens} tokens. ` +
+  const hint = `\n\n鈿狅笍 Truncated at ~${budgetTokens} tokens. ` +
     `${filePath} is ~${totalTokens} tokens total.`
   
   return { text: out.join('\n') + hint, truncated: true, totalTokens }
@@ -357,7 +357,7 @@ git commit -m "feat(context): add BudgetedReader"
 
 ---
 
-### Task 4: 自动检查点
+### Task 4: 鑷姩妫€鏌ョ偣
 
 **Covers:** [S6]
 
@@ -449,7 +449,7 @@ git commit -m "feat(context): add AutoCheckpoint"
 
 ---
 
-### Task 5: 上下文重建器
+### Task 5: 涓婁笅鏂囬噸寤哄櫒
 
 **Covers:** [S7]
 
@@ -528,21 +528,21 @@ export class ContextRebuilder {
     const budget = getUsableTokens(model)
     const sections = []
 
-    // 1. 加载检查点 (预算: 30%)
+    // 1. 鍔犺浇妫€鏌ョ偣 (棰勭畻: 30%)
     const checkpointPath = join(this.baseDir, 'sessions', sessionId, 'checkpoint.md')
     const checkpoint = await readBudgeted(checkpointPath, budget * 0.3)
     if (checkpoint) {
       sections.push({ name: 'checkpoint', content: checkpoint.text, priority: 5 })
     }
 
-    // 2. 加载笔记 (预算: 10%)
+    // 2. 鍔犺浇绗旇 (棰勭畻: 10%)
     const notesPath = join(this.baseDir, 'sessions', sessionId, 'notes.md')
     const notes = await readBudgeted(notesPath, budget * 0.1)
     if (notes) {
       sections.push({ name: 'notes', content: notes.text, priority: 3 })
     }
 
-    // 3. 保留近期消息 (预算: 15%)
+    // 3. 淇濈暀杩戞湡娑堟伅 (棰勭畻: 15%)
     if (recentMessages.length > 0) {
       const recentText = recentMessages.slice(-5).join('\n\n')
       const recentTokens = estimateTokens(recentText)
@@ -587,7 +587,7 @@ git commit -m "feat(context): add ContextRebuilder"
 
 ---
 
-### Task 6: 预算化注入器
+### Task 6: 棰勭畻鍖栨敞鍏ュ櫒
 
 **Covers:** [S8]
 
@@ -684,7 +684,7 @@ export class BudgetedInjector {
     const truncated = text.slice(0, maxChars)
     const lastNewline = truncated.lastIndexOf('\n')
     return (lastNewline > 0 ? truncated.slice(0, lastNewline) : truncated) +
-      `\n\n⚠️ Truncated at ~${budgetTokens} tokens.`
+      `\n\n鈿狅笍 Truncated at ~${budgetTokens} tokens.`
   }
 }
 ```
@@ -703,7 +703,7 @@ git commit -m "feat(context): add BudgetedInjector"
 
 ---
 
-### Task 7: 统一导出
+### Task 7: 缁熶竴瀵煎嚭
 
 **Covers:** [S9]
 
@@ -731,7 +731,7 @@ git commit -m "feat(context): add context module exports"
 
 ---
 
-### Task 8: QueryEngine 集成
+### Task 8: QueryEngine 闆嗘垚
 
 **Covers:** [S9]
 
@@ -740,17 +740,17 @@ git commit -m "feat(context): add context module exports"
 
 - [ ] **Step 1: Integrate context management**
 
-�?`QueryEngine.mjs` 中添加：
+鍦?`QueryEngine.mjs` 涓坊鍔狅細
 
 ```javascript
-// �?constructor 中添�?this._autoCheckpoint = null
+// 鍦?constructor 涓坊鍔?this._autoCheckpoint = null
 this._contextRebuilder = null
 
-// �?buildSystemPrompt 方法中添加上下文重建逻辑
+// 鍦?buildSystemPrompt 鏂规硶涓坊鍔犱笂涓嬫枃閲嶅缓閫昏緫
 async buildSystemPrompt() {
-  // ... 现有代码 ...
+  // ... 鐜版湁浠ｇ爜 ...
   
-  // 加载智能上下�?  if (this._smartContext === undefined) {
+  // 鍔犺浇鏅鸿兘涓婁笅鏂?  if (this._smartContext === undefined) {
     this._smartContext = null
     try {
       const { ContextRebuilder } = await import('../context/ContextRebuilder.mjs')
@@ -759,7 +759,7 @@ async buildSystemPrompt() {
       const baseDir = join(this.cwd, '.claude', 'memory')
       this._contextRebuilder = new ContextRebuilder(baseDir)
       
-      // 获取最近消息用于上下文重建
+      // 鑾峰彇鏈€杩戞秷鎭敤浜庝笂涓嬫枃閲嶅缓
       const recentMessages = this.messages.slice(-5).map(m => 
         m.content?.[0]?.text || ''
       ).filter(Boolean)
@@ -783,7 +783,7 @@ git commit -m "feat(context): integrate smart context into QueryEngine"
 
 ---
 
-### Task 9: 集成测试
+### Task 9: 闆嗘垚娴嬭瘯
 
 **Covers:** [S10]
 

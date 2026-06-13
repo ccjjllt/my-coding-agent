@@ -4,7 +4,7 @@
 
 import { join } from 'path'
 import { homedir } from 'os'
-import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync } from 'fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, unlinkSync } from 'fs'
 
 // 三个记忆范围
 const MEMORY_SCOPES = {
@@ -96,7 +96,6 @@ export function deleteAgentMemory(agentType, scope, cwd) {
 
   try {
     if (existsSync(filePath)) {
-      const { unlinkSync } = require('fs')
       unlinkSync(filePath)
     }
   } catch (err) {

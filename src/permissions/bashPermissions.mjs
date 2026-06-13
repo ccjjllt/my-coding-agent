@@ -92,8 +92,16 @@ function stripSafeWrappers(command) {
  */
 function splitCompoundCommand(command) {
   // 简化版：按 && || ; | 分割
-  const parts = command.split(/\s*(?:&&|\|\||[;|])\s*/)
+  const parts = command.split(/\s*(?:&&|\|\||[;|]|(?<!&)&(?!&))\s*/)
   return parts.filter(p => p.trim().length > 0)
+}
+
+function hasCommandSubstitution(command) {
+  return /\$\s*\(/.test(command) || /`[^`]+`/.test(command)
+}
+
+function hasProcessSubstitution(command) {
+  return /[<>]\s*\(/.test(command)
 }
 
 /**
@@ -128,6 +136,10 @@ function hasOutputRedirection(command) {
   return />\s*[^>]/.test(command) || /\|\s*tee\b/.test(command)
 }
 
+function matchesCommandPrefix(command, prefix) {
+  return command === prefix || command.startsWith(`${prefix} `)
+}
+
 /**
  * Bash 命令权限检查主函数
  *
@@ -146,6 +158,7 @@ function hasOutputRedirection(command) {
  */
 export function bashToolHasPermission(command, permissionCtx) {
   const stripped = stripSafeWrappers(command)
+  let explicitAllowMatch = null
 
   // 1. 危险模式检测
   const danger = checkDangerousPatterns(stripped)
@@ -157,14 +170,108 @@ export function bashToolHasPermission(command, permissionCtx) {
     }
   }
 
-  // 2. 只读命令检测
+  // 2. 显式会话/配置规则优先于只读自动放行。
+  if (permissionCtx) {
+    const denyMatch = findMatchingRule(stripped, permissionCtx.getDenyRules(), 'Bash')
+    if (denyMatch) {
+      return {
+        behavior: 'deny',
+        message: `被规则拒绝: ${denyMatch.rule.ruleValue?.ruleContent || denyMatch.rule.ruleContent || 'Bash'}`,
+        reason: '权限规则',
+      }
+    }
+
+    const askMatch = findMatchingRule(stripped, permissionCtx.getAskRules(), 'Bash')
+    if (askMatch) {
+      return {
+        behavior: 'ask',
+        message: `需要确认: ${askMatch.rule.ruleValue?.ruleContent || askMatch.rule.ruleContent || 'Bash'}`,
+        reason: '权限规则',
+      }
+    }
+
+    explicitAllowMatch = findMatchingRule(stripped, permissionCtx.getAllowRules(), 'Bash')
+  }
+
+  // Guard compound commands and file-writing syntax before read-only auto-allow.
+  const earlyEnvCheck = checkEnvVars(command)
+  if (!earlyEnvCheck.safe) {
+    return {
+      behavior: 'ask',
+      message: `Unsafe environment variables: ${earlyEnvCheck.unsafeVars.join(', ')}`,
+      reason: 'environment variable is not allowlisted',
+    }
+  }
+
+  if (hasCommandSubstitution(command)) {
+    return {
+      behavior: 'ask',
+      message: 'Command contains command substitution',
+      reason: 'command substitution requires confirmation',
+    }
+  }
+
+  if (hasProcessSubstitution(command)) {
+    return {
+      behavior: 'ask',
+      message: 'Command contains process substitution',
+      reason: 'process substitution requires confirmation',
+    }
+  }
+
+  if (hasOutputRedirection(command)) {
+    return {
+      behavior: 'ask',
+      message: 'Command contains output redirection',
+      reason: 'may modify files',
+    }
+  }
+
+  const earlyParts = splitCompoundCommand(command)
+  if (earlyParts.length > 1) {
+    if (earlyParts.length > MAX_SUBCOMMANDS) {
+      return {
+        behavior: 'deny',
+        message: `Command is too long: ${earlyParts.length} subcommands, max ${MAX_SUBCOMMANDS}`,
+        reason: 'prevent command injection',
+      }
+    }
+
+    for (const part of earlyParts) {
+      const result = bashToolHasPermission(part.trim(), permissionCtx)
+      if (result.behavior === 'deny') {
+        return {
+          behavior: 'deny',
+          message: `Subcommand "${part.trim()}" denied: ${result.message || result.reason || ''}`,
+          reason: result.reason,
+        }
+      }
+      if (result.behavior === 'ask') {
+        return {
+          behavior: 'ask',
+          message: `Subcommand "${part.trim()}" requires confirmation: ${result.message || result.reason || ''}`,
+          reason: result.reason,
+        }
+      }
+    }
+
+    return { behavior: 'allow', reason: 'all subcommands passed permission checks' }
+  }
+  if (explicitAllowMatch) {
+    return {
+      behavior: 'allow',
+      reason: '权限规则允许',
+    }
+  }
+
+  // 3. 只读命令检测
   if (isReadOnlyCommand(stripped)) {
     return { behavior: 'allow', reason: '只读命令' }
   }
 
-  // 3. 命令前缀匹配
+  // 4. 命令前缀匹配
   for (const [prefix, rule] of Object.entries(COMMAND_PREFIX_RULES)) {
-    if (stripped.startsWith(prefix) || stripped === prefix) {
+    if (matchesCommandPrefix(stripped, prefix)) {
       return {
         behavior: rule.behavior,
         reason: rule.description,
@@ -172,7 +279,7 @@ export function bashToolHasPermission(command, permissionCtx) {
     }
   }
 
-  // 4. 环境变量检查
+  // 5. 环境变量检查
   const envCheck = checkEnvVars(command)
   if (!envCheck.safe) {
     return {
@@ -182,7 +289,7 @@ export function bashToolHasPermission(command, permissionCtx) {
     }
   }
 
-  // 5. 输出重定向检查
+  // 6. 输出重定向检查
   if (hasOutputRedirection(command)) {
     return {
       behavior: 'ask',
@@ -191,7 +298,7 @@ export function bashToolHasPermission(command, permissionCtx) {
     }
   }
 
-  // 6. 复合命令检查
+  // 7. 复合命令检查
   const parts = splitCompoundCommand(command)
   if (parts.length > 1) {
     if (parts.length > MAX_SUBCOMMANDS) {
@@ -222,28 +329,6 @@ export function bashToolHasPermission(command, permissionCtx) {
     }
 
     return { behavior: 'allow', reason: '所有子命令都通过检查' }
-  }
-
-  // 7. 权限上下文检查
-  if (permissionCtx) {
-    // 检查 deny 规则
-    const denyMatch = findMatchingRule(stripped, permissionCtx.getDenyRules())
-    if (denyMatch) {
-      return {
-        behavior: 'deny',
-        message: `被规则拒绝: ${denyMatch.rule.ruleValue}`,
-        reason: '权限规则',
-      }
-    }
-
-    // 检查 allow 规则
-    const allowMatch = findMatchingRule(stripped, permissionCtx.getAllowRules())
-    if (allowMatch) {
-      return {
-        behavior: 'allow',
-        reason: '权限规则允许',
-      }
-    }
   }
 
   // 默认行为：询问

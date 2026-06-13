@@ -1,5 +1,5 @@
-// ============================================================
-// Commands 模块 �?统一导出
+﻿// ============================================================
+// Commands 妯″潡 鈥?缁熶竴瀵煎嚭
 // ============================================================
 
 export {
@@ -16,12 +16,12 @@ export { CommandTemplate, processTemplate } from './CommandTemplate.mjs'
 import { CommandLoader } from './CommandLoader.mjs'
 import { CommandTemplate } from './CommandTemplate.mjs'
 
-// 单例
+// 鍗曚緥
 let _loader = null
 let _template = null
 
 /**
- * 获取命令加载器单�? */
+ * 鑾峰彇鍛戒护鍔犺浇鍣ㄥ崟渚? */
 export function getCommandLoader(options) {
   if (!_loader) {
     _loader = new CommandLoader(options)
@@ -30,7 +30,7 @@ export function getCommandLoader(options) {
 }
 
 /**
- * 获取模板处理器单�? */
+ * 鑾峰彇妯℃澘澶勭悊鍣ㄥ崟渚? */
 export function getCommandTemplate(options) {
   if (!_template) {
     _template = new CommandTemplate(options)
@@ -39,7 +39,7 @@ export function getCommandTemplate(options) {
 }
 
 /**
- * 重置单例（用于测试）
+ * 閲嶇疆鍗曚緥锛堢敤浜庢祴璇曪級
  */
 export function resetCommands() {
   _loader = null

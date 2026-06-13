@@ -4,11 +4,19 @@
 
 import { buildTool } from '../../types/index.mjs'
 import { ConfigTool } from '../ConfigTool.mjs'
+import { WebFetchTool as ProductionWebFetchTool } from '../WebFetchTool.mjs'
+import { WebSearchTool as ProductionWebSearchTool } from '../WebSearchTool.mjs'
+import { LSPTool as ProductionLSPTool } from '../LSPTool.mjs'
+import { NotebookEditTool as ProductionNotebookEditTool } from '../NotebookEditTool.mjs'
+
+export const WebFetchTool = ProductionWebFetchTool
+export const WebSearchTool = ProductionWebSearchTool
+export const NotebookEditTool = ProductionNotebookEditTool
 
 /**
  * WebFetch 工具 �?获取网页内容
  */
-export const WebFetchTool = buildTool({
+const LegacyWebFetchTool = buildTool({
   name: 'WebFetch',
   category: 'info',
   searchHint: 'fetch url web page content',
@@ -41,7 +49,7 @@ export const WebFetchTool = buildTool({
 /**
  * WebSearch 工具 �?网络搜索
  */
-export const WebSearchTool = buildTool({
+const LegacyWebSearchTool = buildTool({
   name: 'WebSearch',
   category: 'info',
   searchHint: 'search web google bing',
@@ -180,34 +188,15 @@ export const SkillTool = buildTool({
 /**
  * NotebookEdit 工具 �?编辑 Jupyter Notebook
  */
-export const NotebookEditTool = buildTool({
-  name: 'NotebookEdit',
-  category: 'file',
-  searchHint: 'jupyter notebook cell edit',
-  description: 'Edit Jupyter notebook cells.',
-  inputSchema: {
-    type: 'object',
-    properties: {
-      notebook_path: { type: 'string', description: 'Path to notebook' },
-      cell_type: { type: 'string', enum: ['code', 'markdown'], description: 'Cell type' },
-      new_source: { type: 'string', description: 'New cell source' },
-      cell_id: { type: 'string', description: 'Cell ID to edit' },
-    },
-    required: ['notebook_path', 'new_source'],
-  },
-  isReadOnly: () => false,
-  isDestructive: () => true,
-  isConcurrencySafe: () => false,
-  call: async (input) => {
-    return { output: `Notebook ${input.notebook_path} edited` }
-  },
-  renderToolUseMessage: (input) => `Edit notebook ${input?.notebook_path || ''}`,
-})
-
 /**
  * LSP 工具 �?语言服务器协议（实验性）
  */
-export const LSPTool = buildTool({
+export const LSPTool = {
+  ...ProductionLSPTool,
+  isEnabled: () => false,
+}
+
+const LegacyLSPTool = buildTool({
   name: 'LSP',
   category: 'info',
   searchHint: 'lsp language server definition reference hover',
@@ -244,5 +233,5 @@ export const LSPTool = buildTool({
 /**
  * 获取所有扩展工�? */
 export function getExtendedTools() {
-  return [WebFetchTool, WebSearchTool, TodoWriteTool, QuestionTool, SkillTool, NotebookEditTool, LSPTool]
+  return [ProductionWebFetchTool, ProductionWebSearchTool, TodoWriteTool, QuestionTool, SkillTool, NotebookEditTool, LSPTool]
 }

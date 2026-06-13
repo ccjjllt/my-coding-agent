@@ -3,8 +3,9 @@
 // ============================================================
 
 import { buildTool } from '../types/index.mjs'
-import { writeFile, readFile, access } from 'fs/promises'
+import { readFile } from 'fs/promises'
 import { join } from 'path'
+import { atomicWriteFile } from '../memory/atomicWrite.mjs'
 
 export const TodoWriteTool = buildTool({
   name: 'TodoWrite',
@@ -31,7 +32,7 @@ export const TodoWriteTool = buildTool({
     const newItems = input.items.map(item => `- [ ] ${item}`).join('\n')
     content = input.append ? content + '\n' + newItems + '\n' : '# TODO\n\n' + newItems + '\n'
 
-    await writeFile(path, content, 'utf-8')
+    await atomicWriteFile(path, content, 'utf-8')
     return { output: `Updated ${path} (${input.items.length} items)`, metadata: { path, count: input.items.length } }
   },
 })

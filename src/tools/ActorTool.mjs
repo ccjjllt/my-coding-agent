@@ -1,10 +1,18 @@
 // ============================================================
-// ActorTool — Actor 子代理管理工具（Shell 风格的操作接口）
+// ActorTool - sub-agent lifecycle management tool.
 // ============================================================
 
 import { buildTool } from '../types/index.mjs'
 import { SpawnManager } from '../actor/SpawnManager.mjs'
 import { join } from 'path'
+
+function createManager(context, baseDir) {
+  return context?.spawnManagerFactory ? context.spawnManagerFactory(baseDir) : new SpawnManager(baseDir)
+}
+
+function detachBackgroundManager(manager) {
+  void manager.waitForIdle().finally(() => manager.close())
+}
 
 export const ActorTool = buildTool({
   name: 'Actor',
@@ -42,9 +50,10 @@ export const ActorTool = buildTool({
 
   call: async (input, context) => {
     const baseDir = join(context.cwd, '.claude', 'memory')
-    const manager = new SpawnManager(baseDir)
+    const manager = createManager(context, baseDir)
     const op = input.operation
     const sessionId = op.session_id || 'current'
+    let keepManagerAlive = false
 
     try {
       switch (op.action) {
@@ -57,15 +66,26 @@ export const ActorTool = buildTool({
             contextMode: 'full',
             background: op.background || false,
           })
+          if (result.status === 'failed') {
+            return {
+              output: `Failed to spawn ${result.actorId} in session ${result.sessionId}: ${result.error || 'unknown error'}`,
+              isError: true,
+              metadata: { actorId: result.actorId, sessionId: result.sessionId, status: result.status },
+            }
+          }
+          if (op.background) {
+            keepManagerAlive = true
+            detachBackgroundManager(manager)
+          }
           return {
             output: `Spawned ${result.actorId} in session ${result.sessionId}`,
-            metadata: { actorId: result.actorId, sessionId: result.sessionId },
+            metadata: { actorId: result.actorId, sessionId: result.sessionId, status: result.status },
           }
         }
 
         case 'list': {
           const actors = await manager.listActive()
-          const lines = actors.map(a => `${a.actor_id} ${a.status} — ${a.description}`)
+          const lines = actors.map(a => `${a.actorId} ${a.status} - ${a.description || ''}`)
           return {
             output: lines.length ? lines.join('\n') : 'No active actors',
             metadata: { count: actors.length },
@@ -77,7 +97,7 @@ export const ActorTool = buildTool({
           if (!actor) return { output: `Actor ${op.actor_id} not found`, isError: true }
           return {
             output: JSON.stringify(actor, null, 2),
-            metadata: { actorId: actor.actor_id, status: actor.status },
+            metadata: { actorId: actor.actorId, status: actor.status },
           }
         }
 
@@ -85,8 +105,8 @@ export const ActorTool = buildTool({
           const actor = await manager.getStatus(sessionId, op.actor_id)
           if (!actor) return { output: `Actor ${op.actor_id} not found`, isError: true }
           return {
-            output: `${actor.actor_id}: ${actor.status} (${actor.agent})`,
-            metadata: { actorId: actor.actor_id, status: actor.status },
+            output: `${actor.actorId}: ${actor.status} (${actor.agent})`,
+            metadata: { actorId: actor.actorId, status: actor.status },
           }
         }
 
@@ -102,7 +122,7 @@ export const ActorTool = buildTool({
           return { output: `Unknown action: ${op.action}`, isError: true }
       }
     } finally {
-      manager.close()
+      if (!keepManagerAlive) manager.close()
     }
   },
 })

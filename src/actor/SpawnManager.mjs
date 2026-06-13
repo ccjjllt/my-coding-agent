@@ -3,9 +3,9 @@
 // Persists actor lifecycle in ActorRegistry, streams transcript to disk,
 // and lets the orchestrator inspect / cancel them.
 //
-// When no LLM provider is configured (no API key in env), spawn() returns
-// quickly with a synthetic "idle" status so that tests and CI without
-// network keys still pass. Pass `forceRun=true` to override.
+// When no LLM provider is configured (no API key in env), spawn() records a
+// clear failed actor instead of pretending work ran. Tests can pass
+// `forceRun=true` with an injected runner for deterministic offline coverage.
 // ============================================================
 
 import { join } from 'path'
@@ -23,6 +23,9 @@ export class SpawnManager {
     mkdirSync(dataDir, { recursive: true })
     this.registry = new ActorRegistry(join(dataDir, 'actors'))
     this._cancelSignals = new Map()
+    this._abortControllers = new Map()
+    this._backgroundTasks = new Set()
+    this._closed = false
     this._runAgent = options.runAgent || runAgent
     this._actorRoot = options.actorRoot || join(dataDir, 'actors-transcripts')
     this._forceRun = !!options.forceRun
@@ -40,21 +43,28 @@ export class SpawnManager {
       parentActorId,
     })
 
-    await this.registry.updateStatus(sessionId, actor.actorId, 'running')
+    await this._safeUpdateStatus(sessionId, actor.actorId, 'running')
 
     const shouldActuallyRun = this._forceRun || forceRun || !!findConfiguredProvider()
     if (!shouldActuallyRun) {
-      // No provider configured - keep the legacy "fast no-op" semantics
-      // so tests and offline CI keep working.
-      await this.registry.updateStatus(sessionId, actor.actorId, 'idle', 'no provider configured; stub run')
-      return { actorId: actor.actorId, sessionId, status: 'idle', output: '' }
+      const message = 'No provider configured; set an API key or pass forceRun for an injected offline runner'
+      await this._safeUpdateStatus(sessionId, actor.actorId, 'failed', message)
+      return { actorId: actor.actorId, sessionId, status: 'failed', output: '', error: message }
     }
 
-    const runCtx = { sessionId, actorId: actor.actorId, agentType, task, contextMode }
+    const key = this._actorKey(sessionId, actor.actorId)
+    const abortController = new AbortController()
+    this._abortControllers.set(key, abortController)
+    if (this._isCancelled(sessionId, actor.actorId)) {
+      abortController.abort(new Error('cancelled before execution'))
+    }
+
+    const runCtx = { sessionId, actorId: actor.actorId, agentType, task, contextMode, signal: abortController.signal }
     if (background) {
-      this._runOnce(runCtx).catch(err => {
-        this.registry.updateStatus(sessionId, actor.actorId, 'failed', err.message)
-      })
+      const taskPromise = this._runOnce(runCtx)
+        .catch(err => this._safeUpdateStatus(sessionId, actor.actorId, 'failed', err.message))
+        .finally(() => this._backgroundTasks.delete(taskPromise))
+      this._backgroundTasks.add(taskPromise)
       return { actorId: actor.actorId, sessionId, status: 'running' }
     }
 
@@ -62,17 +72,17 @@ export class SpawnManager {
     return { actorId: actor.actorId, sessionId, status: result.status, output: result.output }
   }
 
-  async _runOnce({ sessionId, actorId, agentType, task }) {
-    await this.registry.updateTurn(sessionId, actorId)
+  async _runOnce({ sessionId, actorId, agentType, task, signal }) {
+    await this._safeUpdateTurn(sessionId, actorId)
 
     if (this._isCancelled(sessionId, actorId)) {
-      await this.registry.updateStatus(sessionId, actorId, 'cancelled', 'Cancelled before execution')
+      await this._safeUpdateStatus(sessionId, actorId, 'cancelled', 'Cancelled before execution')
       return { status: 'cancelled', output: '' }
     }
 
     const agentDef = getBuiltInAgent(agentType) || getBuiltInAgent('general-purpose')
     if (!agentDef) {
-      await this.registry.updateStatus(sessionId, actorId, 'failed', `unknown agent type: ${agentType}`)
+      await this._safeUpdateStatus(sessionId, actorId, 'failed', `unknown agent type: ${agentType}`)
       return { status: 'failed', output: '' }
     }
 
@@ -82,11 +92,11 @@ export class SpawnManager {
     try { await writeFile(transcriptPath, `# Actor ${actorId} (${agentType})\n\n${task || ''}\n\n`, 'utf-8') } catch {}
 
     let output = ''
-    let status = 'idle'
+    let status = 'completed'
     let errorMsg = null
 
     try {
-      for await (const ev of this._runAgent({ prompt: task || '', agentDef })) {
+      for await (const ev of this._runAgent({ prompt: task || '', agentDef, signal })) {
         if (this._isCancelled(sessionId, actorId)) {
           status = 'cancelled'
           errorMsg = 'cancelled mid-run'
@@ -98,6 +108,14 @@ export class SpawnManager {
         } else if (ev.type === 'agent_error') {
           errorMsg = ev.data.error
           status = 'failed'
+          break
+        } else if (ev.type === 'aborted') {
+          errorMsg = ev.data?.reason || signal?.reason?.message || 'aborted'
+          status = 'cancelled'
+          break
+        } else if (ev.type === 'agent_complete') {
+          status = 'completed'
+          break
         }
       }
     } catch (err) {
@@ -105,7 +123,8 @@ export class SpawnManager {
       status = 'failed'
     }
 
-    await this.registry.updateStatus(sessionId, actorId, status, errorMsg || 'ok')
+    await this._safeUpdateStatus(sessionId, actorId, status, errorMsg || 'ok')
+    this._abortControllers.delete(this._actorKey(sessionId, actorId))
     return { status, output, transcriptPath }
   }
 
@@ -120,16 +139,54 @@ export class SpawnManager {
   async cancel(sessionId, actorId) {
     const actor = await this.registry.get(sessionId, actorId)
     if (!actor) return false
-    this._cancelSignals.set(`${sessionId}:${actorId}`, true)
-    await this.registry.updateStatus(sessionId, actorId, 'cancelling')
+    const key = this._actorKey(sessionId, actorId)
+    this._cancelSignals.set(key, true)
+    const controller = this._abortControllers.get(key)
+    if (controller && !controller.signal.aborted) {
+      controller.abort(new Error('cancelled'))
+    }
+    await this._safeUpdateStatus(sessionId, actorId, 'cancelling')
     return true
   }
 
   _isCancelled(sessionId, actorId) {
-    return this._cancelSignals.get(`${sessionId}:${actorId}`) === true
+    return this._cancelSignals.get(this._actorKey(sessionId, actorId)) === true
+  }
+
+  _actorKey(sessionId, actorId) {
+    return `${sessionId}:${actorId}`
+  }
+
+  async waitForIdle() {
+    const tasks = [...this._backgroundTasks]
+    if (tasks.length) await Promise.allSettled(tasks)
+  }
+
+  async _safeUpdateStatus(sessionId, actorId, status, result = null) {
+    if (this._closed) return false
+    try {
+      await this.registry.updateStatus(sessionId, actorId, status, result)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  async _safeUpdateTurn(sessionId, actorId) {
+    if (this._closed) return false
+    try {
+      await this.registry.updateTurn(sessionId, actorId)
+      return true
+    } catch {
+      return false
+    }
   }
 
   close() {
+    for (const controller of this._abortControllers.values()) {
+      if (!controller.signal.aborted) controller.abort(new Error('manager closed'))
+    }
+    this._closed = true
     try { this.registry.close() } catch {}
   }
 }

@@ -30,11 +30,14 @@ export async function withRetry(fn, options = {}) {
     maxRetries = DEFAULT_MAX_RETRIES,
     isForeground = true,
     onRetry,
+    signal,
+    sleepFn = sleep,
   } = options
 
   let lastError
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    throwIfAborted(signal)
     try {
       return await fn(attempt)
     } catch (err) {
@@ -54,7 +57,7 @@ export async function withRetry(fn, options = {}) {
       }
 
       // 等待
-      await sleep(delay)
+      await sleepFn(delay, signal)
     }
   }
 
@@ -71,6 +74,7 @@ export async function withRetry(fn, options = {}) {
  */
 function shouldRetry(err, attempt, maxRetries, isForeground) {
   if (attempt >= maxRetries) return false
+  if (err?.name === 'AbortError' || err?.code === 'ABORT_ERR') return false
 
   const status = err.status || err.statusCode || err.code
 
@@ -87,9 +91,10 @@ function shouldRetry(err, attempt, maxRetries, isForeground) {
   if (status >= 500 && status < 600) return true
 
   // 网络错误
-  if (err.code === 'ECONNRESET' || err.code === 'ETIMEDOUT' || err.code === 'ECONNREFUSED') {
+  if (err.code === 'ECONNRESET' || err.code === 'ETIMEDOUT' || err.code === 'ECONNREFUSED' || err.code === 'UND_ERR_CONNECT_TIMEOUT') {
     return true
   }
+  if (err.name === 'TimeoutError' || err.name === 'FetchError') return true
 
   // 4xx 客户端错误 — 不重试
   if (status >= 400 && status < 500) return false
@@ -107,8 +112,9 @@ function calculateDelay(attempt, err) {
   const status = err.status || err.statusCode || 0
 
   // 429 — 使用 Retry-After 头
-  if (status === 429 && err.headers?.['retry-after']) {
-    const retryAfter = parseInt(err.headers['retry-after'], 10)
+  const retryAfterHeader = getHeader(err.headers, 'retry-after')
+  if (status === 429 && retryAfterHeader) {
+    const retryAfter = parseInt(retryAfterHeader, 10)
     if (!isNaN(retryAfter)) return retryAfter * 1000
   }
 
@@ -124,8 +130,38 @@ function calculateDelay(attempt, err) {
  * @param {number} ms
  * @returns {Promise<void>}
  */
-function sleep(ms) {
-  return new Promise(resolve => setTimeout(resolve, ms))
+function sleep(ms, signal) {
+  if (!signal) return new Promise(resolve => setTimeout(resolve, ms))
+  throwIfAborted(signal)
+  return new Promise((resolve, reject) => {
+    const id = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    const onAbort = () => {
+      clearTimeout(id)
+      reject(abortError(signal.reason))
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
 }
 
-export { DEFAULT_MAX_RETRIES, MAX_529_RETRIES, BASE_DELAY_MS, MAX_DELAY_MS }
+function getHeader(headers, name) {
+  if (!headers) return undefined
+  if (typeof headers.get === 'function') return headers.get(name)
+  return headers[name] || headers[name.toLowerCase()] || headers[name.toUpperCase()]
+}
+
+function throwIfAborted(signal) {
+  if (signal?.aborted) throw abortError(signal.reason)
+}
+
+function abortError(reason) {
+  if (reason instanceof Error) return reason
+  const err = new Error(reason ? String(reason) : 'operation aborted')
+  err.name = 'AbortError'
+  err.code = 'ABORT_ERR'
+  return err
+}
+
+export { DEFAULT_MAX_RETRIES, MAX_529_RETRIES, BASE_DELAY_MS, MAX_DELAY_MS, shouldRetry, calculateDelay }

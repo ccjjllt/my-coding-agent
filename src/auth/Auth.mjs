@@ -3,10 +3,11 @@
 // OAuth + API Key 管理
 // ============================================================
 
-import { readFile, writeFile, mkdir } from 'fs/promises'
+import { readFile, mkdir } from 'fs/promises'
 import { join } from 'path'
 import { homedir } from 'os'
 import { existsSync } from 'fs'
+import { atomicWriteFile } from '../memory/atomicWrite.mjs'
 
 export class Auth {
   constructor(options = {}) {
@@ -98,7 +99,7 @@ export class Auth {
 
   async _writeCredentials(creds) {
     const path = join(this.configDir, 'credentials.json')
-    await writeFile(path, JSON.stringify(creds, null, 2), 'utf-8')
+    await atomicWriteFile(path, JSON.stringify(creds, null, 2), 'utf-8')
   }
 }
 

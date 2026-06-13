@@ -5,6 +5,9 @@
 import { spawn } from 'child_process'
 import { MCPServerType } from './MCPConfig.mjs'
 
+export const MAX_MCP_STDOUT_BUFFER_BYTES = 1024 * 1024
+export const MAX_MCP_REQUEST_BYTES = 1024 * 1024
+
 /**
  * MCP 客户端状
    * @enum {string}
@@ -81,6 +84,7 @@ export class MCPClient {
 
     this.process = spawn(command, args, {
       stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
       env: {
         ...process.env,
         ...this.config.environment,
@@ -90,11 +94,13 @@ export class MCPClient {
     this.process.on('error', (err) => {
       this.status = MCPClientStatus.ERROR
       this.error = err.message
+      this._failPendingRequests(err)
     })
 
     this.process.on('exit', (code) => {
       this.status = MCPClientStatus.DISCONNECTED
       this.process = null
+      this._failPendingRequests(new Error(`MCP server exited with code ${code}`))
     })
 
     // 处理 stdout 数据
@@ -148,6 +154,15 @@ export class MCPClient {
    */
   _handleData(data) {
     this._buffer += data
+    if (Buffer.byteLength(this._buffer, 'utf-8') > MAX_MCP_STDOUT_BUFFER_BYTES) {
+      const err = new Error(`MCP stdout buffer exceeded ${MAX_MCP_STDOUT_BUFFER_BYTES} bytes`)
+      this.status = MCPClientStatus.ERROR
+      this.error = err.message
+      this.process?.kill()
+      this._buffer = ''
+      this._failPendingRequests(err)
+      return
+    }
 
     // 尝试解析 JSON-RPC 消息
     const lines = this._buffer.split('\n')
@@ -188,6 +203,11 @@ export class MCPClient {
    */
   async _request(method, params = {}) {
     return new Promise((resolve, reject) => {
+      if (!this.process?.stdin?.writable) {
+        reject(new Error(`MCP client "${this.name}" is not connected`))
+        return
+      }
+
       const id = ++this._requestId
       const timeout = this.config.timeout || 30000
 
@@ -216,8 +236,28 @@ export class MCPClient {
         params,
       }
 
-      this.process.stdin.write(JSON.stringify(request) + '\n')
+      const payload = JSON.stringify(request) + '\n'
+      if (Buffer.byteLength(payload, 'utf-8') > MAX_MCP_REQUEST_BYTES) {
+        clearTimeout(timer)
+        this._pendingRequests.delete(id)
+        reject(new Error(`MCP request exceeded ${MAX_MCP_REQUEST_BYTES} bytes: ${method}`))
+        return
+      }
+
+      this.process.stdin.write(payload, (err) => {
+        if (!err) return
+        clearTimeout(timer)
+        this._pendingRequests.delete(id)
+        reject(err)
+      })
     })
+  }
+
+  _failPendingRequests(err) {
+    for (const { reject } of this._pendingRequests.values()) {
+      reject(err)
+    }
+    this._pendingRequests.clear()
   }
 
   /**
@@ -308,6 +348,7 @@ export class MCPClient {
       this.process.kill()
       this.process = null
     }
+    this._failPendingRequests(new Error(`MCP client "${this.name}" disconnected`))
     this.status = MCPClientStatus.DISCONNECTED
     this.tools = []
     this.resources = []

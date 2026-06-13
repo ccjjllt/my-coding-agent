@@ -54,5 +54,8 @@ describe('ActorStore', () => {
   it('marks orphaned actors', () => {
     const count = store.recoverOrphans()
     assert.ok(count >= 0)
+    const actor = store.get('ses_1', 'explore-1')
+    assert.equal(actor.status, 'failed')
+    assert.equal(actor.result, 'recovered orphaned actor after restart')
   })
 })

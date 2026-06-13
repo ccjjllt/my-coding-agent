@@ -1,14 +1,14 @@
-# 树状任务系统实施计划
+﻿# 鏍戠姸浠诲姟绯荤粺瀹炴柦璁″垝
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use compose:subagent (recommended) or compose:execute to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** 实现树状任务系统，支�?T1, T1.1, T1.2... 格式，自动与检查点系统联动�?
-**Architecture:** 创建 TaskRegistry �?TaskStore 管理任务，实�?TaskTool 提供 shell 风格接口，集成到 ContextRebuilder 实现检查点联动�?
+**Goal:** 瀹炵幇鏍戠姸浠诲姟绯荤粺锛屾敮鎸?T1, T1.1, T1.2... 鏍煎紡锛岃嚜鍔ㄤ笌妫€鏌ョ偣绯荤粺鑱斿姩銆?
+**Architecture:** 鍒涘缓 TaskRegistry 鍜?TaskStore 绠＄悊浠诲姟锛屽疄鐜?TaskTool 鎻愪緵 shell 椋庢牸鎺ュ彛锛岄泦鎴愬埌 ContextRebuilder 瀹炵幇妫€鏌ョ偣鑱斿姩銆?
 **Tech Stack:** better-sqlite3, Node.js built-in `node:test` + `node:assert`
 
 ---
 
-### Task 1: TaskStore �?SQLite 存储
+### Task 1: TaskStore 鈥?SQLite 瀛樺偍
 
 **Covers:** [S3]
 
@@ -301,7 +301,7 @@ git commit -m "feat(task): add TaskStore with SQLite storage"
 
 ---
 
-### Task 2: TaskRegistry �?任务注册�?
+### Task 2: TaskRegistry 鈥?浠诲姟娉ㄥ唽琛?
 **Covers:** [S3]
 
 **Files:**
@@ -512,7 +512,7 @@ git commit -m "feat(task): add TaskRegistry"
 
 ---
 
-### Task 3: 统一导出
+### Task 3: 缁熶竴瀵煎嚭
 
 **Covers:** [S6]
 
@@ -536,7 +536,7 @@ git commit -m "feat(task): add task module exports"
 
 ---
 
-### Task 4: TaskTool �?任务工具
+### Task 4: TaskTool 鈥?浠诲姟宸ュ叿
 
 **Covers:** [S4]
 
@@ -611,7 +611,7 @@ export const TaskTool = buildTool({
             status: op.status,
             includeTerminal: op.include_terminal,
           })
-          const lines = tasks.map(t => `${t.id} ${t.status} �?${t.summary}`)
+          const lines = tasks.map(t => `${t.id} ${t.status} 鈥?${t.summary}`)
           return {
             output: lines.length ? lines.join('\n') : 'No tasks',
             metadata: { count: tasks.length, ids: tasks.map(t => t.id) },
@@ -634,7 +634,7 @@ export const TaskTool = buildTool({
             eventSummary: op.event_summary,
           })
           return {
-            output: `start �?${task.status}`,
+            output: `start 鈫?${task.status}`,
             metadata: { id: task.id, status: task.status },
           }
         }
@@ -646,7 +646,7 @@ export const TaskTool = buildTool({
             eventSummary: op.event_summary,
           })
           return {
-            output: `block �?${task.status}`,
+            output: `block 鈫?${task.status}`,
             metadata: { id: task.id, status: task.status },
           }
         }
@@ -658,7 +658,7 @@ export const TaskTool = buildTool({
             eventSummary: op.event_summary,
           })
           return {
-            output: `unblock �?${task.status}`,
+            output: `unblock 鈫?${task.status}`,
             metadata: { id: task.id, status: task.status },
           }
         }
@@ -670,7 +670,7 @@ export const TaskTool = buildTool({
             eventSummary: op.event_summary,
           })
           return {
-            output: `done �?${task.status}`,
+            output: `done 鈫?${task.status}`,
             metadata: { id: task.id, status: task.status },
           }
         }
@@ -682,7 +682,7 @@ export const TaskTool = buildTool({
             eventSummary: op.event_summary,
           })
           return {
-            output: `abandon �?${task.status}`,
+            output: `abandon 鈫?${task.status}`,
             metadata: { id: task.id, status: task.status },
           }
         }
@@ -694,7 +694,7 @@ export const TaskTool = buildTool({
             summary: op.summary,
           })
           return {
-            output: `rename �?"${task.summary}"`,
+            output: `rename 鈫?"${task.summary}"`,
             metadata: { id: task.id, status: task.status },
           }
         }
@@ -718,7 +718,7 @@ git commit -m "feat(task): add TaskTool"
 
 ---
 
-### Task 5: 注册工具
+### Task 5: 娉ㄥ唽宸ュ叿
 
 **Covers:** [S6]
 
@@ -727,19 +727,19 @@ git commit -m "feat(task): add TaskTool"
 
 - [ ] **Step 1: Add exports and imports**
 
-�?`src/tools/index.mjs` 中添加：
+鍦?`src/tools/index.mjs` 涓坊鍔狅細
 
 ```javascript
-// 导出
+// 瀵煎嚭
 export { TaskTool } from './TaskTool.mjs'
 
-// 导入
+// 瀵煎叆
 import { TaskTool } from './TaskTool.mjs'
 ```
 
 - [ ] **Step 2: Add to getAllTools**
 
-�?`getAllTools()` 函数中添加：
+鍦?`getAllTools()` 鍑芥暟涓坊鍔狅細
 
 ```javascript
 // Task (1)
@@ -755,7 +755,7 @@ git commit -m "feat(task): register TaskTool"
 
 ---
 
-### Task 6: ContextRebuilder 集成
+### Task 6: ContextRebuilder 闆嗘垚
 
 **Covers:** [S5]
 
@@ -764,25 +764,25 @@ git commit -m "feat(task): register TaskTool"
 
 - [ ] **Step 1: Add task progress loading**
 
-�?`ContextRebuilder.mjs` 中添加：
+鍦?`ContextRebuilder.mjs` 涓坊鍔狅細
 
 ```javascript
-// �?rebuild 方法中添加任务进度加�?async rebuild(sessionId, model, recentMessages = []) {
+// 鍦?rebuild 鏂规硶涓坊鍔犱换鍔¤繘搴﹀姞杞?async rebuild(sessionId, model, recentMessages = []) {
   const budget = getUsableTokens(model)
   const sections = []
 
-  // 1. 加载检查点 (预算: 30%)
-  // ... 现有代码 ...
+  // 1. 鍔犺浇妫€鏌ョ偣 (棰勭畻: 30%)
+  // ... 鐜版湁浠ｇ爜 ...
 
-  // 2. 加载任务进度 (预算: 20%)
+  // 2. 鍔犺浇浠诲姟杩涘害 (棰勭畻: 20%)
   const tasksPath = join(this.baseDir, 'sessions', sessionId, 'tasks')
   const tasks = await this.loadTaskProgress(sessionId, budget * 0.2)
   if (tasks) {
     sections.push({ name: 'tasks', content: tasks, priority: 4 })
   }
 
-  // 3. 加载笔记 (预算: 10%)
-  // ... 现有代码 ...
+  // 3. 鍔犺浇绗旇 (棰勭畻: 10%)
+  // ... 鐜版湁浠ｇ爜 ...
 
   return this.formatContext(sections)
 }
@@ -798,24 +798,24 @@ async loadTaskProgress(sessionId, budget) {
     if (tasks.length === 0) return null
 
     const statusIcons = {
-      open: '🔵',
-      in_progress: '🔄',
-      blocked: '🟡',
-      done: '�?,
-      abandoned: '�?,
+      open: '馃數',
+      in_progress: '馃攧',
+      blocked: '馃煛',
+      done: '鉁?,
+      abandoned: '鉂?,
     }
 
     const lines = tasks.map(t => {
-      const icon = statusIcons[t.status] || '�?
+      const icon = statusIcons[t.status] || '鉂?
       const parent = t.parentTaskId ? ` (parent: ${t.parentTaskId})` : ''
-      return `- ${t.id} ${icon} �?${t.summary}${parent}`
+      return `- ${t.id} ${icon} 鈥?${t.summary}${parent}`
     })
 
     const text = lines.join('\n')
     const { estimateTokens } = await import('./TokenEstimator.mjs')
     
     if (estimateTokens(text) > budget) {
-      return text.slice(0, budget * 4) + '\n\n⚠️ Truncated...'
+      return text.slice(0, budget * 4) + '\n\n鈿狅笍 Truncated...'
     }
     
     return text
@@ -834,7 +834,7 @@ git commit -m "feat(task): integrate task progress into ContextRebuilder"
 
 ---
 
-### Task 7: 集成测试
+### Task 7: 闆嗘垚娴嬭瘯
 
 **Covers:** [S7]
 

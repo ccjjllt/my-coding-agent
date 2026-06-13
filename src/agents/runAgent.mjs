@@ -96,6 +96,10 @@ function buildAgentSystemPrompt(agentDef, options = {}) {
   return parts.join('\n\n')
 }
 
+function signalReason(signal) {
+  return signal?.reason?.message || signal?.reason || 'aborted'
+}
+
 export async function* runAgent({
   prompt,
   agentDef,
@@ -107,9 +111,15 @@ export async function* runAgent({
   provider,
   providerKey,
   config = {},
+  signal,
 }) {
   const agentId = createAgentId()
   const agentMaxTurns = maxTurns || agentDef.maxTurns || 30
+
+  if (signal?.aborted) {
+    yield { type: 'aborted', data: { reason: signalReason(signal), agentId }, agentId }
+    return
+  }
 
   const runtime = resolveAgentRuntime({
     agentDef,
@@ -174,8 +184,14 @@ export async function* runAgent({
 
   let totalText = ''
   let toolCalls = 0
+  const onAbort = () => engine.abort(signalReason(signal))
 
   try {
+    signal?.addEventListener?.('abort', onAbort, { once: true })
+    if (signal?.aborted) {
+      yield { type: 'aborted', data: { reason: signalReason(signal), agentId }, agentId }
+      return
+    }
     for await (const event of engine.submitMessage(prompt)) {
       switch (event.type) {
         case 'text_delta':
@@ -195,6 +211,9 @@ export async function* runAgent({
         case 'usage':
           yield { type: 'usage', data: event.data, agentId }
           break
+        case 'aborted':
+          yield { type: 'aborted', data: { ...(event.data || {}), agentId }, agentId }
+          return
       }
       if (onProgress) onProgress(event)
     }
@@ -205,6 +224,8 @@ export async function* runAgent({
       agentId,
     }
     return
+  } finally {
+    signal?.removeEventListener?.('abort', onAbort)
   }
 
   const stats = engine.getStats ? engine.getStats() : {}

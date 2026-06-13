@@ -11,12 +11,12 @@
 //            knowledge, patterns, gotchas)
 //   Phase 4  merge into project MEMORY.md (capped 200 lines / 10KB)
 //
-// Side-effect-free when no LLM is configured: we still build the
-// digest from local files; the LLM stage is skipped and we return a
-// "no-op" summary. Tests use a mock client with .generateJson().
+// Side-effect-free when no LLM is configured: empty input is a successful
+// no-op, but non-empty signals require a real LLM result before MEMORY.md is
+// rewritten. Tests use a mock client with .generateJson().
 // ============================================================
 
-import { readFile, writeFile, mkdir, readdir, stat } from 'fs/promises'
+import { readFile, mkdir, readdir, stat } from 'fs/promises'
 import { existsSync } from 'fs'
 import { join, basename } from 'path'
 
@@ -24,6 +24,8 @@ import { scanMemoryFiles, memoryAge } from '../memory/MemoryRecall.mjs'
 import { projectHash } from '../memory/projectHash.mjs'
 import { ConversationStore } from '../services/conversation-store.mjs'
 import { createLLMClient } from '../services/llmClient.mjs'
+import { findConfiguredProvider } from '../services/providers.mjs'
+import { atomicWriteFile } from '../memory/atomicWrite.mjs'
 
 const DREAM_SYSTEM = `You are the Dream agent for a coding assistant.
 You consolidate durable project memory from recent sessions + existing notes.
@@ -164,7 +166,9 @@ export class DreamManager {
   constructor(options = {}) {
     this.status = { running: false }
     this.llm = options.llm || null
+    this.disableLLM = options.llm === false
     this.baseDirOverride = options.baseDir || null
+    this.collectSignals = options.collectSignals || collectSignals
   }
 
   _resolveBaseDir(cwd) {
@@ -191,7 +195,7 @@ export class DreamManager {
       const memoryPath = join(projectDir, 'MEMORY.md')
       const previous = await readIfExists(memoryPath)
 
-      const signals = await collectSignals(cwd, baseDir)
+      const signals = await this.collectSignals(cwd, baseDir)
       const haveAnySignal = signals.headers.length > 0 || signals.session.length > 0
       if (!haveAnySignal) {
         this.status = { running: false, finishedAt: Date.now() }
@@ -199,36 +203,44 @@ export class DreamManager {
       }
 
       const llm = this.llm || (() => {
+        if (this.disableLLM || !findConfiguredProvider()) return null
         try { return createLLMClient() } catch { return null }
       })()
 
       let sections = { rules: [], architecture: [], knowledge: [], patterns: [], gotchas: [] }
-      let modelSummary = 'consolidated from local signals (no LLM configured)'
+      let modelSummary = null
 
-      if (llm && typeof llm.generateJson === 'function') {
-        const prompt = [
-          'Existing MEMORY.md (may be empty):',
-          previous || '(empty)',
-          '',
-          '---',
-          '',
-          'Signals from the last 7 days:',
-          renderSignals(signals),
-          '',
-          'Produce the JSON now.',
-        ].join('\n')
-
-        const out = await llm.generateJson(prompt, { system: DREAM_SYSTEM, maxTokens: 1500 })
-        if (out && typeof out === 'object') {
-          for (const k of Object.keys(sections)) {
-            if (Array.isArray(out[k])) sections[k] = out[k]
-          }
-          if (typeof out.summary === 'string') modelSummary = out.summary
-        }
+      if (!llm || typeof llm.generateJson !== 'function') {
+        const error = 'dream requires a configured LLM when memory signals exist'
+        this.status = { running: false, error }
+        return { success: false, error, added: 0, updated: 0, deleted: 0, path: memoryPath }
       }
 
+      const prompt = [
+        'Existing MEMORY.md (may be empty):',
+        previous || '(empty)',
+        '',
+        '---',
+        '',
+        'Signals from the last 7 days:',
+        renderSignals(signals),
+        '',
+        'Produce the JSON now.',
+      ].join('\n')
+
+      const out = await llm.generateJson(prompt, { system: DREAM_SYSTEM, maxTokens: 1500 })
+      if (!out || typeof out !== 'object') {
+        const error = 'dream LLM did not return valid consolidation JSON'
+        this.status = { running: false, error }
+        return { success: false, error, added: 0, updated: 0, deleted: 0, path: memoryPath }
+      }
+      for (const k of Object.keys(sections)) {
+        if (Array.isArray(out[k])) sections[k] = out[k]
+      }
+      modelSummary = typeof out.summary === 'string' ? out.summary : 'consolidated memory signals'
+
       const rendered = clampMemory(renderMemory(sections, { previous }))
-      await writeFile(memoryPath, rendered, 'utf-8')
+      await atomicWriteFile(memoryPath, rendered, 'utf-8')
 
       const added = Object.values(sections).reduce((acc, arr) => acc + arr.length, 0)
       this.status = { running: false, finishedAt: Date.now() }

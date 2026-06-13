@@ -1,9 +1,16 @@
 // ============================================================
 // 内置 LSP 服务器定�?// ============================================================
 
-import { execSync } from 'child_process'
+import { spawnSync } from 'child_process'
 import { existsSync, readFileSync } from 'fs'
 import { join } from 'path'
+
+export function hasExecutable(name) {
+  if (!/^[A-Za-z0-9_.-]+$/.test(String(name || ''))) return false
+  const checker = process.platform === 'win32' ? 'where' : 'which'
+  const result = spawnSync(checker, [name], { stdio: ['ignore', 'ignore', 'ignore'] })
+  return result.status === 0
+}
 
 /**
  * LSP 服务器定
@@ -99,7 +106,7 @@ export const pyright = defineLSPServer({
   command: ['pyright-langserver', '--stdio'],
   checkAvailable: async (cwd) => {
     try {
-      execSync('which pyright', { stdio: 'ignore' })
+      hasExecutable('pyright')
       return ['pyright-langserver', '--stdio']
     } catch {}
     return false
@@ -118,7 +125,7 @@ export const gopls = defineLSPServer({
   command: ['gopls'],
   checkAvailable: async (cwd) => {
     try {
-      execSync('which gopls', { stdio: 'ignore' })
+      hasExecutable('gopls')
       return ['gopls']
     } catch {}
     return false
@@ -137,7 +144,7 @@ export const rustAnalyzer = defineLSPServer({
   command: ['rust-analyzer'],
   checkAvailable: async (cwd) => {
     try {
-      execSync('which rust-analyzer', { stdio: 'ignore' })
+      hasExecutable('rust-analyzer')
       return ['rust-analyzer']
     } catch {}
     return false
@@ -156,7 +163,7 @@ export const clangd = defineLSPServer({
   command: ['clangd', '--background-index', '--clang-tidy'],
   checkAvailable: async (cwd) => {
     try {
-      execSync('which clangd', { stdio: 'ignore' })
+      hasExecutable('clangd')
       return ['clangd', '--background-index', '--clang-tidy']
     } catch {}
     return false
@@ -175,7 +182,7 @@ export const bashLS = defineLSPServer({
   command: ['bash-language-server', 'start'],
   checkAvailable: async (cwd) => {
     try {
-      execSync('which bash-language-server', { stdio: 'ignore' })
+      hasExecutable('bash-language-server')
       return ['bash-language-server', 'start']
     } catch {}
     return false
@@ -194,7 +201,7 @@ export const vueLS = defineLSPServer({
   command: ['vue-language-server', '--stdio'],
   checkAvailable: async (cwd) => {
     try {
-      execSync('which vue-language-server', { stdio: 'ignore' })
+      hasExecutable('vue-language-server')
       return ['vue-language-server', '--stdio']
     } catch {}
     return false
@@ -210,7 +217,7 @@ export const dartLS = defineLSPServer({
   command: ['dart', 'language-server', '--lsp'],
   checkAvailable: async (cwd) => {
     try {
-      execSync('which dart', { stdio: 'ignore' })
+      hasExecutable('dart')
       return ['dart', 'language-server', '--lsp']
     } catch {}
     return false
@@ -226,7 +233,7 @@ export const zls = defineLSPServer({
   command: ['zls'],
   checkAvailable: async (cwd) => {
     try {
-      execSync('which zls', { stdio: 'ignore' })
+      hasExecutable('zls')
       return ['zls']
     } catch {}
     return false
@@ -242,7 +249,7 @@ export const terraformLS = defineLSPServer({
   command: ['terraform-ls', 'serve'],
   checkAvailable: async (cwd) => {
     try {
-      execSync('which terraform-ls', { stdio: 'ignore' })
+      hasExecutable('terraform-ls')
       return ['terraform-ls', 'serve']
     } catch {}
     return false

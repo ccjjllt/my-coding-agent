@@ -6,6 +6,24 @@
 
 import { EventEmitter } from 'events'
 import { join } from 'path'
+import { spawn } from 'child_process'
+import { existsSync } from 'fs'
+import { resolveShellCommand } from '../tools/BashTool.mjs'
+
+export const MAX_PROACTIVE_TASK_OUTPUT_BYTES = 200 * 1024
+export const DEFAULT_PROACTIVE_TASK_TIMEOUT_MS = 30_000
+
+function trimToByteLimit(text, maxBytes) {
+  let used = 0
+  let out = ''
+  for (const ch of text) {
+    const bytes = Buffer.byteLength(ch, 'utf8')
+    if (used + bytes > maxBytes) break
+    out += ch
+    used += bytes
+  }
+  return { text: out, bytes: used }
+}
 
 /**
  * @typedef {Object} ProactiveSuggestion
@@ -36,8 +54,11 @@ export class ProactiveAgent extends EventEmitter {
   constructor(options = {}) {
     super()
     this.cwd = options.cwd || process.cwd()
+    this.taskTimeoutMs = Number.isFinite(options.taskTimeoutMs) ? Math.max(1, options.taskTimeoutMs) : DEFAULT_PROACTIVE_TASK_TIMEOUT_MS
+    this.maxTaskOutputBytes = Number.isFinite(options.maxTaskOutputBytes) ? Math.max(1, options.maxTaskOutputBytes) : MAX_PROACTIVE_TASK_OUTPUT_BYTES
     this.suggestions = []
     this.backgroundTasks = new Map()
+    this._taskProcesses = new Map()
     this._suggestionRules = []
     this._taskQueue = []
     this._maxConcurrent = options.maxConcurrent || 3
@@ -173,6 +194,10 @@ export class ProactiveAgent extends EventEmitter {
    * 启动后台任务
    */
   startBackgroundTask(name, command) {
+    if (typeof command !== 'string' || command.trim() === '' || command.includes('\0')) {
+      throw new Error('Background task command must be a non-empty string without NUL bytes')
+    }
+
     const id = `task_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
 
     const task = {
@@ -182,40 +207,119 @@ export class ProactiveAgent extends EventEmitter {
       status: 'running',
       startTime: Date.now(),
       output: '',
+      outputBytes: 0,
+      outputTruncated: false,
+      timedOut: false,
     }
 
     this.backgroundTasks.set(id, task)
     this.emit('task:start', task)
 
     // 启动进程
-    const { spawn } = require('child_process')
-    const child = spawn('bash', ['-c', command], {
-      cwd: this.cwd,
-      stdio: ['pipe', 'pipe', 'pipe'],
+    const shell = resolveShellCommand(command)
+    task.shell = shell.name
+    const child = spawn(shell.file, shell.args, {
+      cwd: existsSync(this.cwd) ? this.cwd : process.cwd(),
+      env: { ...process.env, FORCE_COLOR: '0' },
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+    })
+    let settled = false
+    let timeoutTimer = null
+    let cancellationRequested = false
+    let timeoutRequested = false
+
+    const finish = (status, extra = {}) => {
+      if (settled) return
+      settled = true
+      if (timeoutTimer) clearTimeout(timeoutTimer)
+      this._taskProcesses.delete(id)
+      task.status = status
+      task.endTime = Date.now()
+      Object.assign(task, extra)
+      this.emit(status === 'cancelled' ? 'task:cancel' : 'task:complete', task)
+    }
+
+    this._taskProcesses.set(id, {
+      child,
+      cancel: () => {
+        cancellationRequested = true
+        try { child.kill('SIGTERM') } catch {}
+        setTimeout(() => {
+          try { child.kill('SIGKILL') } catch {}
+        }, 1000).unref?.()
+      },
     })
 
+    const appendOutput = (data) => {
+      if (task.outputTruncated) return ''
+      const text = data.toString()
+      const bytes = Buffer.byteLength(text, 'utf8')
+      const remaining = this.maxTaskOutputBytes - task.outputBytes
+      if (bytes <= remaining) {
+        task.output += text
+        task.outputBytes += bytes
+        return text
+      }
+
+      task.outputTruncated = true
+      let emitted = ''
+      if (remaining > 0) {
+        const trimmed = trimToByteLimit(text, remaining)
+        task.output += trimmed.text
+        task.outputBytes += trimmed.bytes
+        emitted = trimmed.text
+      }
+      task.output += `\n[Output truncated after ${this.maxTaskOutputBytes} bytes]`
+      return emitted
+    }
+
+    const stopForOutputLimit = () => {
+      if (settled) return
+      try { child.kill('SIGTERM') } catch {}
+    }
+
     child.stdout.on('data', (data) => {
-      task.output += data.toString()
-      this.emit('task:output', { id, data: data.toString() })
+      const emitted = appendOutput(data)
+      if (emitted) this.emit('task:output', { id, data: emitted })
+      if (task.outputTruncated) stopForOutputLimit()
     })
 
     child.stderr.on('data', (data) => {
-      task.output += data.toString()
-      this.emit('task:output', { id, data: data.toString() })
+      const emitted = appendOutput(data)
+      if (emitted) this.emit('task:output', { id, data: emitted })
+      if (task.outputTruncated) stopForOutputLimit()
     })
 
     child.on('close', (code) => {
-      task.status = code === 0 ? 'completed' : 'failed'
-      task.endTime = Date.now()
-      this.emit('task:complete', task)
+      if (cancellationRequested) {
+        finish('cancelled', { cancelled: true })
+        return
+      }
+      if (timeoutRequested) {
+        finish('failed', { timedOut: true, exitCode: -1 })
+        return
+      }
+      if (task.outputTruncated) {
+        finish('failed', { outputTruncated: true, exitCode: -1 })
+        return
+      }
+      finish(code === 0 ? 'completed' : 'failed', { exitCode: code })
     })
 
     child.on('error', (err) => {
-      task.status = 'failed'
-      task.endTime = Date.now()
       task.output += `\nError: ${err.message}`
+      finish('failed', { error: err.message })
       this.emit('task:error', { id, error: err })
     })
+
+    timeoutTimer = setTimeout(() => {
+      if (settled) return
+      timeoutRequested = true
+      task.timedOut = true
+      task.output += `\n[Timed out after ${this.taskTimeoutMs}ms]`
+      try { child.kill('SIGTERM') } catch {}
+    }, this.taskTimeoutMs)
 
     return id
   }
@@ -239,8 +343,15 @@ export class ProactiveAgent extends EventEmitter {
     const task = this.backgroundTasks.get(taskId)
     if (!task || task.status !== 'running') return false
 
+    const running = this._taskProcesses.get(taskId)
+    if (running) {
+      running.cancel()
+      return true
+    }
+
     // 这里需要实际的进程句柄来杀死进�
     task.status = 'cancelled'
+    task.cancelled = true
     task.endTime = Date.now()
     this.emit('task:cancel', task)
 

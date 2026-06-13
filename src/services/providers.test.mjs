@@ -31,6 +31,22 @@ describe('Provider resolution', () => {
     assert.strictEqual(resolved.provider.options.unknownOption, undefined)
   })
 
+  it('keeps explicit MiMo OpenAI-compatible provider references available', () => {
+    const resolved = resolveProvider('mimo/mimo-v2.5-pro')
+
+    assert.strictEqual(resolved.providerKey, 'mimo')
+    assert.strictEqual(resolved.provider.protocol, 'openai')
+    assert.strictEqual(resolved.model, 'mimo-v2.5-pro')
+  })
+
+  it('defaults bare MiMo model names to the validated Anthropic-compatible endpoint', () => {
+    const resolved = resolveProvider('mimo-v2.5-pro')
+
+    assert.strictEqual(resolved.providerKey, 'mimo_anthropic')
+    assert.strictEqual(resolved.provider.protocol, 'anthropic')
+    assert.strictEqual(resolved.model, 'mimo-v2.5-pro')
+  })
+
   it('finds providers configured only through config apiKey', () => {
     const previous = process.env.MIMO_API_KEY
     delete process.env.MIMO_API_KEY
@@ -67,6 +83,21 @@ describe('Provider resolution', () => {
 
     assert.strictEqual(resolved.providerKey, 'anthropic')
     assert.strictEqual(resolved.provider.options.apiKey, 'anthropic-key')
+  })
+
+  it('auto-selects the validated MiMo Anthropic-compatible endpoint when MIMO_API_KEY is set', () => {
+    const previous = process.env.MIMO_API_KEY
+    process.env.MIMO_API_KEY = 'env-key'
+    try {
+      const resolved = findConfiguredProvider()
+
+      assert.ok(resolved)
+      assert.strictEqual(resolved.providerKey, 'mimo_anthropic')
+      assert.strictEqual(resolved.provider.protocol, 'anthropic')
+    } finally {
+      if (previous === undefined) delete process.env.MIMO_API_KEY
+      else process.env.MIMO_API_KEY = previous
+    }
   })
 
   it('streams OpenAI-compatible text chunks without resetting accumulated text', async () => {
@@ -119,5 +150,274 @@ describe('Provider resolution', () => {
     assert.strictEqual(events.filter(e => e.type === 'text_start').length, 1)
     assert.strictEqual(events.filter(e => e.type === 'text_delta').map(e => e.data.text).join(''), 'Hello world')
     assert.ok(events.some(e => e.type === 'stop' && e.data.reason === 'end_turn'))
+  })
+
+  it('streams multiple OpenAI-compatible tool calls independently', async () => {
+    const chunks = [
+      {
+        id: 'chatcmpl-tools',
+        object: 'chat.completion.chunk',
+        choices: [{
+          index: 0,
+          delta: {
+            tool_calls: [
+              { index: 0, id: 'call_a', type: 'function', function: { name: 'FileRead', arguments: '{"file_path"' } },
+              { index: 1, id: 'call_b', type: 'function', function: { name: 'Glob', arguments: '{"pattern"' } },
+            ],
+          },
+          finish_reason: null,
+        }],
+      },
+      {
+        id: 'chatcmpl-tools',
+        object: 'chat.completion.chunk',
+        choices: [{
+          index: 0,
+          delta: {
+            tool_calls: [
+              { index: 0, function: { arguments: ':"README.md"}' } },
+              { index: 1, function: { arguments: ':"src/**/*.mjs"}' } },
+            ],
+          },
+          finish_reason: null,
+        }],
+      },
+      {
+        id: 'chatcmpl-tools',
+        object: 'chat.completion.chunk',
+        choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }],
+      },
+    ]
+    const body = chunks.map(c => `data: ${JSON.stringify(c)}\n\n`).join('') + 'data: [DONE]\n\n'
+    const provider = {
+      name: 'Mock OpenAI',
+      baseUrl: 'https://example.test/v1',
+      apiKeyEnv: 'MOCK_OPENAI_KEY',
+      protocol: 'openai',
+      defaultModel: 'mock-model',
+      options: {
+        apiKey: 'mock-key',
+        fetch: async () => new Response(body, {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        }),
+      },
+    }
+
+    const events = []
+    for await (const event of streamWithProvider({
+      providerKey: 'mock',
+      provider,
+      model: 'mock-model',
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'Inspect files' }] }],
+      systemPrompt: 'test',
+      tools: [
+        { name: 'FileRead', description: 'read', inputSchema: { type: 'object' } },
+        { name: 'Glob', description: 'glob', inputSchema: { type: 'object' } },
+      ],
+      maxTokens: 16,
+    })) {
+      events.push(event)
+    }
+
+    const starts = events.filter(e => e.type === 'tool_use_start')
+    assert.deepStrictEqual(starts.map(e => [e.data.id, e.data.name]), [['call_a', 'FileRead'], ['call_b', 'Glob']])
+
+    const complete = events.find(e => e.type === 'message_complete')
+    assert.ok(complete)
+    assert.deepStrictEqual(complete.data.content.filter(b => b.type === 'tool_use'), [
+      { type: 'tool_use', id: 'call_a', name: 'FileRead', input: { file_path: 'README.md' } },
+      { type: 'tool_use', id: 'call_b', name: 'Glob', input: { pattern: 'src/**/*.mjs' } },
+    ])
+    assert.ok(events.some(e => e.type === 'stop' && e.data.reason === 'tool_use'))
+  })
+
+  it('sends prior tool uses to OpenAI-compatible providers as tool_calls', async () => {
+    let requestBody = null
+    const provider = {
+      name: 'Mock OpenAI',
+      baseUrl: 'https://example.test/v1',
+      apiKeyEnv: 'MOCK_OPENAI_KEY',
+      protocol: 'openai',
+      defaultModel: 'mock-model',
+      options: {
+        apiKey: 'mock-key',
+        fetch: async (_url, init) => {
+          requestBody = JSON.parse(init.body)
+          return new Response('data: ' + JSON.stringify({
+            id: 'chatcmpl-history',
+            object: 'chat.completion.chunk',
+            choices: [{ index: 0, delta: { content: 'ok' }, finish_reason: null }],
+          }) + '\n\n' + 'data: ' + JSON.stringify({
+            id: 'chatcmpl-history',
+            object: 'chat.completion.chunk',
+            choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+          }) + '\n\n' + 'data: [DONE]\n\n', {
+            status: 200,
+            headers: { 'content-type': 'text/event-stream' },
+          })
+        },
+      },
+    }
+
+    for await (const _event of streamWithProvider({
+      providerKey: 'mock',
+      provider,
+      model: 'mock-model',
+      messages: [
+        { role: 'user', content: [{ type: 'text', text: 'Read README' }] },
+        { role: 'assistant', content: [{ type: 'tool_use', id: 'call_read', name: 'FileRead', input: { file_path: 'README.md' } }] },
+        { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'call_read', content: 'README content' }] },
+      ],
+      systemPrompt: 'test',
+      tools: [{ name: 'FileRead', description: 'read', inputSchema: { type: 'object' } }],
+      maxTokens: 16,
+    })) {}
+
+    const assistant = requestBody.messages.find(m => m.role === 'assistant')
+    assert.deepStrictEqual(assistant.tool_calls, [{
+      id: 'call_read',
+      type: 'function',
+      function: { name: 'FileRead', arguments: JSON.stringify({ file_path: 'README.md' }) },
+    }])
+    assert.strictEqual(requestBody.messages.find(m => m.role === 'tool').tool_call_id, 'call_read')
+  })
+
+  it('retries OpenAI-compatible stream creation on transient server errors before any output', async () => {
+    let calls = 0
+    const retries = []
+    const provider = {
+      name: 'Mock OpenAI',
+      baseUrl: 'https://example.test/v1',
+      apiKeyEnv: 'MOCK_OPENAI_KEY',
+      protocol: 'openai',
+      defaultModel: 'mock-model',
+      options: {
+        apiKey: 'mock-key',
+        maxRetries: 1,
+        retrySleepFn: async () => {},
+        onRetry: info => retries.push(info),
+        fetch: async () => {
+          calls += 1
+          if (calls === 1) {
+            return new Response(JSON.stringify({ error: { message: 'temporary outage' } }), {
+              status: 500,
+              headers: { 'content-type': 'application/json' },
+            })
+          }
+          return new Response('data: ' + JSON.stringify({
+            id: 'chatcmpl-retry',
+            object: 'chat.completion.chunk',
+            choices: [{ index: 0, delta: { content: 'OK' }, finish_reason: null }],
+          }) + '\n\n' + 'data: ' + JSON.stringify({
+            id: 'chatcmpl-retry',
+            object: 'chat.completion.chunk',
+            choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+          }) + '\n\n' + 'data: [DONE]\n\n', {
+            status: 200,
+            headers: { 'content-type': 'text/event-stream' },
+          })
+        },
+      },
+    }
+
+    let text = ''
+    for await (const event of streamWithProvider({
+      providerKey: 'mock',
+      provider,
+      model: 'mock-model',
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'Reply OK' }] }],
+      systemPrompt: 'test',
+      tools: [],
+      maxTokens: 16,
+    })) {
+      if (event.type === 'text_delta') text += event.data.text
+    }
+
+    assert.strictEqual(calls, 2)
+    assert.strictEqual(retries.length, 1)
+    assert.strictEqual(text, 'OK')
+  })
+
+  it('does not retry authentication failures', async () => {
+    let calls = 0
+    const provider = {
+      name: 'Mock OpenAI',
+      baseUrl: 'https://example.test/v1',
+      apiKeyEnv: 'MOCK_OPENAI_KEY',
+      protocol: 'openai',
+      defaultModel: 'mock-model',
+      options: {
+        apiKey: 'mock-key',
+        maxRetries: 3,
+        retrySleepFn: async () => {},
+        fetch: async () => {
+          calls += 1
+          return new Response(JSON.stringify({ error: { message: 'bad key' } }), {
+            status: 401,
+            headers: { 'content-type': 'application/json' },
+          })
+        },
+      },
+    }
+
+    await assert.rejects(async () => {
+      for await (const _event of streamWithProvider({
+        providerKey: 'mock',
+        provider,
+        model: 'mock-model',
+        messages: [{ role: 'user', content: [{ type: 'text', text: 'Reply OK' }] }],
+        systemPrompt: 'test',
+        tools: [],
+        maxTokens: 16,
+      })) {}
+    }, /401|bad key|Unauthorized/i)
+
+    assert.strictEqual(calls, 1)
+  })
+
+  it('passes abort signals to OpenAI-compatible provider requests', async () => {
+    let requestSignal = null
+    const controller = new AbortController()
+    const provider = {
+      name: 'Mock OpenAI',
+      baseUrl: 'https://example.test/v1',
+      apiKeyEnv: 'MOCK_OPENAI_KEY',
+      protocol: 'openai',
+      defaultModel: 'mock-model',
+      options: {
+        apiKey: 'mock-key',
+        fetch: async (_url, init) => {
+          requestSignal = init.signal
+          return new Response('data: ' + JSON.stringify({
+            id: 'chatcmpl-signal',
+            object: 'chat.completion.chunk',
+            choices: [{ index: 0, delta: { content: 'OK' }, finish_reason: null }],
+          }) + '\n\n' + 'data: ' + JSON.stringify({
+            id: 'chatcmpl-signal',
+            object: 'chat.completion.chunk',
+            choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+          }) + '\n\n' + 'data: [DONE]\n\n', {
+            status: 200,
+            headers: { 'content-type': 'text/event-stream' },
+          })
+        },
+      },
+    }
+
+    for await (const _event of streamWithProvider({
+      providerKey: 'mock',
+      provider,
+      model: 'mock-model',
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'Reply OK' }] }],
+      systemPrompt: 'test',
+      tools: [],
+      maxTokens: 16,
+      signal: controller.signal,
+    })) {}
+
+    assert.ok(requestSignal)
+    controller.abort(new Error('cancelled'))
+    assert.strictEqual(requestSignal.aborted, true)
   })
 })

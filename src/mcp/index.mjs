@@ -1,5 +1,5 @@
-// ============================================================
-// MCP 模块 �?统一导出
+﻿// ============================================================
+// MCP 妯″潡 鈥?缁熶竴瀵煎嚭
 // ============================================================
 
 export {
@@ -25,11 +25,11 @@ export {
 
 import { MCPManager } from './MCPManager.mjs'
 
-// 单例
+// 鍗曚緥
 let _manager = null
 
 /**
- * 获取 MCP 管理器单�? */
+ * 鑾峰彇 MCP 绠＄悊鍣ㄥ崟渚? */
 export function getMCPManagerInstance() {
   if (!_manager) {
     _manager = new MCPManager()
@@ -38,7 +38,7 @@ export function getMCPManagerInstance() {
 }
 
 /**
- * 重置 MCP 管理器（用于测试�? */
+ * 閲嶇疆 MCP 绠＄悊鍣紙鐢ㄤ簬娴嬭瘯锛? */
 export function resetMCP() {
   _manager = null
 }

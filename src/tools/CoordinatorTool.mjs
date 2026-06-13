@@ -56,6 +56,7 @@ export const CoordinatorTool = buildTool({
       model: context.model,
       runtimeConfig: context.runtimeConfig,
       maxWorkers: 100,
+      signal: context.signal,
     })
     let results
     try {

@@ -1,45 +1,45 @@
-# Goal / Dream / Distill �?设计规范
+﻿# Goal / Dream / Distill 鈥?璁捐瑙勮寖
 
-## [S1] 问题
+## [S1] 闂
 
-当前系统缺少�?- 停止条件机制（无法设定目标并自动判断是否完成�?- 知识提取（无法从会话历史中提取持久知识）
-- 工作流打包（无法发现并打包重复工作流�?
-## [S2] 解决方案
+褰撳墠绯荤粺缂哄皯锛?- 鍋滄鏉′欢鏈哄埗锛堟棤娉曡瀹氱洰鏍囧苟鑷姩鍒ゆ柇鏄惁瀹屾垚锛?- 鐭ヨ瘑鎻愬彇锛堟棤娉曚粠浼氳瘽鍘嗗彶涓彁鍙栨寔涔呯煡璇嗭級
+- 宸ヤ綔娴佹墦鍖咃紙鏃犳硶鍙戠幇骞舵墦鍖呴噸澶嶅伐浣滄祦锛?
+## [S2] 瑙ｅ喅鏂规
 
-参�?MiMo-Code 项目，实现三个功能：
+鍙傝€?MiMo-Code 椤圭洰锛屽疄鐜颁笁涓姛鑳斤細
 
-### 文件结构
+### 鏂囦欢缁撴瀯
 
 ```
 src/goal/
-├── GoalManager.mjs       # Goal 管理�?└── index.mjs
+鈹溾攢鈹€ GoalManager.mjs       # Goal 绠＄悊鍣?鈹斺攢鈹€ index.mjs
 
 src/dream/
-├── DreamManager.mjs      # Dream 管理�?└── index.mjs
+鈹溾攢鈹€ DreamManager.mjs      # Dream 绠＄悊鍣?鈹斺攢鈹€ index.mjs
 
 src/distill/
-├── DistillManager.mjs    # Distill 管理�?└── index.mjs
+鈹溾攢鈹€ DistillManager.mjs    # Distill 绠＄悊鍣?鈹斺攢鈹€ index.mjs
 
 src/tools/
-├── GoalTool.mjs          # Goal 工具
-├── DreamTool.mjs         # Dream 工具
-└── DistillTool.mjs       # Distill 工具
+鈹溾攢鈹€ GoalTool.mjs          # Goal 宸ュ叿
+鈹溾攢鈹€ DreamTool.mjs         # Dream 宸ュ叿
+鈹斺攢鈹€ DistillTool.mjs       # Distill 宸ュ叿
 ```
 
-## [S3] Goal 系统
+## [S3] Goal 绯荤粺
 
-### 数据模型
+### 鏁版嵁妯″瀷
 
 ```javascript
 {
   sessionId: 'ses_abc123',
-  condition: '所有测试通过',
-  react: 0,                    // 裁判重新进入次数
+  condition: '鎵€鏈夋祴璇曢€氳繃',
+  react: 0,                    // 瑁佸垽閲嶆柊杩涘叆娆℃暟
   createdAt: 1686480000000,
 }
 ```
 
-### 裁判系统
+### 瑁佸垽绯荤粺
 
 ```javascript
 // src/goal/JudgeSystem.mjs
@@ -49,68 +49,68 @@ export class JudgeSystem {
   }
 
   async evaluate({ condition, transcript }) {
-    // 使用独立模型评估对话内容
-    // 返回 { ok: boolean, impossible?: boolean, reason: string }
+    // 浣跨敤鐙珛妯″瀷璇勪及瀵硅瘽鍐呭
+    // 杩斿洖 { ok: boolean, impossible?: boolean, reason: string }
   }
 }
 ```
 
-### Goal 工具
+### Goal 宸ュ叿
 
 ```
-goal set "条件"        # 设置停止条件
-goal get               # 获取当前条件
-goal clear             # 清除条件
-goal evaluate          # 评估是否满足
+goal set "鏉′欢"        # 璁剧疆鍋滄鏉′欢
+goal get               # 鑾峰彇褰撳墠鏉′欢
+goal clear             # 娓呴櫎鏉′欢
+goal evaluate          # 璇勪及鏄惁婊¤冻
 ```
 
-## [S4] Dream 系统
+## [S4] Dream 绯荤粺
 
-### 工作流程
+### 宸ヤ綔娴佺▼
 
-1. **Phase 0 - 定位数据** �?搜索记忆文件和数据库
-2. **Phase 1 - 定向** �?读取当前项目记忆和检查点
-3. **Phase 2 - 收集** �?从记忆文件提取候选知�?4. **Phase 3 - 验证** �?对照原始轨迹验证
-5. **Phase 4 - 整合** �?编辑项目记忆
-6. **Phase 5 - 清理** �?删除过时条目
+1. **Phase 0 - 瀹氫綅鏁版嵁** 鈥?鎼滅储璁板繂鏂囦欢鍜屾暟鎹簱
+2. **Phase 1 - 瀹氬悜** 鈥?璇诲彇褰撳墠椤圭洰璁板繂鍜屾鏌ョ偣
+3. **Phase 2 - 鏀堕泦** 鈥?浠庤蹇嗘枃浠舵彁鍙栧€欓€夌煡璇?4. **Phase 3 - 楠岃瘉** 鈥?瀵圭収鍘熷杞ㄨ抗楠岃瘉
+5. **Phase 4 - 鏁村悎** 鈥?缂栬緫椤圭洰璁板繂
+6. **Phase 5 - 娓呯悊** 鈥?鍒犻櫎杩囨椂鏉＄洰
 
-### Dream 工具
-
-```
-dream                    # 运行 Dream 流程
-dream status             # 查看状�?```
-
-## [S5] Distill 系统
-
-### 工作流程
-
-1. **Phase 0 - 定位数据** �?搜索记忆和数据库
-2. **Phase 1 - 盘点现有资产** �?检查已有技�?命令
-3. **Phase 2 - 发现重复工作�?* �?从记忆中发现模式
-4. **Phase 3 - 对照验证** �?对照原始轨迹确认
-5. **Phase 4 - 短名�?* �?生成候选列�?6. **Phase 5 - 选择最小形�?* �?skill/subagent/command
-7. **Phase 6 - 创建验证** �?创建并验证资�?
-### Distill 工具
+### Dream 宸ュ叿
 
 ```
-distill                  # 运行 Distill 流程
-distill status           # 查看状�?```
+dream                    # 杩愯 Dream 娴佺▼
+dream status             # 鏌ョ湅鐘舵€?```
 
-## [S6] 文件变更
+## [S5] Distill 绯荤粺
 
-| 文件 | 变更 |
+### 宸ヤ綔娴佺▼
+
+1. **Phase 0 - 瀹氫綅鏁版嵁** 鈥?鎼滅储璁板繂鍜屾暟鎹簱
+2. **Phase 1 - 鐩樼偣鐜版湁璧勪骇** 鈥?妫€鏌ュ凡鏈夋妧鑳?鍛戒护
+3. **Phase 2 - 鍙戠幇閲嶅宸ヤ綔娴?* 鈥?浠庤蹇嗕腑鍙戠幇妯″紡
+4. **Phase 3 - 瀵圭収楠岃瘉** 鈥?瀵圭収鍘熷杞ㄨ抗纭
+5. **Phase 4 - 鐭悕鍗?* 鈥?鐢熸垚鍊欓€夊垪琛?6. **Phase 5 - 閫夋嫨鏈€灏忓舰寮?* 鈥?skill/subagent/command
+7. **Phase 6 - 鍒涘缓楠岃瘉** 鈥?鍒涘缓骞堕獙璇佽祫浜?
+### Distill 宸ュ叿
+
+```
+distill                  # 杩愯 Distill 娴佺▼
+distill status           # 鏌ョ湅鐘舵€?```
+
+## [S6] 鏂囦欢鍙樻洿
+
+| 鏂囦欢 | 鍙樻洿 |
 |------|------|
-| `src/goal/GoalManager.mjs` | **新建** �?Goal 管理 |
-| `src/goal/JudgeSystem.mjs` | **新建** �?裁判系统 |
-| `src/dream/DreamManager.mjs` | **新建** �?Dream 管理 |
-| `src/distill/DistillManager.mjs` | **新建** �?Distill 管理 |
-| `src/tools/GoalTool.mjs` | **新建** �?Goal 工具 |
-| `src/tools/DreamTool.mjs` | **新建** �?Dream 工具 |
-| `src/tools/DistillTool.mjs` | **新建** �?Distill 工具 |
-| `src/tools/index.mjs` | 注册新工�?|
+| `src/goal/GoalManager.mjs` | **鏂板缓** 鈥?Goal 绠＄悊 |
+| `src/goal/JudgeSystem.mjs` | **鏂板缓** 鈥?瑁佸垽绯荤粺 |
+| `src/dream/DreamManager.mjs` | **鏂板缓** 鈥?Dream 绠＄悊 |
+| `src/distill/DistillManager.mjs` | **鏂板缓** 鈥?Distill 绠＄悊 |
+| `src/tools/GoalTool.mjs` | **鏂板缓** 鈥?Goal 宸ュ叿 |
+| `src/tools/DreamTool.mjs` | **鏂板缓** 鈥?Dream 宸ュ叿 |
+| `src/tools/DistillTool.mjs` | **鏂板缓** 鈥?Distill 宸ュ叿 |
+| `src/tools/index.mjs` | 娉ㄥ唽鏂板伐鍏?|
 
-## [S7] 测试策略
+## [S7] 娴嬭瘯绛栫暐
 
-- Goal 管理器测�?- 裁判系统测试
-- Dream 管理器测�?- Distill 管理器测�?- 工具测试
-- 集成测试
+- Goal 绠＄悊鍣ㄦ祴璇?- 瑁佸垽绯荤粺娴嬭瘯
+- Dream 绠＄悊鍣ㄦ祴璇?- Distill 绠＄悊鍣ㄦ祴璇?- 宸ュ叿娴嬭瘯
+- 闆嗘垚娴嬭瘯

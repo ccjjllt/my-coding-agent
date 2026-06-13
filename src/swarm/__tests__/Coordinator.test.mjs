@@ -19,6 +19,14 @@ function fakeRunAgentImpl(params) {
   })()
 }
 
+function abortingRunAgentImpl(params) {
+  runAgentCalls.push(params)
+  return (async function* () {
+    yield { type: 'text_delta', data: { text: 'started' } }
+    yield { type: 'aborted', data: { reason: params.signal?.reason?.message || 'cancelled' } }
+  })()
+}
+
 describe('Coordinator', () => {
   let dir, coord, registry
   let bus
@@ -52,7 +60,7 @@ describe('Coordinator', () => {
     ])
     assert.equal(results.length, 2)
     for (const r of results) {
-      assert.equal(r.status, 'idle')
+      assert.equal(r.status, 'completed')
       assert.ok(r.actorId)
       assert.ok(r.notification.includes('<task-notification'))
       assert.ok(r.notification.includes('mock-response'))
@@ -63,7 +71,7 @@ describe('Coordinator', () => {
     const actors = await registry.listBySession('ses-test')
     assert.ok(actors.length >= 2)
     for (const a of actors) {
-      assert.equal(a.status, 'idle')
+      assert.equal(a.status, 'completed')
     }
   })
 
@@ -114,6 +122,89 @@ describe('Coordinator', () => {
       assert.equal(runAgentCalls[0].config.agent['cheap-review'].model, 'mimo-v2.5-flash')
     } finally {
       configured.close()
+    }
+  })
+
+  it('returns cancelled results without spawning workers when already aborted', async () => {
+    runAgentCalls.length = 0
+    const controller = new AbortController()
+    controller.abort(new Error('parent stopped'))
+    const aborted = new Coordinator({
+      cwd: dir,
+      sessionId: 'ses-aborted',
+      baseDir: join(dir, '.claude', 'memory'),
+      registry,
+      runAgentImpl: fakeRunAgentImpl,
+      eventBus: bus,
+      signal: controller.signal,
+    })
+
+    try {
+      const results = await aborted.runTasks([
+        { prompt: 'do not run', readOnly: true, agentType: 'general-purpose' },
+      ])
+
+      assert.equal(results.length, 1)
+      assert.equal(results[0].status, 'cancelled')
+      assert.match(results[0].error, /parent stopped/)
+      assert.equal(runAgentCalls.length, 0)
+      assert.ok(results[0].notification.includes('status="cancelled"'))
+    } finally {
+      aborted.close()
+    }
+  })
+
+  it('passes cancellation signals to running workers and persists cancelled status', async () => {
+    runAgentCalls.length = 0
+    const controller = new AbortController()
+    const cancellingRegistry = new ActorRegistry(join(dir, 'registry-cancelling'))
+    const cancelling = new Coordinator({
+      cwd: dir,
+      sessionId: 'ses-cancel-running',
+      baseDir: join(dir, '.claude', 'memory'),
+      registry: cancellingRegistry,
+      runAgentImpl: abortingRunAgentImpl,
+      eventBus: bus,
+      signal: controller.signal,
+    })
+
+    try {
+      controller.abort(new Error('user abort'))
+      const [result] = await cancelling.runTasks([
+        { prompt: 'cancel running worker', readOnly: false, agentType: 'general-purpose' },
+      ])
+
+      assert.equal(result.status, 'cancelled')
+      assert.equal(runAgentCalls.length, 0)
+    } finally {
+      cancelling.close()
+    }
+
+    runAgentCalls.length = 0
+    const liveController = new AbortController()
+    const liveRegistry = new ActorRegistry(join(dir, 'registry-live-cancel'))
+    const live = new Coordinator({
+      cwd: dir,
+      sessionId: 'ses-cancel-midstream',
+      baseDir: join(dir, '.claude', 'memory'),
+      registry: liveRegistry,
+      runAgentImpl: abortingRunAgentImpl,
+      eventBus: bus,
+      signal: liveController.signal,
+    })
+
+    try {
+      const [result] = await live.runTasks([
+        { prompt: 'worker abort event', readOnly: false, agentType: 'general-purpose' },
+      ])
+      const actor = await liveRegistry.get('ses-cancel-midstream', result.actorId)
+
+      assert.equal(runAgentCalls[0].signal, liveController.signal)
+      assert.equal(result.status, 'cancelled')
+      assert.equal(actor.status, 'cancelled')
+      assert.ok(bus.getEventLog('coordinator:worker:cancelled').length >= 1)
+    } finally {
+      live.close()
     }
   })
 })

@@ -2,9 +2,9 @@
 // 钩子配置 — 从 settings.json 加载钩子配置
 // ============================================================
 
-import { join } from 'path'
+import { dirname, join } from 'path'
 import { homedir } from 'os'
-import { existsSync, readFileSync } from 'fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
 import { getSessionHooks } from './sessionHooks.mjs'
 
 /**
@@ -133,9 +133,6 @@ export function saveHooksConfig(source, hooks, cwd) {
   config.hooks = hooks
 
   // 写入
-  const { writeFileSync, mkdirSync } = require('fs')
-  const { dirname } = require('path')
-
   mkdirSync(dirname(filePath), { recursive: true })
   writeFileSync(filePath, JSON.stringify(config, null, 2), 'utf-8')
 }

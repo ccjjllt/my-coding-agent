@@ -1,4 +1,4 @@
-# Task Decomposition System Implementation Plan
+ï»¿# Task Decomposition System Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use compose:subagent (recommended) or compose:execute to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -133,7 +133,7 @@ export const TaskDecomposeTool = buildTool({
     // Build output tree
     const lines = [`Task tree for: "${input.task}"`, '']
     for (const st of input.subtasks) {
-      const deps = st.dependencies?.length ? ` â†?depends on ${st.dependencies.join(', ')}` : ''
+      const deps = st.dependencies?.length ? ` éˆ«?depends on ${st.dependencies.join(', ')}` : ''
       lines.push(`${st.id}: ${st.description} (pending)${deps}`)
     }
     lines.push('')
@@ -287,7 +287,7 @@ export const TaskUpdateTool = buildTool({
 
     // Build output
     const lines = [
-      `Updated ${input.task_id}: ${oldStatus} â†?${input.status}`,
+      `Updated ${input.task_id}: ${oldStatus} éˆ«?${input.status}`,
     ]
     if (input.notes) lines.push(`Notes: ${input.notes}`)
     if (unblocked.length) lines.push(`Unblocked: ${unblocked.join(', ')}`)
@@ -409,8 +409,8 @@ For complex tasks (more than 3 steps), ALWAYS decompose into subtasks:
 Every plan MUST include a task status section:
 
 ## Task Status
-- T1: [description] â€?Pending/Done/In Progress/Blocked
-- T2: [description] â€?Pending/Done/In Progress/Blocked
+- T1: [description] éˆ¥?Pending/Done/In Progress/Blocked
+- T2: [description] éˆ¥?Pending/Done/In Progress/Blocked
 ...
 
 ## Progress Summary
@@ -427,18 +427,18 @@ Every plan MUST end with these sections:
 3. [T3] [Step description]
 
 ### Phase 2: [Phase Name] (T4-T6)
-4. [T4] [Step description] â†?depends on T1, T2
+4. [T4] [Step description] éˆ«?depends on T1, T2
 ...
 
 ## Task Status
-- T1: [description] â€?Pending
-- T2: [description] â€?Pending
+- T1: [description] éˆ¥?Pending
+- T2: [description] éˆ¥?Pending
 ...
 
 ## Critical Files for Implementation
 List 3-5 key files that will be modified or created:
-- \`path/to/file1.mjs\` â€?[what changes and why]
-- \`path/to/file2.mjs\` â€?[what changes and why]
+- \`path/to/file1.mjs\` éˆ¥?[what changes and why]
+- \`path/to/file2.mjs\` éˆ¥?[what changes and why]
 - ...
 
 ## Risks and Considerations
@@ -487,7 +487,7 @@ describe('Planning Integration', () => {
     resetTaskStore()
   })
 
-  it('decompose â†?update â†?verify progress flow', async () => {
+  it('decompose éˆ«?update éˆ«?verify progress flow', async () => {
     // 1. Decompose a task
     const decomposeResult = await TaskDecomposeTool.call({
       task: 'Implement user auth',
@@ -544,7 +544,7 @@ describe('Planning Integration', () => {
       { cwd: process.cwd() }
     )
 
-    // Try to start T2 â€?should note it's blocked
+    // Try to start T2 éˆ¥?should note it's blocked
     const result = await TaskUpdateTool.call(
       { task_id: 'T2', status: 'in_progress' },
       { cwd: process.cwd() }

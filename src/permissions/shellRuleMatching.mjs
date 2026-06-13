@@ -105,17 +105,32 @@ export function matchCommand(command, rule) {
   }
 }
 
+function normalizeRuleValue(rule) {
+  if (rule?.ruleValue) return rule.ruleValue
+  if (rule?.toolName || rule?.ruleContent) return rule
+  return { toolName: '*', ruleContent: rule?.ruleContent }
+}
+
+function toolNameMatches(ruleToolName, toolName) {
+  if (!toolName || !ruleToolName || ruleToolName === '*') return true
+  return String(ruleToolName).toLowerCase() === String(toolName).toLowerCase()
+}
+
 /**
  * 从规则列表中查找匹配的规则
  * @param {string} command - 实际命令
  * @param {Array<{ruleValue: {toolName: string, ruleContent?: string}, ruleBehavior: string}>} rules
+ * @param {string} [toolName] - 当前工具名；传入时规则必须匹配该工具
  * @returns {{rule: object, matched: boolean}|null}
  */
-export function findMatchingRule(command, rules) {
+export function findMatchingRule(command, rules, toolName) {
   for (const rule of rules) {
-    const content = rule.ruleValue.ruleContent
+    const value = normalizeRuleValue(rule)
+    if (!toolNameMatches(value.toolName, toolName)) continue
+
+    const content = value.ruleContent
     if (!content) {
-      // 工具级规则 — 匹配所有
+      // 工具级规则 - 匹配该工具的所有输入
       return { rule, matched: true }
     }
 

@@ -1,27 +1,11 @@
-// ============================================================
-// MCP 客户端 — Model Context Protocol 实现
-// ============================================================
-
-import { join } from 'path'
 import { existsSync, readFileSync } from 'fs'
+import { join } from 'path'
 
-/**
- * MCP 传输类型
- */
+import { MCPClient as RuntimeMCPClient, MCPClientStatus } from '../../mcp/MCPClient.mjs'
+import { MCPServerType } from '../../mcp/MCPConfig.mjs'
+
 export const TRANSPORT_TYPES = ['stdio', 'sse', 'http', 'ws']
 
-/**
- * MCP 服务器配置类型
- *
- * stdio:  { command, args, env }
- * sse:    { url, headers }
- * http:   { url, headers }
- * ws:     { url, headers }
- */
-
-/**
- * MCP 服务器状态
- */
 const SERVER_STATES = {
   CONNECTED: 'connected',
   FAILED: 'failed',
@@ -29,118 +13,72 @@ const SERVER_STATES = {
   DISABLED: 'disabled',
 }
 
-/**
- * MCP 客户端
- */
 export class MCPClient {
-  /**
-   * @param {object} config
-   * @param {string} config.name - 服务器名
-   * @param {string} config.transport - 传输类型
-   * @param {object} config.serverConfig - 服务器配置
-   */
   constructor(config) {
     this.name = config.name
     this.transport = config.transport || 'stdio'
-    this.serverConfig = config.serverConfig
+    this.serverConfig = config.serverConfig || {}
     this.state = SERVER_STATES.PENDING
     this.tools = []
     this.resources = []
     this.capabilities = {}
     this.instructions = ''
+    this._client = null
   }
 
-  /**
-   * 连接到 MCP 服务器
-   * @returns {Promise<void>}
-   */
   async connect() {
     try {
-      // TODO: 实现实际的传输层连接
-      // stdio: spawn 子进程
-      // sse: 建立 SSE 连接
-      // http: HTTP 请求
-      // ws: WebSocket 连接
+      if (this.transport !== 'stdio') {
+        throw new Error(`MCP transport "${this.transport}" is not supported by the compatibility client`)
+      }
 
+      const command = normalizeCommand(this.name, this.serverConfig)
+      this._client = new RuntimeMCPClient({
+        name: this.name,
+        type: MCPServerType.LOCAL,
+        command,
+        environment: this.serverConfig.environment || this.serverConfig.env || {},
+        timeout: this.serverConfig.timeout,
+      })
+      await this._client.connect()
       this.state = SERVER_STATES.CONNECTED
-
-      // 列出可用工具
-      await this.listTools()
-
-      // 列出可用资源
-      await this.listResources()
+      this.tools = this._client.getTools()
+      this.resources = this._client.getResources()
     } catch (err) {
       this.state = SERVER_STATES.FAILED
       throw err
     }
   }
 
-  /**
-   * 断开连接
-   * @returns {Promise<void>}
-   */
   async disconnect() {
+    await this._client?.disconnect()
+    this._client = null
     this.state = SERVER_STATES.DISABLED
     this.tools = []
     this.resources = []
   }
 
-  /**
-   * 列出可用工具
-   * @returns {Promise<Array>}
-   */
   async listTools() {
-    // 模拟返回空工具列表
-    this.tools = []
+    this.tools = this._client?.getTools() || []
     return this.tools
   }
 
-  /**
-   * 列出可用资源
-   * @returns {Promise<Array>}
-   */
   async listResources() {
-    this.resources = []
+    this.resources = this._client?.getResources() || []
     return this.resources
   }
 
-  /**
-   * 调用 MCP 工具
-   * @param {string} toolName
-   * @param {object} input
-   * @returns {Promise<object>}
-   */
   async callTool(toolName, input) {
-    if (this.state !== SERVER_STATES.CONNECTED) {
+    if (this.state !== SERVER_STATES.CONNECTED || !this._client) {
       throw new Error(`MCP server "${this.name}" is not connected`)
     }
-
-    // TODO: 实现实际的工具调用
-    return {
-      content: [{ type: 'text', text: `Tool ${toolName} called with ${JSON.stringify(input)}` }],
-      isError: false,
-    }
+    return this._client.callTool(toolName, input)
   }
 
-  /**
-   * 读取资源
-   * @param {string} uri
-   * @returns {Promise<object>}
-   */
   async readResource(uri) {
-    if (this.state !== SERVER_STATES.CONNECTED) {
-      throw new Error(`MCP server "${this.name}" is not connected`)
-    }
-
-    return {
-      contents: [{ uri, mimeType: 'text/plain', text: '' }],
-    }
+    throw new Error(`MCP resource reads are not supported by the compatibility client: ${uri}`)
   }
 
-  /**
-   * 获取状态
-   * @returns {object}
-   */
   getStatus() {
     return {
       name: this.name,
@@ -148,15 +86,18 @@ export class MCPClient {
       transport: this.transport,
       toolCount: this.tools.length,
       resourceCount: this.resources.length,
+      runtimeStatus: this._client?.status || MCPClientStatus.DISCONNECTED,
     }
   }
 }
 
-/**
- * MCP 服务器配置加载
- * @param {string} cwd
- * @returns {object}
- */
+function normalizeCommand(name, serverConfig = {}) {
+  const { command, args = [] } = serverConfig
+  if (Array.isArray(command)) return command
+  if (typeof command === 'string') return [command, ...(Array.isArray(args) ? args : [])]
+  throw new Error(`Local MCP server "${name}" requires a command`)
+}
+
 export function loadMCPConfig(cwd) {
   const configPath = join(cwd, '.chovy-code', 'mcp.json')
   if (!existsSync(configPath)) return {}
@@ -168,22 +109,12 @@ export function loadMCPConfig(cwd) {
   }
 }
 
-/**
- * 从配置创建 MCP 客户端
- * @param {object} config - MCP 配置
- * @returns {MCPClient[]}
- */
 export function createClientsFromConfig(config) {
   const clients = []
-
-  for (const [name, serverConfig] of Object.entries(config)) {
+  for (const [name, serverConfig] of Object.entries(config || {})) {
     let transport = 'stdio'
-    if (serverConfig.url) {
-      transport = serverConfig.url.startsWith('ws') ? 'ws' : 'sse'
-    }
-
+    if (serverConfig.url) transport = serverConfig.url.startsWith('ws') ? 'ws' : 'sse'
     clients.push(new MCPClient({ name, transport, serverConfig }))
   }
-
   return clients
 }

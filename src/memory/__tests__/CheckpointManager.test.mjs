@@ -1,6 +1,6 @@
 import { describe, it, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { CheckpointManager } from '../CheckpointManager.mjs'
+import { CheckpointManager, MAX_CHECKPOINT_BYTES } from '../CheckpointManager.mjs'
 import { mkdtempSync, rmSync } from 'fs'
 import { join } from 'path'
 import { tmpdir } from 'os'
@@ -49,5 +49,30 @@ describe('CheckpointManager', () => {
   it('returns null for non-existent checkpoint', async () => {
     const loaded = await manager.load('ses_nonexistent')
     assert.equal(loaded, null)
+  })
+
+  it('bounds oversized checkpoints while preserving critical intent and next action', async () => {
+    const sessionId = 'ses_large'
+    await manager.save(sessionId, {
+      activeIntent: 'CRITICAL active intent',
+      nextAction: 'CRITICAL next action',
+      taskTree: 'task '.repeat(10_000),
+      currentWork: 'work '.repeat(30_000),
+      errors: 'error '.repeat(20_000),
+    })
+
+    const loaded = await manager.load(sessionId)
+    assert.ok(Buffer.byteLength(loaded, 'utf8') <= MAX_CHECKPOINT_BYTES)
+    assert.ok(loaded.includes('CRITICAL active intent'))
+    assert.ok(loaded.includes('CRITICAL next action'))
+    assert.ok(loaded.includes('truncated'))
+  })
+
+  it('truncates string checkpoints to the release budget', async () => {
+    const sessionId = 'ses_large_string'
+    await manager.save(sessionId, 'x'.repeat(MAX_CHECKPOINT_BYTES * 2))
+
+    const loaded = await manager.load(sessionId)
+    assert.equal(Buffer.byteLength(loaded, 'utf8'), MAX_CHECKPOINT_BYTES)
   })
 })

@@ -6,8 +6,33 @@
 // ============================================================
 
 import { buildTool } from '../types/index.mjs'
-import { readFile, writeFile, mkdir } from 'fs/promises'
+import { readFile, mkdir } from 'fs/promises'
 import { resolve, dirname } from 'path'
+import { atomicWriteFile } from '../memory/atomicWrite.mjs'
+
+const REDACTED = '[REDACTED]'
+const SENSITIVE_KEY_RE = /(?:api[_-]?key|secret|token|password|authorization|credential|bearer)/i
+
+function isSensitivePath(path = '') {
+  return String(path).split('.').some(part => SENSITIVE_KEY_RE.test(part))
+}
+
+function redactConfigValue(value, path = '') {
+  if (isSensitivePath(path)) return REDACTED
+  if (Array.isArray(value)) return value.map((item, index) => redactConfigValue(item, `${path}.${index}`))
+  if (value && typeof value === 'object') {
+    const redacted = {}
+    for (const [key, child] of Object.entries(value)) {
+      redacted[key] = redactConfigValue(child, path ? `${path}.${key}` : key)
+    }
+    return redacted
+  }
+  return value
+}
+
+function stringifyRedacted(value, path = '') {
+  return JSON.stringify(redactConfigValue(value, path), null, 2)
+}
 
 export const ConfigTool = buildTool({
   name: 'Config',
@@ -43,7 +68,7 @@ export const ConfigTool = buildTool({
   renderToolUseMessage: (input) => {
     switch (input?.action) {
       case 'get': return `Get config: ${input.key}`
-      case 'set': return `Set config: ${input.key} = ${input.value}`
+      case 'set': return `Set config: ${input.key} = ${isSensitivePath(input.key) ? REDACTED : input.value}`
       case 'list': return 'List all config'
       case 'delete': return `Delete config: ${input.key}`
       default: return 'Config'
@@ -77,8 +102,8 @@ export const ConfigTool = buildTool({
           }
           const val = key.split('.').reduce((obj, k) => obj?.[k], config)
           return {
-            output: val !== undefined ? JSON.stringify(val, null, 2) : `Key "${key}" not found`,
-            metadata: { key, value: val, scope },
+            output: val !== undefined ? stringifyRedacted(val, key) : `Key "${key}" not found`,
+            metadata: { key, value: redactConfigValue(val, key), scope, redacted: val !== undefined && isSensitivePath(key) },
           }
         }
 
@@ -105,10 +130,10 @@ export const ConfigTool = buildTool({
             }
           
           obj[keys[keys.length - 1]] = parsedValue
-          await writeFile(configPath, JSON.stringify(config, null, 2), 'utf-8')
+          await atomicWriteFile(configPath, JSON.stringify(config, null, 2), 'utf-8')
           return {
-            output: `Set "${key}" = ${JSON.stringify(parsedValue)} in ${scope} config`,
-            metadata: { key, value: parsedValue, scope, path: configPath },
+            output: `Set "${key}" = ${stringifyRedacted(parsedValue, key)} in ${scope} config`,
+            metadata: { key, value: redactConfigValue(parsedValue, key), scope, path: configPath, redacted: isSensitivePath(key) },
           }
         }
 
@@ -117,10 +142,11 @@ export const ConfigTool = buildTool({
           if (entries.length === 0) {
             return { output: 'No configuration found', metadata: { scope, entries: [] } }
           }
-          const lines = entries.map(([k, v]) => `${k}: ${JSON.stringify(v)}`)
+          const safeConfig = redactConfigValue(config)
+          const lines = Object.entries(safeConfig).map(([k, v]) => `${k}: ${JSON.stringify(v)}`)
           return {
             output: lines.join('\n'),
-            metadata: { scope, entries: config },
+            metadata: { scope, entries: safeConfig, redacted: JSON.stringify(safeConfig) !== JSON.stringify(config) },
           }
         }
 
@@ -141,7 +167,7 @@ export const ConfigTool = buildTool({
             return { output: `Key "${key}" not found`, isError: true }
           }
           delete deleteObj[deleteKey]
-          await writeFile(configPath, JSON.stringify(config, null, 2), 'utf-8')
+          await atomicWriteFile(configPath, JSON.stringify(config, null, 2), 'utf-8')
           return {
             output: `Deleted "${key}" from ${scope} config`,
             metadata: { key, scope },

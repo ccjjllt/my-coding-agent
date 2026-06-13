@@ -1,22 +1,20 @@
-// ============================================================
-// 环境检查 — Node.js 版本、Git 可用性、目录权限
-// ============================================================
-
-import { execSync } from 'child_process'
+import { accessSync, constants } from 'fs'
+import { runGitSync } from '../git/syncGit.mjs'
+import { NODE_MIN_MAJOR } from '../version.mjs'
 
 /**
- * 检查 Node.js 版本（≥18）
+ * 检查 Node.js 版本。
+ * @param {string} [version]
  * @returns {{ok: boolean, version?: string, error?: string}}
  */
-export function checkNodeVersion() {
-  const version = process.version
-  const major = parseInt(version.slice(1), 10)
+export function checkNodeVersion(version = process.version) {
+  const major = parseInt(String(version).replace(/^v/, '').split('.')[0], 10)
 
-  if (major < 18) {
+  if (!Number.isFinite(major) || major < NODE_MIN_MAJOR) {
     return {
       ok: false,
       version,
-      error: `Node.js ≥18 required, got ${version}`,
+      error: `Node.js >=${NODE_MIN_MAJOR} required, got ${version}`,
     }
   }
 
@@ -24,61 +22,51 @@ export function checkNodeVersion() {
 }
 
 /**
- * 检查 Git 是否可用
+ * 检查 Git 是否可用。
  * @returns {{ok: boolean, version?: string, error?: string}}
  */
 export function checkGit() {
-  try {
-    const version = execSync('git --version', {
-      stdio: ['pipe', 'pipe', 'pipe'],
-      timeout: 5000,
-    }).toString().trim()
-
-    return { ok: true, version }
-  } catch {
-    return { ok: false, error: 'Git not found' }
-  }
+  const result = runGitSync(['--version'], { timeout: 5000 })
+  if (!result.error) return { ok: true, version: result.stdout }
+  return { ok: false, error: 'Git not found' }
 }
 
 /**
- * 检查当前目录是否为 Git 仓库
+ * 检查当前目录是否为 Git 仓库。
  * @param {string} cwd
  * @returns {boolean}
  */
 export function isGitRepo(cwd) {
-  try {
-    execSync('git rev-parse --is-inside-work-tree', {
-      cwd,
-      stdio: ['pipe', 'pipe', 'pipe'],
-      timeout: 5000,
-    })
-    return true
-  } catch {
-    return false
-  }
+  const result = runGitSync(['rev-parse', '--is-inside-work-tree'], { cwd, timeout: 5000 })
+  return !result.error
 }
 
 /**
- * 获取 Git 信息
+ * 获取 Git 信息。
  * @param {string} cwd
  * @returns {{branch?: string, commitHash?: string, isClean?: boolean, remoteUrl?: string}}
  */
 export function getGitInfo(cwd) {
   if (!isGitRepo(cwd)) return {}
 
-  const opts = { cwd, stdio: ['pipe', 'pipe', 'pipe'], timeout: 5000 }
+  const opts = { cwd, timeout: 5000 }
 
   try {
-    const branch = execSync('git rev-parse --abbrev-ref HEAD', opts).toString().trim()
-    const commitHash = execSync('git rev-parse --short HEAD', opts).toString().trim()
-    const status = execSync('git status --porcelain', opts).toString().trim()
-    const isClean = status.length === 0
+    const branchResult = runGitSync(['rev-parse', '--abbrev-ref', 'HEAD'], opts)
+    const commitResult = runGitSync(['rev-parse', '--short', 'HEAD'], opts)
+    const statusResult = runGitSync(['status', '--porcelain'], opts)
+    if (branchResult.error || commitResult.error || statusResult.error) return {}
+
+    const branch = branchResult.stdout
+    const commitHash = commitResult.stdout
+    const isClean = statusResult.stdout.length === 0
 
     let remoteUrl
     try {
-      remoteUrl = execSync('git remote get-url origin', opts).toString().trim()
+      const remoteResult = runGitSync(['remote', 'get-url', 'origin'], opts)
+      if (!remoteResult.error) remoteUrl = remoteResult.stdout
     } catch {
-      // 没有 remote
+      // 没有 remote。
     }
 
     return { branch, commitHash, isClean, remoteUrl }
@@ -88,13 +76,11 @@ export function getGitInfo(cwd) {
 }
 
 /**
- * 检查目录权限
+ * 检查目录权限。
  * @param {string} cwd
  * @returns {{readable: boolean, writable: boolean}}
  */
 export function checkDirectoryPermissions(cwd) {
-  const { accessSync, constants } = require('fs')
-
   let readable = false
   let writable = false
 
@@ -112,7 +98,7 @@ export function checkDirectoryPermissions(cwd) {
 }
 
 /**
- * 运行所有环境检查
+ * 运行所有环境检查。
  * @param {string} cwd
  * @returns {{ok: boolean, checks: object}}
  */

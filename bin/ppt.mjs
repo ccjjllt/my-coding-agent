@@ -2,6 +2,7 @@
 import { Command } from 'commander'
 import { resolve } from 'path'
 import PptxGenJS from 'pptxgenjs'
+import { PRODUCT_VERSION } from '../src/version.mjs'
 
 const THEMES = {
   blue: { primary: '1B3A5C', accent: '4A9BD9', bg: 'FFFFFF', text: '1A1A1A', lightBg: 'E8F0FE' },
@@ -118,7 +119,7 @@ async function createPPT(topic, options) {
 }
 
 const program = new Command()
-program.name('ppt').description('Generate PPT from topic').version('1.0.0')
+program.name('chovy-ppt').description('Generate PPT from topic').version(PRODUCT_VERSION)
 program
   .argument('<topic>', 'Topic, e.g. "How to use ClaudeCode"')
   .option('-t, --theme <theme>', 'Theme (blue|dark|green|orange|purple)', 'blue')

@@ -9,7 +9,7 @@ import { join } from 'path'
 import { tmpdir } from 'os'
 import { AgentRegistry, AgentMode, resetAgentRegistry } from './AgentRegistry.mjs'
 import { AgentLoader, fromJSON, fromMarkdown } from './AgentLoader.mjs'
-import { resolveAgentRuntime } from './runAgent.mjs'
+import { resolveAgentRuntime, runAgent } from './runAgent.mjs'
 import {
   buildAgent,
   planAgent,
@@ -304,6 +304,36 @@ describe('Agent runtime provider selection', () => {
 
     assert.strictEqual(runtime.providerKey, 'mimo')
     assert.strictEqual(runtime.model, 'mimo-v2.5-pro')
+  })
+
+  it('returns aborted immediately when the parent signal is already cancelled', async () => {
+    const controller = new AbortController()
+    controller.abort(new Error('parent aborted'))
+
+    const events = []
+    for await (const event of runAgent({
+      prompt: 'do not call provider',
+      agentDef: { agentType: 'general-purpose', model: 'inherit' },
+      parentModel: 'mock-model',
+      parentProvider: {
+        name: 'Mock Provider',
+        protocol: 'openai',
+        options: {
+          apiKey: 'mock-key',
+          fetch: async () => {
+            throw new Error('provider should not be called')
+          },
+        },
+      },
+      parentProviderKey: 'mock',
+      signal: controller.signal,
+    })) {
+      events.push(event)
+    }
+
+    assert.strictEqual(events.length, 1)
+    assert.strictEqual(events[0].type, 'aborted')
+    assert.match(events[0].data.reason, /parent aborted/)
   })
 })
 

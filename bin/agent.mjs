@@ -21,8 +21,9 @@ import { loadConfig } from '../src/config/index.mjs'
 import { CommandLoader, CommandTemplate } from '../src/commands/index.mjs'
 import { setup, printStartupInfo } from '../src/setup/index.mjs'
 import { c } from '../src/utils/ansi.mjs'
+import { PRODUCT_VERSION } from '../src/version.mjs'
 
-const VERSION = '2.0.0'
+const VERSION = PRODUCT_VERSION
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
 /**
@@ -54,6 +55,21 @@ function getApiKey(model, config = {}) {
 
 function collectOption(value, previous) {
   return [...(previous || []), value]
+}
+
+function getCommandOptions(commandOrOptions = {}) {
+  return typeof commandOrOptions.opts === 'function' ? commandOrOptions.opts() : commandOrOptions
+}
+
+function getActionOptions(options = {}, command = null) {
+  if (command && typeof command.opts === 'function') {
+    return {
+      ...(command.parent && typeof command.parent.opts === 'function' ? command.parent.opts() : {}),
+      ...options,
+      ...command.opts(),
+    }
+  }
+  return getCommandOptions(options)
 }
 
 function normalizePermissionOption(options = {}) {
@@ -223,6 +239,7 @@ async function runOnce(prompt, options) {
   loadEnv()
   const config = await buildRuntimeConfig({ ...options, defaultPermissionMode: 'bypass' })
   const outputFormat = String(options.format || 'default').toLowerCase()
+  const writeJson = (event) => process.stdout.write(JSON.stringify(event) + '\n')
   if (!['default', 'json'].includes(outputFormat)) {
     console.log(c.red('Invalid --format. Use default or json.'))
     process.exit(1)
@@ -232,11 +249,13 @@ async function runOnce(prompt, options) {
   try {
     promptText = await resolveRunPrompt(prompt, options, config)
   } catch (err) {
-    console.log(c.red(err.message))
+    if (jsonOutput) writeJson({ type: 'error', error: err.message })
+    else console.log(c.red(err.message))
     process.exit(1)
   }
   if (!promptText) {
-    console.log(c.red('Missing prompt. Usage: agent run <message...>'))
+    if (jsonOutput) writeJson({ type: 'error', error: 'Missing prompt. Usage: chovy run <message...>' })
+    else console.log(c.red('Missing prompt. Usage: chovy run <message...>'))
     process.exit(1)
   }
 
@@ -276,7 +295,6 @@ async function runOnce(prompt, options) {
 
   const sessionBridge = new SessionRuntimeBridge({ cwd: config.cwd })
   let currentSession = null
-  const writeJson = (event) => process.stdout.write(JSON.stringify(event) + '\n')
 
   try {
     currentSession = sessionBridge.start({
@@ -355,7 +373,7 @@ function fmtTk(n) {
 
 const program = new Command()
 program
-  .name('agent')
+  .name('chovy')
   .description(`Chovy Code — ${Object.values(PROVIDERS).map(p => p.name).join(' / ')}`)
   .version(VERSION)
   .argument('[project]', 'Project directory for interactive chat')
@@ -371,6 +389,7 @@ program
   .option('--config <path>', 'Explicit config file')
   .option('--dangerously-skip-permissions', 'Automatically approve non-denied permissions')
   .action((project, options, command) => {
+    options = getActionOptions(options, command)
     if (command.args.length === 0 || project) {
       return startChat({ ...options, cwd: project ? resolve(project) : process.cwd() })
     }
@@ -391,7 +410,7 @@ program
   .option('--no-watcher', 'Disable file watcher')
   .option('--config <path>', 'Explicit config file')
   .option('--dangerously-skip-permissions', 'Automatically approve non-denied permissions')
-  .action(startChat)
+  .action((options, command) => startChat(getActionOptions(options, command)))
 
 program
   .command('tui')
@@ -403,7 +422,8 @@ program
   .option('--continue', 'Continue latest session for the working directory')
   .option('-s, --session <id>', 'Resume a specific session')
   .option('--fork', 'Fork the resumed session before continuing')
-  .action((options) => {
+  .action((options, command) => {
+    options = getActionOptions(options, command)
     const childArgs = [resolve(__dirname, 'tui.mjs')]
     childArgs.push('--cwd', resolve(options.cwd || process.cwd()))
     if (options.model) childArgs.push('--model', options.model)
@@ -434,7 +454,7 @@ program
   .option('-s, --session <id>', 'Resume a specific session')
   .option('--fork', 'Fork the resumed session before continuing')
   .option('--dangerously-skip-permissions', 'Automatically approve non-denied permissions')
-  .action(runOnce)
+  .action((message, options, command) => runOnce(message, getActionOptions(options, command)))
 
 program
   .command('providers')
@@ -459,7 +479,8 @@ program
   .option('--export <id>', 'Export a session as JSON')
   .option('--import <path>', 'Import a session JSON file')
   .option('--out <path>', 'Export output path')
-  .action(async (opts) => {
+  .action(async (options, command) => {
+    const opts = getActionOptions(options, command)
     const bridge = new SessionRuntimeBridge({ cwd: process.cwd() })
     try {
       if (opts.import) {
@@ -497,7 +518,8 @@ program
   .description('Manage conversations')
   .option('-l, --list', 'List')
   .option('-d, --delete <id>', 'Delete')
-  .action(async (opts) => {
+  .action(async (options, command) => {
+    const opts = getActionOptions(options, command)
     const s = new ConversationStore()
     await s.load()
     if (opts.list) {

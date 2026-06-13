@@ -3,7 +3,6 @@
 // ============================================================
 
 import { existsSync, writeFileSync } from 'fs'
-import { spawnSync } from 'child_process'
 import { resolve } from 'path'
 import { PROVIDERS } from '../../services/providers.mjs'
 import { getMemoryManager } from '../../memory/sharedManager.mjs'
@@ -13,6 +12,8 @@ import { ComposeRun } from '../../compose/Compose.mjs'
 import { createLLMClient } from '../../services/llmClient.mjs'
 import { BUILTIN_COMMANDS, listCommandsByCategory } from '../CommandCatalog.mjs'
 import { messageText } from '../runtime/TUIRuntime.mjs'
+import { runGitDiff } from '../../git/safeDiff.mjs'
+import { copyToClipboard } from '../../utils/clipboard.mjs'
 
 export const TUI_HANDLED_COMMANDS = new Set([
   'clear', 'reset', 'new', 'restart', 'sessions', 'resume', 'continue', 'save', 'rename', 'export',
@@ -301,7 +302,7 @@ export class TUICommandHandler {
   }
 
   async diff(path) {
-    const result = await this.runtime.shell.execute(`git diff -- ${path || ''}`.trim())
+    const result = await runGitDiff(this.runtime.cwd, path)
     this.app.addMessage('assistant', this.runtime.shell.formatOutput(result) || 'No diff.', { kind: 'git' })
   }
 
@@ -422,20 +423,4 @@ export class TUICommandHandler {
   help() {
     this.app.addMessage('assistant', renderTUIHelp(), { kind: 'help' })
   }
-}
-
-function copyToClipboard(text) {
-  const input = String(text || '')
-  const candidates = process.platform === 'win32'
-    ? [['clip', []]]
-    : process.platform === 'darwin'
-      ? [['pbcopy', []]]
-      : [['wl-copy', []], ['xclip', ['-selection', 'clipboard']], ['xsel', ['--clipboard', '--input']]]
-  for (const [cmd, args] of candidates) {
-    try {
-      const result = spawnSync(cmd, args, { input, encoding: 'utf-8', stdio: ['pipe', 'ignore', 'ignore'] })
-      if (result.status === 0) return true
-    } catch {}
-  }
-  return false
 }

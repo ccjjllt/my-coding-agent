@@ -1,7 +1,7 @@
 import { buildTool } from '../types/index.mjs'
 import { DistillManager } from '../distill/DistillManager.mjs'
 
-const distillManager = new DistillManager()
+const defaultDistillManager = new DistillManager()
 
 export const DistillTool = buildTool({
   name: 'Distill',
@@ -34,21 +34,23 @@ export const DistillTool = buildTool({
 
   call: async (input, context) => {
     const op = input.operation
+    const manager = context?.distillManager || defaultDistillManager
 
     try {
       switch (op.action) {
         case 'run': {
-          const result = await distillManager.run(context.cwd)
+          const result = await manager.run(context.cwd)
           return {
             output: result.success
               ? `Distill completed: ${result.summary || 'Done'}`
               : `Distill failed: ${result.error}`,
+            isError: result.success ? undefined : true,
             metadata: { success: result.success },
           }
         }
 
         case 'status': {
-          const status = distillManager.getStatus()
+          const status = manager.getStatus()
           return {
             output: `Distill status: ${status.running ? 'running' : 'idle'}`,
             metadata: status,
@@ -59,7 +61,7 @@ export const DistillTool = buildTool({
           return { output: `Unknown action: ${op.action}`, isError: true }
       }
     } finally {
-      distillManager.close()
+      manager.close()
     }
   },
 })

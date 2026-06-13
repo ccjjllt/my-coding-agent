@@ -13,8 +13,9 @@ import { SessionRuntimeBridge } from '../../session/SessionRuntimeBridge.mjs'
 import { ShellExecutor } from '../ShellExecutor.mjs'
 import { getModeRegistry } from '../../modes/index.mjs'
 import { getEventBus } from '../../bus/index.mjs'
+import { PRODUCT_VERSION } from '../../version.mjs'
 
-export const TUI_VERSION = '2.0.0'
+export const TUI_VERSION = PRODUCT_VERSION
 
 export function parseTUIArgs(argv) {
   const options = {
@@ -44,7 +45,7 @@ export function parseTUIArgs(argv) {
 
 export function renderTUIEntrypointHelp(defaultCwd = process.cwd()) {
   return [
-    'Usage: tui [options] [project]',
+    'Usage: chovy-tui [options] [project]',
     '',
     'Start the Chovy Code full-screen terminal UI.',
     '',
@@ -302,15 +303,17 @@ export class TUIRuntime {
       }
 
       const prompt = intent.type === 'prompt' ? intent.content : text
+      let terminal = null
       for await (const event of qe.submitMessage(prompt)) {
-        this._handleEngineEvent(event)
+        terminal = this._handleEngineEvent(event) || terminal
       }
 
       this.app.finishAssistantMessage({
         model: this.resolved.model,
         tokens: qe.stats.totalInputTokens + qe.stats.totalOutputTokens,
       })
-      this.app.markSuccess('Turn completed')
+      if (terminal) this._finishTerminalTurn(terminal)
+      else this.app.markSuccess('Turn completed')
       this.persist()
       this.app.updateMetrics(runtimeSummary(qe))
     } catch (err) {
@@ -358,11 +361,23 @@ export class TUIRuntime {
       case 'context_blocked':
         this.app.markError(event.data.message)
         this.app.addMessage('system', event.data.message, { kind: 'context' })
-        break
+        return { type: 'context_blocked', message: event.data.message }
+      case 'aborted':
+        return { type: 'aborted', message: `Turn cancelled: ${event.data?.reason || 'aborted'}` }
       case 'max_turns_reached':
         this.app.markError(`Max turns reached: ${event.data.maxTurns}`)
-        break
+        return { type: 'max_turns_reached', message: `Max turns reached: ${event.data.maxTurns}` }
     }
+    return null
+  }
+
+  _finishTerminalTurn(terminal) {
+    if (terminal.type === 'aborted') {
+      this.app.markError(terminal.message)
+      this.app.addMessage('system', terminal.message, { kind: 'abort' })
+      return
+    }
+    this.app.markError(terminal.message)
   }
 
   async close() {

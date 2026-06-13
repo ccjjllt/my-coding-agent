@@ -1,14 +1,14 @@
-# 记忆系统增强实施计划
+﻿# 璁板繂绯荤粺澧炲己瀹炴柦璁″垝
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use compose:subagent (recommended) or compose:execute to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** 增强现有记忆系统，添�?FTS5 全文搜索、会话检查点、笔记系统和任务进展追踪�?
-**Architecture:** 扩展现有 MemoryStore 添加 FTS5 索引，新�?CheckpointManager、NotesManager、TaskProgressManager 管理各类记忆文件，添加相应工具，最后集成到 QueryEngine�?
+**Goal:** 澧炲己鐜版湁璁板繂绯荤粺锛屾坊鍔?FTS5 鍏ㄦ枃鎼滅储銆佷細璇濇鏌ョ偣銆佺瑪璁扮郴缁熷拰浠诲姟杩涘睍杩借釜銆?
+**Architecture:** 鎵╁睍鐜版湁 MemoryStore 娣诲姞 FTS5 绱㈠紩锛屾柊寤?CheckpointManager銆丯otesManager銆乀askProgressManager 绠＄悊鍚勭被璁板繂鏂囦欢锛屾坊鍔犵浉搴斿伐鍏凤紝鏈€鍚庨泦鎴愬埌 QueryEngine銆?
 **Tech Stack:** better-sqlite3 (FTS5), Node.js built-in `node:test` + `node:assert`
 
 ---
 
-### Task 1: FTS5 索引�?Reconcile
+### Task 1: FTS5 绱㈠紩鍜?Reconcile
 
 **Covers:** [S3]
 
@@ -88,10 +88,10 @@ Expected: FAIL
 
 - [ ] **Step 3: Write minimal implementation**
 
-�?`MemoryStore.mjs` 中添�?FTS5 支持�?
+鍦?`MemoryStore.mjs` 涓坊鍔?FTS5 鏀寔锛?
 ```javascript
-// �?_init() 方法中添�?FTS5 �?_init() {
-  // 原有 memories �?  this.db.exec(`
+// 鍦?_init() 鏂规硶涓坊鍔?FTS5 琛?_init() {
+  // 鍘熸湁 memories 琛?  this.db.exec(`
     CREATE TABLE IF NOT EXISTS memories (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       category TEXT NOT NULL,
@@ -105,7 +105,7 @@ Expected: FAIL
     )
   `)
 
-  // FTS5 虚拟�?  this.db.exec(`
+  // FTS5 铏氭嫙琛?  this.db.exec(`
     CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(
       content,
       category,
@@ -115,7 +115,7 @@ Expected: FAIL
     )
   `)
 
-  // 触发器：插入时同�?FTS
+  // 瑙﹀彂鍣細鎻掑叆鏃跺悓姝?FTS
   this.db.exec(`
     CREATE TRIGGER IF NOT EXISTS memories_ai AFTER INSERT ON memories BEGIN
       INSERT INTO memories_fts(rowid, content, category, project_hash)
@@ -123,7 +123,7 @@ Expected: FAIL
     END
   `)
 
-  // 触发器：更新时同�?FTS
+  // 瑙﹀彂鍣細鏇存柊鏃跺悓姝?FTS
   this.db.exec(`
     CREATE TRIGGER IF NOT EXISTS memories_au AFTER UPDATE ON memories BEGIN
       INSERT INTO memories_fts(memories_fts, rowid, content, category, project_hash)
@@ -133,7 +133,7 @@ Expected: FAIL
     END
   `)
 
-  // 触发器：删除时同�?FTS
+  // 瑙﹀彂鍣細鍒犻櫎鏃跺悓姝?FTS
   this.db.exec(`
     CREATE TRIGGER IF NOT EXISTS memories_ad AFTER DELETE ON memories BEGIN
       INSERT INTO memories_fts(memories_fts, rowid, content, category, project_hash)
@@ -142,7 +142,7 @@ Expected: FAIL
   `)
 }
 
-// 添加 FTS 搜索方法
+// 娣诲姞 FTS 鎼滅储鏂规硶
 ftsSearch(query, { category = null, projectHash = null, limit = 10 } = {}) {
   let sql = `
     SELECT m.*, 
@@ -173,19 +173,19 @@ ftsSearch(query, { category = null, projectHash = null, limit = 10 } = {}) {
   return this.db.prepare(sql).all(...params).map(r => this._mapRow(r))
 }
 
-// Reconcile 方法
+// Reconcile 鏂规硶
 reconcileSync() {
-  // 获取所�?memories
+  // 鑾峰彇鎵€鏈?memories
   const allMemories = this.db.prepare('SELECT * FROM memories').all()
   
-  // 获取 FTS 中已索引�?rowid
+  // 鑾峰彇 FTS 涓凡绱㈠紩鐨?rowid
   const indexed = new Set(
     this.db.prepare('SELECT rowid FROM memories_fts').all().map(r => r.rowid)
   )
 
   let indexedCount = 0
 
-  // 索引未索引的 memories
+  // 绱㈠紩鏈储寮曠殑 memories
   for (const mem of allMemories) {
     if (!indexed.has(mem.id)) {
       this.db.prepare(`
@@ -214,7 +214,7 @@ git commit -m "feat(memory): add FTS5 full-text search index"
 
 ---
 
-### Task 2: 文件路径工具
+### Task 2: 鏂囦欢璺緞宸ュ叿
 
 **Covers:** [S4, S5, S6]
 
@@ -764,7 +764,7 @@ git commit -m "feat(memory): add TaskProgressManager"
 
 ---
 
-### Task 6: CheckpointSave �?CheckpointLoad 工具
+### Task 6: CheckpointSave 鍜?CheckpointLoad 宸ュ叿
 
 **Covers:** [S4]
 
@@ -875,7 +875,7 @@ git commit -m "feat(memory): add CheckpointSave and CheckpointLoad tools"
 
 ---
 
-### Task 7: NoteWrite �?NoteRead 工具
+### Task 7: NoteWrite 鍜?NoteRead 宸ュ叿
 
 **Covers:** [S5]
 
@@ -970,7 +970,7 @@ git commit -m "feat(memory): add NoteWrite and NoteRead tools"
 
 ---
 
-### Task 8: TaskProgress 工具
+### Task 8: TaskProgress 宸ュ叿
 
 **Covers:** [S6]
 
@@ -1052,7 +1052,7 @@ git commit -m "feat(memory): add TaskProgress tool"
 
 ---
 
-### Task 9: 注册工具
+### Task 9: 娉ㄥ唽宸ュ叿
 
 **Covers:** [S7]
 
@@ -1061,17 +1061,17 @@ git commit -m "feat(memory): add TaskProgress tool"
 
 - [ ] **Step 1: Add exports and imports**
 
-�?`src/tools/index.mjs` 中添加：
+鍦?`src/tools/index.mjs` 涓坊鍔狅細
 
 ```javascript
-// 导出
+// 瀵煎嚭
 export { CheckpointSaveTool } from './CheckpointSaveTool.mjs'
 export { CheckpointLoadTool } from './CheckpointLoadTool.mjs'
 export { NoteWriteTool } from './NoteWriteTool.mjs'
 export { NoteReadTool } from './NoteReadTool.mjs'
 export { TaskProgressTool } from './TaskProgressTool.mjs'
 
-// 导入
+// 瀵煎叆
 import { CheckpointSaveTool } from './CheckpointSaveTool.mjs'
 import { CheckpointLoadTool } from './CheckpointLoadTool.mjs'
 import { NoteWriteTool } from './NoteWriteTool.mjs'
@@ -1081,7 +1081,7 @@ import { TaskProgressTool } from './TaskProgressTool.mjs'
 
 - [ ] **Step 2: Add to getAllTools**
 
-�?`getAllTools()` 函数中添加：
+鍦?`getAllTools()` 鍑芥暟涓坊鍔狅細
 
 ```javascript
 // Memory & Session (5)
@@ -1101,19 +1101,19 @@ git commit -m "feat(memory): register new memory tools"
 
 ---
 
-### Task 10: QueryEngine 集成
+### Task 10: QueryEngine 闆嗘垚
 
 **Covers:** [S7]
 
 **Files:**
 - Modify: `src/query/QueryEngine.mjs`
 
-- [ ] **Step 1: 加载检查点和笔记到上下�?*
+- [ ] **Step 1: 鍔犺浇妫€鏌ョ偣鍜岀瑪璁板埌涓婁笅鏂?*
 
-�?`QueryEngine.mjs` �?`buildSystemPrompt()` 方法中添加：
+鍦?`QueryEngine.mjs` 鐨?`buildSystemPrompt()` 鏂规硶涓坊鍔狅細
 
 ```javascript
-// 加载检查点和笔�?if (this._sessionContext === undefined) {
+// 鍔犺浇妫€鏌ョ偣鍜岀瑪璁?if (this._sessionContext === undefined) {
   this._sessionContext = null
   try {
     const { CheckpointManager } = await import('../memory/CheckpointManager.mjs')
@@ -1124,7 +1124,7 @@ git commit -m "feat(memory): register new memory tools"
     const checkpointMgr = new CheckpointManager(baseDir)
     const notesMgr = new NotesManager(baseDir)
     
-    // 加载最近的检查点
+    // 鍔犺浇鏈€杩戠殑妫€鏌ョ偣
     const checkpoint = await checkpointMgr.load('current')
     const notes = await notesMgr.read('current')
     
@@ -1138,7 +1138,7 @@ git commit -m "feat(memory): register new memory tools"
 }
 ```
 
-�?`clear()` 方法中添加：
+鍦?`clear()` 鏂规硶涓坊鍔狅細
 
 ```javascript
 this._sessionContext = undefined
@@ -1153,7 +1153,7 @@ git commit -m "feat(memory): integrate checkpoint and notes into QueryEngine"
 
 ---
 
-### Task 11: 集成测试
+### Task 11: 闆嗘垚娴嬭瘯
 
 **Covers:** [S8]
 
@@ -1185,7 +1185,7 @@ describe('Memory System Integration', () => {
     rmSync(tempDir, { recursive: true, force: true })
   })
 
-  it('full memory flow: FTS �?checkpoint �?notes �?task progress', async () => {
+  it('full memory flow: FTS 鈫?checkpoint 鈫?notes 鈫?task progress', async () => {
     const baseDir = join(tempDir, '.claude', 'memory')
     
     // 1. Create memories with FTS

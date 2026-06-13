@@ -16,6 +16,14 @@ import { streamWithProvider } from '../services/providers.mjs'
 import { estimateMessagesTokens } from './tokenCounter.mjs'
 import { createAssistantMessage } from './messageUtils.mjs'
 
+export function textFromFinalMessage(message) {
+  if (!Array.isArray(message?.content)) return ''
+  return message.content
+    .filter(block => block?.type === 'text' && typeof block.text === 'string')
+    .map(block => block.text)
+    .join('')
+}
+
 /**
  * 核心查询函数
  *
@@ -27,21 +35,24 @@ import { createAssistantMessage } from './messageUtils.mjs'
  * @param {string} params.model - 模型名
  * @param {number} params.maxTokens - 最大输出 token
  * @param {Object} params.provider - 提供商配置
+ * @param {AbortSignal} [params.signal] - 中断信号
  *
  * @yields {{ type: string, data: any }} 流式事件
  *
  * @returns {{ assistantMessage, toolUseBlocks, stopReason, usage }}
  */
-export async function* query({ messages, systemPrompt, tools, providerKey, model, maxTokens, provider }) {
+export async function* query({ messages, systemPrompt, tools, providerKey, model, maxTokens, provider, signal }) {
   // 1. Token 预估
   const inputTokens = estimateMessagesTokens(messages)
 
   // 2. 调用 API（流式）
   let currentText = ''
-  let currentToolUse = null
+  const toolUseById = new Map()
+  const toolUseOrder = []
   const toolUseBlocks = []
   let stopReason = null
   let usage = null
+  let finalMessage = null
 
   for await (const event of streamWithProvider({
     providerKey,
@@ -51,6 +62,7 @@ export async function* query({ messages, systemPrompt, tools, providerKey, model
     tools,
     maxTokens,
     provider,
+    signal,
   })) {
     switch (event.type) {
       case 'text_start':
@@ -63,23 +75,32 @@ export async function* query({ messages, systemPrompt, tools, providerKey, model
         break
 
       case 'tool_use_start':
-        currentToolUse = { id: event.data.id, name: event.data.name, input: '' }
+        toolUseById.set(event.data.id, { id: event.data.id, name: event.data.name, input: '', completed: false })
+        toolUseOrder.push(event.data.id)
         yield { type: 'tool_use_start', data: event.data }
         break
 
       case 'input_json_delta':
-        if (currentToolUse) currentToolUse.input += event.data.partial
+        if (event.data.id && toolUseById.has(event.data.id)) {
+          toolUseById.get(event.data.id).input += event.data.partial
+        } else if (toolUseOrder.length) {
+          const lastId = toolUseOrder[toolUseOrder.length - 1]
+          toolUseById.get(lastId).input += event.data.partial
+        }
         break
 
       case 'content_block_stop':
-        if (currentToolUse) {
+        for (const id of toolUseOrder) {
+          const currentToolUse = toolUseById.get(id)
+          if (!currentToolUse || currentToolUse.completed) continue
           try {
             currentToolUse.input = JSON.parse(currentToolUse.input || '{}')
           } catch {
             currentToolUse.input = {}
           }
-          toolUseBlocks.push(currentToolUse)
-          currentToolUse = null
+          toolUseBlocks.push({ id: currentToolUse.id, name: currentToolUse.name, input: currentToolUse.input })
+          currentToolUse.completed = true
+          break
         }
         break
 
@@ -93,17 +114,27 @@ export async function* query({ messages, systemPrompt, tools, providerKey, model
         break
 
       case 'message_complete':
+        finalMessage = event.data
         // 消息完成，但不在此处构建（下面统一处理）
         break
 
       case 'aborted':
         yield { type: 'aborted', data: null }
-        return
+        return {
+          assistantMessage: null,
+          toolUseBlocks: [],
+          stopReason: 'aborted',
+          usage,
+          aborted: true,
+        }
     }
   }
 
   // 3. 构建助手消息
   const content = []
+  if (!currentText && Array.isArray(finalMessage?.content)) {
+    currentText = textFromFinalMessage(finalMessage)
+  }
   if (currentText) content.push({ type: 'text', text: currentText })
   for (const tb of toolUseBlocks) {
     content.push({ type: 'tool_use', id: tb.id, name: tb.name, input: tb.input })

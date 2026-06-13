@@ -135,6 +135,9 @@ export class FormatterExecutor {
       })
 
       if (result.error?.code === 'ENOENT' && process.platform === 'win32') {
+        if (!this._canShellFallback(command)) {
+          throw new Error('Formatter command could not be started safely without shell fallback')
+        }
         result = spawnSync(this._quoteForShell(command), [], {
           cwd: options.cwd || this.cwd,
           timeout: options.timeout || this.timeout,
@@ -167,6 +170,10 @@ export class FormatterExecutor {
       if (!/[\s"&|<>^]/.test(text)) return text
       return `"${text.replace(/"/g, '\\"')}"`
     }).join(' ')
+  }
+
+  _canShellFallback(command) {
+    return command.every(arg => !/[\r\n&|<>^%]/.test(String(arg)))
   }
 
   /**
