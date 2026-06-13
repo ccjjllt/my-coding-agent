@@ -6,6 +6,7 @@ import { join, resolve } from 'path'
 import { existsSync, readdirSync, readFileSync, statSync } from 'fs'
 import { getBuiltInAgents, getBuiltInAgent } from './builtInAgents.mjs'
 import { customAgent } from './AgentDefinition.mjs'
+import { assertSafeExtensionName } from '../utils/extensionNames.mjs'
 
 /**
  * Parse a Markdown custom agent definition.
@@ -59,9 +60,12 @@ export function parseAgentFromMarkdown(content, filename) {
     throw new Error(`Agent markdown ${filename} must define a non-empty agentType or use a non-empty filename`)
   }
 
+  const agentType = String(meta.agentType).trim()
+  assertSafeExtensionName(agentType, `Agent type in ${filename}`)
+
   return customAgent({
     ...meta,
-    agentType: String(meta.agentType).trim(),
+    agentType,
     providerKey: meta.providerKey || meta.provider,
     baseURL: meta.baseURL || meta.baseUrl,
     getSystemPrompt: () => systemPrompt.trim(),

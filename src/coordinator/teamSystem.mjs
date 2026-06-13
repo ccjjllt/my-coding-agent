@@ -2,10 +2,10 @@
 // 团队系统 — TeamCreate / TeamDelete / SendMessage
 // ============================================================
 
-import { dirname, join } from 'path'
+import { join } from 'path'
 import { homedir } from 'os'
-import { randomUUID } from 'crypto'
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'fs'
+import { atomicWriteFileSync } from '../memory/atomicWrite.mjs'
 
 /**
  * 团队文件目录
@@ -20,31 +20,6 @@ function assertStorageName(kind, value) {
   }
   if (value === '.' || value === '..' || /[\\/]/.test(value)) {
     throw new Error(`${kind} contains unsafe path characters: ${value}`)
-  }
-}
-
-function atomicWriteFileSync(filePath, content) {
-  const dir = dirname(filePath)
-  mkdirSync(dir, { recursive: true })
-  const tempPath = join(dir, `.${Date.now()}-${randomUUID()}.tmp`)
-  let fd
-  try {
-    fd = openSync(tempPath, 'w')
-    writeFileSync(fd, content, 'utf-8')
-    fsyncSync(fd)
-    closeSync(fd)
-    fd = undefined
-    renameSync(tempPath, filePath)
-    try {
-      const dirFd = openSync(dir, 'r')
-      try { fsyncSync(dirFd) } finally { closeSync(dirFd) }
-    } catch {}
-  } catch (err) {
-    if (fd !== undefined) {
-      try { closeSync(fd) } catch {}
-    }
-    try { unlinkSync(tempPath) } catch {}
-    throw err
   }
 }
 

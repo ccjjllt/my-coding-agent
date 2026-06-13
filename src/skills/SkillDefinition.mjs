@@ -5,6 +5,7 @@
 import { join } from 'path'
 import { homedir } from 'os'
 import { existsSync, readFileSync, readdirSync } from 'fs'
+import { assertSafeExtensionName } from '../utils/extensionNames.mjs'
 
 /**
  * 创建技能定义
@@ -12,6 +13,14 @@ import { existsSync, readFileSync, readdirSync } from 'fs'
  * @returns {object}
  */
 export function defineSkill(def) {
+  assertSafeExtensionName(def?.name, 'Skill name')
+  if (def.aliases !== undefined && !Array.isArray(def.aliases)) {
+    throw new Error(`Skill "${def.name}" aliases must be an array`)
+  }
+  for (const alias of def.aliases || []) {
+    assertSafeExtensionName(alias, `Skill alias for "${def.name}"`)
+  }
+
   return {
     name: def.name,
     description: def.description || '',
@@ -80,6 +89,7 @@ export function parseSkillFromMarkdown(content, skillDir, filePath = null) {
   if (typeof meta.name !== 'string' || meta.name.trim() === '') {
     throw new Error(`Invalid skill file${filePath ? ` at ${filePath}` : ''}: name must be a non-empty string`)
   }
+  assertSafeExtensionName(meta.name, `Skill name${filePath ? ` in ${filePath}` : ''}`)
 
   return defineSkill({
     ...meta,

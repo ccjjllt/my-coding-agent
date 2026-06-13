@@ -1,7 +1,8 @@
-import { dirname, join } from 'path'
+import { join } from 'path'
 import { homedir } from 'os'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
+import { existsSync, readFileSync } from 'fs'
 import { getSessionHooks } from './sessionHooks.mjs'
+import { atomicWriteFileSync } from '../memory/atomicWrite.mjs'
 
 const HOOK_SOURCES = {
   userSettings: join(homedir(), '.chovy-code', 'settings.json'),
@@ -116,8 +117,7 @@ export function saveHooksConfig(source, hooks, cwd) {
 
   config.hooks = hooks
 
-  mkdirSync(dirname(filePath), { recursive: true })
-  writeFileSync(filePath, JSON.stringify(config, null, 2), 'utf-8')
+  atomicWriteFileSync(filePath, JSON.stringify(config, null, 2), 'utf-8')
 }
 
 export function validateHooksConfig(hooks) {

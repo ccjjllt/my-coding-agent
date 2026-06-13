@@ -1,7 +1,7 @@
 import { describe, it, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { SpawnManager } from '../SpawnManager.mjs'
-import { existsSync, mkdtempSync, readdirSync, rmSync, mkdirSync, writeFileSync } from 'fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, mkdirSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { tmpdir } from 'os'
 
@@ -125,6 +125,143 @@ describe('SpawnManager', () => {
       broken.close()
       rmSync(badTranscriptDir, { force: true })
       rmSync(tempDir + '-broken-transcript-manager', { recursive: true, force: true })
+    }
+  })
+
+  it('records tool events in actor transcripts', async () => {
+    const runAgent = async function* () {
+      yield { type: 'text_delta', data: { text: 'before tool' } }
+      yield { type: 'tool_use_start', data: { name: 'FileRead' } }
+      yield { type: 'tool_result', data: { output: 'tool output' } }
+      yield { type: 'agent_complete', data: { output: 'done' } }
+    }
+    const toolDir = tempDir + '-tool-transcript'
+    const toolManager = new SpawnManager(toolDir, { runAgent, forceRun: true })
+
+    try {
+      const result = await toolManager.spawn({
+        sessionId: 'ses_tool_transcript',
+        agentType: 'Explore',
+        task: 'Record tool transcript',
+        description: 'Tool transcript',
+        contextMode: 'full',
+        background: false,
+      })
+      const transcriptPath = join(toolDir, 'actors-transcripts', result.sessionId, result.actorId, 'transcript.md')
+      const transcript = readFileSync(transcriptPath, 'utf-8')
+
+      assert.equal(result.status, 'completed')
+      assert.match(transcript, /before tool/)
+      assert.match(transcript, /\[tool_use: FileRead\]/)
+      assert.match(transcript, /\[tool_result\] tool output/)
+    } finally {
+      toolManager.close()
+      rmSync(toolDir, { recursive: true, force: true })
+    }
+  })
+
+  it('fails explicitly when the actor transcript cannot be appended mid-stream', async () => {
+    const appendFailDir = tempDir + '-append-fail'
+    const runAgent = async function* () {
+      const actorRoot = join(appendFailDir, 'actors-transcripts', 'ses_append_fail')
+      const [actorId] = readdirSync(actorRoot)
+      const transcriptPath = join(actorRoot, actorId, 'transcript.md')
+      rmSync(transcriptPath, { force: true })
+      mkdirSync(transcriptPath)
+      yield { type: 'tool_use_start', data: { name: 'FileRead' } }
+      yield { type: 'agent_complete', data: { output: 'should not complete' } }
+    }
+    const appendFailManager = new SpawnManager(appendFailDir, { runAgent, forceRun: true })
+
+    try {
+      const result = await appendFailManager.spawn({
+        sessionId: 'ses_append_fail',
+        agentType: 'Explore',
+        task: 'Append should fail',
+        description: 'Append failure',
+        contextMode: 'full',
+        background: false,
+      })
+      const actor = await appendFailManager.getStatus(result.sessionId, result.actorId)
+
+      assert.equal(result.status, 'failed')
+      assert.match(result.error, /transcript append failed/)
+      assert.equal(actor.status, 'failed')
+      assert.match(actor.result, /transcript append failed/)
+    } finally {
+      appendFailManager.close()
+      rmSync(appendFailDir, { recursive: true, force: true })
+    }
+  })
+
+  it('fails explicitly when the terminal actor status cannot be persisted', async () => {
+    const terminalFailDir = tempDir + '-terminal-status-fail'
+    const terminalFailManager = new SpawnManager(terminalFailDir, {
+      runAgent: async function* () {
+        yield { type: 'text_delta', data: { text: 'done' } }
+        terminalFailManager.registry.close()
+        yield { type: 'agent_complete', data: { output: 'done' } }
+      },
+      forceRun: true,
+    })
+
+    try {
+      const result = await terminalFailManager.spawn({
+        sessionId: 'ses_terminal_status_fail',
+        agentType: 'Explore',
+        task: 'Terminal status should not be silently lost',
+        description: 'Terminal status failure',
+        contextMode: 'full',
+        background: false,
+      })
+
+      assert.equal(result.status, 'failed')
+      assert.equal(result.output, 'done')
+      assert.equal(result.statusPersistenceError, true)
+      assert.match(result.error, /Failed to persist actor .+ status "completed"/)
+    } finally {
+      terminalFailManager.close()
+      rmSync(terminalFailDir, { recursive: true, force: true })
+    }
+  })
+
+  it('fails explicitly when the actor turn start cannot be persisted', async () => {
+    const turnFailDir = tempDir + '-turn-start-fail'
+    let runCalled = false
+    const turnFailManager = new SpawnManager(turnFailDir, {
+      runAgent: async function* () {
+        runCalled = true
+        yield { type: 'text_delta', data: { text: 'should not run' } }
+      },
+      forceRun: true,
+    })
+    const originalUpdateTurn = turnFailManager.registry.updateTurn.bind(turnFailManager.registry)
+    turnFailManager.registry.updateTurn = async (...args) => {
+      await originalUpdateTurn(...args)
+      throw new Error('turn database unavailable')
+    }
+
+    try {
+      const result = await turnFailManager.spawn({
+        sessionId: 'ses_turn_start_fail',
+        agentType: 'Explore',
+        task: 'Turn start should not be silently lost',
+        description: 'Turn start failure',
+        contextMode: 'full',
+        background: false,
+      })
+      const actor = await turnFailManager.getStatus(result.sessionId, result.actorId)
+
+      assert.equal(result.status, 'failed')
+      assert.equal(result.turnPersistenceError, true)
+      assert.equal(runCalled, false)
+      assert.match(result.error, /Failed to persist actor .+ turn start/)
+      assert.match(result.error, /turn database unavailable/)
+      assert.equal(actor.status, 'failed')
+      assert.match(actor.result, /Failed to persist actor .+ turn start/)
+    } finally {
+      turnFailManager.close()
+      rmSync(turnFailDir, { recursive: true, force: true })
     }
   })
 

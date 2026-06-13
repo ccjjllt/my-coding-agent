@@ -530,6 +530,7 @@ program
       const conv = s.get(opts.delete) || s.list().find(x => x.id.startsWith(opts.delete))
       if (conv) {
         s.delete(conv.id)
+        await s.deleteFromDisk(conv.id)
         await s.save()
         console.log('✓')
       }

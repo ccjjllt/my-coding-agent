@@ -3,6 +3,26 @@
 // ============================================================
 
 import { createToolResultMessage } from '../types/messages.mjs'
+import { assertSafeToolName, assertSafeToolUseId } from '../utils/extensionNames.mjs'
+
+function assertSafeToolUseBlock(block, index) {
+  const label = `Tool use block ${index}`
+  if (!block || typeof block !== 'object') {
+    throw new Error(`${label} must be an object`)
+  }
+  assertSafeToolUseId(block.id, `${label} id`)
+  assertSafeToolName(block.name, `${label} name`)
+  if (block.input !== undefined && (block.input === null || typeof block.input !== 'object' || Array.isArray(block.input))) {
+    throw new Error(`${label} input must be an object`)
+  }
+}
+
+function assertSafeToolUseBlocks(toolUseBlocks) {
+  if (!Array.isArray(toolUseBlocks)) {
+    throw new Error('Tool use blocks must be an array')
+  }
+  toolUseBlocks.forEach((block, index) => assertSafeToolUseBlock(block, index))
+}
 
 /**
  * 执行单个工具调用
@@ -86,6 +106,7 @@ function partitionToolCalls(toolUseBlocks, tools) {
  * @returns {AsyncGenerator<{type: string, data: any}>}
  */
 export async function* runTools(toolUseBlocks, tools, context, permissionCtx) {
+  assertSafeToolUseBlocks(toolUseBlocks)
   const batches = partitionToolCalls(toolUseBlocks, tools)
 
   for (const batch of batches) {

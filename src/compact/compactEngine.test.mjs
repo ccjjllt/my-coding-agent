@@ -33,6 +33,34 @@ describe('compact engine stress behavior', () => {
     assert.ok(recentText.includes('early-assistant-79'))
   })
 
+  it('preserves complete recent tool-using turns during compaction', async () => {
+    const messages = [
+      textMessage('user', 'old prompt 1'),
+      textMessage('assistant', 'old answer 1'),
+      textMessage('user', 'old prompt 2'),
+      textMessage('assistant', 'old answer 2'),
+      textMessage('user', 'inspect package file'),
+      { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_pkg', name: 'FileRead', input: { file_path: 'package.json' } }] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_pkg', content: '{"name":"chovy-code"}' }] },
+      textMessage('assistant', 'package file inspected'),
+    ]
+
+    const result = await compactConversation(messages, async (prompt) => {
+      assert.ok(prompt.includes('old prompt 1'))
+      assert.ok(!prompt.includes('inspect package file'))
+      return 'old turns summarized'
+    }, { keepTurns: 1 })
+
+    assert.equal(result.error, undefined)
+    assert.equal(result.summary, 'old turns summarized')
+    assert.deepEqual(result.messages.slice(-4).map(m => [m.role, m.content[0].type]), [
+      ['user', 'text'],
+      ['assistant', 'tool_use'],
+      ['user', 'tool_result'],
+      ['assistant', 'text'],
+    ])
+  })
+
   it('truncates oversized tool results without changing small results', () => {
     const small = { type: 'tool_result', tool_use_id: 'small', content: 'short result' }
     const large = { type: 'tool_result', tool_use_id: 'large', content: 'line '.repeat(4000) }

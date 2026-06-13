@@ -3,8 +3,8 @@
 // ============================================================
 
 import { createInterface } from 'readline'
-import { readFile, access, mkdir } from 'fs/promises'
-import { join } from 'path'
+import { readFile, mkdir, stat } from 'fs/promises'
+import { join, resolve } from 'path'
 import { c, box, cursor, color, getTerminalWidth } from '../utils/ansi.mjs'
 import { copyToClipboard } from '../utils/clipboard.mjs'
 import { renderToolUse, renderToolResult, renderHeader } from '../utils/render.mjs'
@@ -26,6 +26,8 @@ import { getEventBus } from '../bus/index.mjs'
 import { runGitDiff } from '../git/safeDiff.mjs'
 import { permissionModeFromString } from '../permissions/PermissionMode.mjs'
 import { atomicWriteFile } from '../memory/atomicWrite.mjs'
+import { listEditableTurns } from '../query/turns.mjs'
+import { checkPathSafety } from '../permissions/filesystem.mjs'
 
 export function renderWorkerEvent(type, data = {}) {
   const label = data.actorId || data.agentType || 'worker'
@@ -53,6 +55,12 @@ export function renderEngineStatusEvent(event) {
     default:
       return null
   }
+}
+
+export { listEditableTurns }
+
+function contentBlocks(message) {
+  return Array.isArray(message?.content) ? message.content : []
 }
 
 export class REPL {
@@ -98,6 +106,8 @@ export class REPL {
     this.vimMode = false
     this.eventBus = getEventBus()
     this.workerUnsubscribers = []
+    this.selectList = options.selectList || selectList
+    this.confirm = options.confirm || confirm
   }
 
   async start() {
@@ -425,18 +435,21 @@ export class REPL {
   }
 
   cmdHistory() {
-    const msgs = this.engine.getMessages()
-    if (!msgs.length) { console.log(c.gray('\nEmpty\n')); return }
+    const msgs = this.engine.messages
+    if (!msgs.length && !this.engine.compactSummary) { console.log(c.gray('\nEmpty\n')); return }
     console.log(c.yellow('\nHistory:'))
-    let n = 0
-    for (const m of msgs) {
-      if (m.type === 'user' && m.content?.[0]?.type === 'text') {
-        n++
-        const t = m.content[0].text.replace(/\n/g, ' ').slice(0, 80)
-        console.log(`  ${c.cyan(`[${n}]`)} You: ${t}`)
+    if (this.engine.compactSummary) console.log(`  ${c.gray('[summary] Previous conversation compacted')}`)
+    const turns = listEditableTurns(msgs, 80)
+    const byIndex = new Map(turns.map(turn => [turn.idx, turn]))
+    for (let i = 0; i < msgs.length; i++) {
+      const m = msgs[i]
+      const turn = byIndex.get(i)
+      if (turn) {
+        console.log(`  ${c.cyan(`[${turn.num}]`)} You: ${turn.text}`)
       } else if (m.type === 'assistant') {
-        const txt = m.content.filter(b => b.type === 'text').map(b => b.text).join('').replace(/\n/g, ' ').slice(0, 80)
-        const tools = m.content.filter(b => b.type === 'tool_use')
+        const blocks = contentBlocks(m)
+        const txt = blocks.filter(b => b.type === 'text').map(b => b.text).join('').replace(/\n/g, ' ').slice(0, 80)
+        const tools = blocks.filter(b => b.type === 'tool_use')
         console.log(`  ${c.green('  ->')} ${txt}${tools.length ? c.gray(` [${tools.map(t=>t.name)}]`) : ''}`)
       }
     }
@@ -444,25 +457,19 @@ export class REPL {
   }
 
   async cmdDelete() {
-    const msgs = this.engine.getMessages()
+    const msgs = this.engine.messages
     if (!msgs.length) { console.log(c.gray('\nEmpty\n')); return }
-    const turns = []
-    let n = 0
-    for (let i = 0; i < msgs.length; i++) {
-      if (msgs[i].type === 'user' && msgs[i].content?.[0]?.type === 'text') {
-        n++
-        const t = msgs[i].content[0].text.replace(/\n/g, ' ').slice(0, 50)
-        turns.push({ num: n, idx: i, text: t })
-      }
-    }
-    const sel = await selectList(turns.map(t => `Turn ${t.num}: ${t.text}`), {
+    const turns = listEditableTurns(msgs, 50)
+    if (!turns.length) { console.log(c.gray('\nNo editable turns\n')); return }
+    const sel = await this.selectList(turns.map(t => `Turn ${t.num}: ${t.text}`), {
       title: 'Select to delete (鈫戔啌 Space Enter)', multiSelect: true, maxVisible: Math.min(turns.length, 15),
     })
     if (!sel?.length) { console.log(c.gray('\nCancelled\n')); return }
-    const ok = await confirm(`Delete turn ${sel.map(i => turns[i].num).join(', ')}?`)
+    const ok = await this.confirm(`Delete turn ${sel.map(i => turns[i].num).join(', ')}?`)
     if (!ok) { console.log(c.gray('\nCancelled\n')); return }
     let d = 0
     for (const i of sel.sort((a,b) => b-a)) { if (this.engine.deleteTurn(turns[i].num)) d++ }
+    if (d > 0) await this.persistSession()
     console.log(c.green(`\n鉁?Deleted ${d}\n`))
   }
 
@@ -561,7 +568,10 @@ export class REPL {
         for (const b of m.content.filter(b => b.type === 'tool_use')) lines.push(`\`${b.name}\``, '```json', JSON.stringify(b.input, null, 2), '```', '')
       }
     }
-    const out = path || `export-${Date.now()}.md`
+    const out = path ? resolve(this.cwd, path) : resolve(this.cwd, `export-${Date.now()}.md`)
+    if (!checkPathSafety(out, this.cwd).safe) {
+      throw new Error(`Export path must stay within the workspace: ${out}`)
+    }
     await atomicWriteFile(out, lines.join('\n'), 'utf-8')
     console.log(c.green(`\n鉁?Exported: ${out}\n`))
   }
@@ -680,26 +690,38 @@ export class REPL {
     await this.runAgent(`Review git changes in ${path || '.'}. List files, changes, issues. Be concise.`)
   }
 
-  cmdBranch() {
-    const snap = JSON.parse(JSON.stringify(this.engine.messages))
+  async cmdBranch() {
+    if (!this.currentSession) {
+      console.log(c.gray('\nNo active session\n'))
+      return
+    }
+    await this.persistSession()
+    const fork = this.sessionBridge.manager.forkSession(this.currentSession.id)
+    if (!fork) {
+      console.log(c.gray('\nUnable to branch current session\n'))
+      return
+    }
+    this.currentSession = fork
+    this.sessionBridge.session = fork
+    this.sessionId = fork.id
+    this.engine.sessionId = fork.id
     this.engine.clear()
-    this.engine.messages.push(...snap)
-    console.log(c.green(`\n鉁?Branched (${snap.length} msgs)\n`))
+    const restored = this.sessionBridge.loadMessages(fork.id)
+    this.engine.compactSummary = restored.compactSummary || null
+    this.engine.messages.push(...restored.messages)
+    this.currentConv = { id: fork.id, title: fork.title, messages: this.engine.getMessages() }
+    console.log(c.green(`\n鉁?Branched session: ${fork.id}\n`))
   }
 
   async cmdRewind() {
-    const msgs = this.engine.getMessages()
+    const msgs = this.engine.messages
     if (!msgs.length) { console.log(c.gray('\nEmpty\n')); return }
-    const turns = []
-    let n = 0
-    for (let i = 0; i < msgs.length; i++) {
-      if (msgs[i].type === 'user' && msgs[i].content?.[0]?.type === 'text') {
-        n++; turns.push({ num: n, idx: i, text: msgs[i].content[0].text.replace(/\n/g, ' ').slice(0, 50) })
-      }
-    }
-    const sel = await selectList(turns.map(t => `Turn ${t.num}: ${t.text}`), { title: 'Rewind to' })
-    if (!sel) return
+    const turns = listEditableTurns(msgs, 50)
+    if (!turns.length) { console.log(c.gray('\nNo editable turns\n')); return }
+    const sel = await this.selectList(turns.map(t => `Turn ${t.num}: ${t.text}`), { title: 'Rewind to' })
+    if (!sel?.length) return
     this.engine.messages = msgs.slice(0, turns[sel[0]].idx)
+    await this.persistSession()
     console.log(c.green(`\n鉁?Rewound to turn ${turns[sel[0]].num}\n`))
   }
 
@@ -791,7 +813,14 @@ export class REPL {
 
   async cmdInit() {
     const p = join(this.engine.cwd, 'CLAUDE.md')
-    try { await access(p); console.log(c.gray(`\nExists: ${p}\n`)); return } catch {}
+    try {
+      const info = await stat(p)
+      if (!info.isFile()) throw new Error(`CLAUDE.md path exists but is not a file: ${p}`)
+      console.log(c.gray(`\nExists: ${p}\n`))
+      return
+    } catch (err) {
+      if (err?.code !== 'ENOENT') throw new Error(`Failed to inspect CLAUDE.md path ${p}: ${err.message}`, { cause: err })
+    }
     await atomicWriteFile(p, '# CLAUDE.md\n\n## Project\n\n## Stack\n\n## Commands\n```bash\n# build\n# test\n```\n', 'utf-8')
     console.log(c.green(`\n鉁?Created: ${p}\n`))
   }

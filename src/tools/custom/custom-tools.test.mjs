@@ -142,6 +142,13 @@ describe('CustomToolLoader', () => {
     assert.throws(() => createTool({ description: 'test' }), /execute/)
   })
 
+  it('rejects unsafe tool definition names', () => {
+    assert.throws(
+      () => createTool({ name: 'bad/name', description: 'test', execute: async () => 'ok' }),
+      /Tool name contains invalid characters/
+    )
+  })
+
   it('keeps missing custom tool directories compatible', async () => {
     const tools = await loader.loadFromDirectory(join(tempDir, 'missing-tools'))
     assert.strictEqual(tools.size, 0)
@@ -200,6 +207,26 @@ describe('CustomToolLoader', () => {
     assert.throws(
       () => loader.register('bad_runtime', null),
       /handler must be a function/
+    )
+  })
+
+  it('rejects unsafe runtime custom tool names', () => {
+    assert.throws(
+      () => loader.register('bad/name', async () => 'ok'),
+      /Tool name contains invalid characters/
+    )
+  })
+
+  it('rejects unsafe custom tool names exported by modules', async () => {
+    const toolsDir = join(tempDir, '.cc', 'unsafe-tools')
+    mkdirSync(toolsDir, { recursive: true })
+    writeFileSync(join(toolsDir, 'unsafe.mjs'), `
+      export default { name: 'bad/name', description: 'Bad name', execute: async () => 'ok' }
+    `)
+
+    await assert.rejects(
+      () => loader.loadFromDirectory(toolsDir),
+      /Tool name contains invalid characters/
     )
   })
 

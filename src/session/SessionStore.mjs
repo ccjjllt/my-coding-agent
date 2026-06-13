@@ -19,6 +19,19 @@ function rowIdForDiagnostic(row) {
   return row?.id || row?.message_id || row?.session_id || '<unknown>'
 }
 
+function columnNames(db, table) {
+  return new Set(db.prepare(`PRAGMA table_info(${table})`).all().map(row => row.name))
+}
+
+function tableInfo(db, table) {
+  return db.prepare(`PRAGMA table_info(${table})`).all()
+}
+
+function hasForeignKey(db, table, from, targetTable) {
+  return db.prepare(`PRAGMA foreign_key_list(${table})`).all()
+    .some(row => row.from === from && row.table === targetTable)
+}
+
 /**
  * SQLite 会话存储
  * - 会话元数? * - 消息息历史
@@ -44,6 +57,8 @@ export class SessionStore {
     this.db.pragma('foreign_keys = ON')
 
     this._createTables()
+    this._migrateSchema()
+    this._createIndexes()
     this._prepareStatements()
     return this
   }
@@ -70,10 +85,6 @@ export class SessionStore {
         FOREIGN KEY (parent_id) REFERENCES session(id) ON DELETE SET NULL
       );
 
-      CREATE INDEX IF NOT EXISTS session_directory_idx ON session(directory);
-      CREATE INDEX IF NOT EXISTS session_parent_idx ON session(parent_id);
-      CREATE INDEX IF NOT EXISTS session_time_updated_idx ON session(time_updated);
-
       CREATE TABLE IF NOT EXISTS message (
         id TEXT PRIMARY KEY,
         session_id TEXT NOT NULL,
@@ -92,8 +103,6 @@ export class SessionStore {
         FOREIGN KEY (session_id) REFERENCES session(id) ON DELETE CASCADE
       );
 
-      CREATE INDEX IF NOT EXISTS message_session_idx ON message(session_id, time_created);
-
       CREATE TABLE IF NOT EXISTS message_part (
         id TEXT PRIMARY KEY,
         message_id TEXT NOT NULL,
@@ -104,9 +113,6 @@ export class SessionStore {
         FOREIGN KEY (message_id) REFERENCES message(id) ON DELETE CASCADE,
         FOREIGN KEY (session_id) REFERENCES session(id) ON DELETE CASCADE
       );
-
-      CREATE INDEX IF NOT EXISTS part_message_idx ON message_part(message_id);
-      CREATE INDEX IF NOT EXISTS part_session_idx ON message_part(session_id);
 
       CREATE TABLE IF NOT EXISTS file_history (
         id TEXT PRIMARY KEY,
@@ -121,9 +127,6 @@ export class SessionStore {
         FOREIGN KEY (session_id) REFERENCES session(id) ON DELETE CASCADE
       );
 
-      CREATE INDEX IF NOT EXISTS file_history_session_idx ON file_history(session_id, timestamp);
-      CREATE INDEX IF NOT EXISTS file_history_path_idx ON file_history(file_path);
-
       CREATE TABLE IF NOT EXISTS todo (
         id TEXT PRIMARY KEY,
         session_id TEXT NOT NULL,
@@ -135,8 +138,6 @@ export class SessionStore {
         time_updated INTEGER,
         FOREIGN KEY (session_id) REFERENCES session(id) ON DELETE CASCADE
       );
-
-      CREATE INDEX IF NOT EXISTS todo_session_idx ON todo(session_id, status);
 
       CREATE TABLE IF NOT EXISTS worktree (
         id TEXT PRIMARY KEY,
@@ -150,14 +151,130 @@ export class SessionStore {
     `)
   }
 
+  _migrateSchema() {
+    const migrations = {
+      session: [
+        ['parent_id', 'TEXT'],
+        ['context_from', 'TEXT'],
+        ['version', "TEXT DEFAULT '1.0.0'"],
+        ['time_archived', 'INTEGER'],
+        ['summary_additions', 'INTEGER DEFAULT 0'],
+        ['summary_deletions', 'INTEGER DEFAULT 0'],
+        ['summary_files', 'INTEGER DEFAULT 0'],
+        ['permission', 'TEXT'],
+        ['metadata', 'TEXT'],
+      ],
+      message: [
+        ['agent', 'TEXT'],
+        ['model', 'TEXT'],
+        ['parent_message_id', 'TEXT'],
+        ['tokens_cache_read', 'INTEGER DEFAULT 0'],
+        ['tokens_cache_write', 'INTEGER DEFAULT 0'],
+        ['cost', 'REAL DEFAULT 0'],
+        ['error', 'TEXT'],
+        ['metadata', 'TEXT'],
+      ],
+      message_part: [
+        ['session_id', 'TEXT'],
+        ['time_created', 'INTEGER DEFAULT 0'],
+      ],
+      file_history: [
+        ['message_id', 'TEXT'],
+        ['content_hash', 'TEXT'],
+        ['size', 'INTEGER'],
+        ['metadata', 'TEXT'],
+      ],
+      todo: [
+        ['priority', "TEXT DEFAULT 'medium'"],
+        ['position', 'INTEGER DEFAULT 0'],
+        ['time_updated', 'INTEGER'],
+      ],
+      worktree: [
+        ['metadata', 'TEXT'],
+      ],
+    }
+
+    this.db.transaction(() => {
+      for (const [table, columns] of Object.entries(migrations)) {
+        const existing = columnNames(this.db, table)
+        for (const [name, definition] of columns) {
+          if (!existing.has(name)) {
+            this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${definition}`)
+            existing.add(name)
+          }
+        }
+      }
+      this.db.exec(`
+        UPDATE message_part
+        SET session_id = (
+          SELECT message.session_id FROM message WHERE message.id = message_part.message_id
+        )
+        WHERE (session_id IS NULL OR session_id = '')
+          AND EXISTS (SELECT 1 FROM message WHERE message.id = message_part.message_id);
+
+        DELETE FROM message_part
+        WHERE session_id IS NULL OR session_id = ''
+          OR NOT EXISTS (SELECT 1 FROM message WHERE message.id = message_part.message_id)
+          OR NOT EXISTS (SELECT 1 FROM session WHERE session.id = message_part.session_id);
+      `)
+      this._rebuildMessagePartTableIfNeeded()
+    })()
+  }
+
+  _rebuildMessagePartTableIfNeeded() {
+    const columns = tableInfo(this.db, 'message_part')
+    const byName = new Map(columns.map(column => [column.name, column]))
+    const requiredNotNull = ['message_id', 'session_id', 'type', 'data', 'time_created']
+    const missingNotNull = requiredNotNull.some(name => byName.get(name)?.notnull !== 1)
+    const missingPrimaryKey = byName.get('id')?.pk !== 1
+    const missingForeignKeys = !hasForeignKey(this.db, 'message_part', 'message_id', 'message')
+      || !hasForeignKey(this.db, 'message_part', 'session_id', 'session')
+
+    if (!missingNotNull && !missingPrimaryKey && !missingForeignKeys) return
+
+    this.db.exec(`
+      CREATE TABLE message_part__migration (
+        id TEXT PRIMARY KEY,
+        message_id TEXT NOT NULL,
+        session_id TEXT NOT NULL,
+        type TEXT NOT NULL,
+        data TEXT NOT NULL,
+        time_created INTEGER NOT NULL,
+        FOREIGN KEY (message_id) REFERENCES message(id) ON DELETE CASCADE,
+        FOREIGN KEY (session_id) REFERENCES session(id) ON DELETE CASCADE
+      );
+
+      INSERT INTO message_part__migration (id, message_id, session_id, type, data, time_created)
+      SELECT id, message_id, session_id, type, data, COALESCE(time_created, 0)
+      FROM message_part;
+
+      DROP TABLE message_part;
+      ALTER TABLE message_part__migration RENAME TO message_part;
+    `)
+  }
+
+  _createIndexes() {
+    this.db.exec(`
+      CREATE INDEX IF NOT EXISTS session_directory_idx ON session(directory);
+      CREATE INDEX IF NOT EXISTS session_parent_idx ON session(parent_id);
+      CREATE INDEX IF NOT EXISTS session_time_updated_idx ON session(time_updated);
+      CREATE INDEX IF NOT EXISTS message_session_idx ON message(session_id, time_created);
+      CREATE INDEX IF NOT EXISTS part_message_idx ON message_part(message_id);
+      CREATE INDEX IF NOT EXISTS part_session_idx ON message_part(session_id);
+      CREATE INDEX IF NOT EXISTS file_history_session_idx ON file_history(session_id, timestamp);
+      CREATE INDEX IF NOT EXISTS file_history_path_idx ON file_history(file_path);
+      CREATE INDEX IF NOT EXISTS todo_session_idx ON todo(session_id, status);
+    `)
+  }
+
   /**
    * 预编译常?SQL 语句
    */
   _prepareStatements() {
     this._stmts = {
       insertSession: this.db.prepare(`
-        INSERT INTO session (id, title, directory, parent_id, context_from, version, time_created, time_updated, permission, metadata)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO session (id, title, directory, parent_id, context_from, version, time_created, time_updated, time_archived, summary_additions, summary_deletions, summary_files, permission, metadata)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `),
       getSession: this.db.prepare(`SELECT * FROM session WHERE id = ?`),
       listSessions: this.db.prepare(`
@@ -251,7 +368,7 @@ export class SessionStore {
 
   /**
    * 创建新会?   */
-  createSession({ title, directory, parentId, contextFrom, permission, metadata } = {}) {
+  createSession({ title, directory, parentId, contextFrom, permission, metadata, summary, timeArchived } = {}) {
     const now = Date.now()
     const id = generateId('session')
     this._stmts.insertSession.run(
@@ -263,6 +380,10 @@ export class SessionStore {
       '1.0.0',
       now,
       now,
+      Number.isFinite(timeArchived) ? timeArchived : null,
+      Number.isFinite(summary?.additions) ? summary.additions : 0,
+      Number.isFinite(summary?.deletions) ? summary.deletions : 0,
+      Number.isFinite(summary?.files) ? summary.files : 0,
       permission ? JSON.stringify(permission) : null,
       metadata ? JSON.stringify(metadata) : null,
     )
@@ -488,9 +609,9 @@ export class SessionStore {
   /**
    * 记录文件变更
    */
-  addFileHistory(sessionId, { messageId, filePath, action, contentHash, size, metadata }) {
+  addFileHistory(sessionId, { messageId, filePath, action, contentHash, size, metadata, timestamp }) {
     const id = generateId('fh')
-    const now = Date.now()
+    const now = Number.isFinite(timestamp) ? timestamp : Date.now()
     this._stmts.insertFileHistory.run(
       id,
       sessionId,
@@ -524,10 +645,12 @@ export class SessionStore {
   /**
    * 添加 todo
    */
-  addTodo(sessionId, { content, status = 'pending', priority = 'medium', position = 0 }) {
+  addTodo(sessionId, { content, status = 'pending', priority = 'medium', position = 0, timeCreated, timeUpdated }) {
     const id = generateId('todo')
     const now = Date.now()
-    this._stmts.insertTodo.run(id, sessionId, content, status, priority, position, now, now)
+    const created = Number.isFinite(timeCreated) ? timeCreated : now
+    const updated = Number.isFinite(timeUpdated) ? timeUpdated : created
+    this._stmts.insertTodo.run(id, sessionId, content, status, priority, position, created, updated)
     return { id, sessionId, content, status, priority, position }
   }
 
@@ -550,9 +673,9 @@ export class SessionStore {
 
   /**
    * 记录工作?   */
-  addWorktree(sessionId, { path, branch, metadata }) {
+  addWorktree(sessionId, { path, branch, metadata, createdAt }) {
     const id = generateId('wt')
-    const now = Date.now()
+    const now = Number.isFinite(createdAt) ? createdAt : Date.now()
     this._stmts.insertWorktree.run(id, sessionId, path, branch || null, now, metadata ? JSON.stringify(metadata) : null)
     return { id, sessionId, path, branch, createdAt: now }
   }

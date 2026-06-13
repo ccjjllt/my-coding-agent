@@ -2,7 +2,7 @@
 // System Prompt Builder — 5 层优先级 + 静态/动态分区
 // ============================================================
 
-import { readFile, access } from 'fs/promises'
+import { readFile } from 'fs/promises'
 import { join } from 'path'
 import { runGitSync } from '../git/syncGit.mjs'
 import {
@@ -201,13 +201,13 @@ export async function readClaudeMd(cwd) {
   const contents = []
   for (const p of paths) {
     try {
-      await access(p)
       const content = await readFile(p, 'utf-8')
       if (content.trim()) {
         contents.push(`[${p}]\n${content}`)
       }
-    } catch {
-      // 文件不存在，跳过
+    } catch (err) {
+      if (err?.code === 'ENOENT') continue
+      throw new Error(`Failed to read CLAUDE.md context from ${p}: ${err.message}`, { cause: err })
     }
   }
   return contents.join('\n\n')

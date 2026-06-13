@@ -169,14 +169,52 @@ export class Coordinator {
     })
 
     const transcriptDir = join(this.actorsDir, actor.actorId)
-    await mkdir(transcriptDir, { recursive: true })
     const transcriptPath = join(transcriptDir, 'transcript.md')
-    await atomicWriteFile(transcriptPath, `# Actor ${actor.actorId} (${agentType})\n\nTask: ${task.description || ''}\n\n## Prompt\n\n${task.prompt}\n\n## Transcript\n\n`, 'utf-8')
+    try {
+      await mkdir(transcriptDir, { recursive: true })
+      await atomicWriteFile(transcriptPath, `# Actor ${actor.actorId} (${agentType})\n\nTask: ${task.description || ''}\n\n## Prompt\n\n${task.prompt}\n\n## Transcript\n\n`, 'utf-8')
+    } catch (err) {
+      const error = `transcript initialization failed: ${err.message}`
+      await this.registry.updateStatus(this.sessionId, actor.actorId, 'failed', error)
+      this.eventBus.publish('coordinator:worker:error', {
+        sessionId: this.sessionId,
+        actorId: actor.actorId,
+        agentType,
+        status: 'failed',
+        error,
+        toolCalls: 0,
+      })
+      const notification = renderTaskNotification({
+        actorId: actor.actorId,
+        agentType,
+        status: 'failed',
+        summary: error,
+        output: '',
+      })
+      this.notifications.push(notification)
+      return {
+        actorId: actor.actorId,
+        agent: agentType,
+        status: 'failed',
+        output: '',
+        error,
+        toolCalls: 0,
+        transcriptPath,
+        notification,
+      }
+    }
 
     let output = ''
     let toolCalls = 0
     let error = null
     let status = 'completed'
+    const appendTranscript = async content => {
+      try {
+        await appendFile(transcriptPath, content, 'utf-8')
+      } catch (err) {
+        throw new Error(`transcript append failed: ${err.message}`)
+      }
+    }
 
     try {
       for await (const ev of this._runAgent({
@@ -197,13 +235,13 @@ export class Coordinator {
         }
         if (ev.type === 'text_delta') {
           output += ev.data.text
-          await appendFile(transcriptPath, ev.data.text, 'utf-8')
+          await appendTranscript(ev.data.text)
         } else if (ev.type === 'tool_use_start') {
           toolCalls++
-          await appendFile(transcriptPath, `\n\n[tool_use: ${ev.data.name || ''}]\n`, 'utf-8')
+          await appendTranscript(`\n\n[tool_use: ${ev.data.name || ''}]\n`)
         } else if (ev.type === 'tool_result') {
           const t = (ev.data?.output || ev.data?.result || '').toString()
-          await appendFile(transcriptPath, `\n[tool_result] ${truncate(t, 800)}\n`, 'utf-8')
+          await appendTranscript(`\n[tool_result] ${truncate(t, 800)}\n`)
         } else if (ev.type === 'agent_error') {
           error = ev.data.error
           status = 'failed'

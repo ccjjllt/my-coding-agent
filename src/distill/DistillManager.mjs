@@ -74,10 +74,24 @@ function renderSkillMd(item) {
   return lines.join('\n')
 }
 
-async function collectSignals({ sessionLimit = 8, perSessionBytes = 3000 } = {}) {
-  const store = new ConversationStore()
-  await store.load()
-  const convs = store.list().slice(0, sessionLimit)
+function wrapDistillSignalError(source, err) {
+  const wrapped = new Error(`Failed to collect distill ${source} signals: ${err.message}`)
+  wrapped.cause = err
+  if (err?.path) wrapped.path = err.path
+  if (err?.code) wrapped.code = err.code
+  wrapped.source = source
+  return wrapped
+}
+
+async function collectSignals({ sessionLimit = 8, perSessionBytes = 3000, conversationStore = null } = {}) {
+  const store = conversationStore || new ConversationStore()
+  let convs
+  try {
+    await store.load()
+    convs = store.list().slice(0, sessionLimit)
+  } catch (err) {
+    throw wrapDistillSignalError('conversation', err)
+  }
 
   const sessions = []
   for (const c of convs) {
@@ -113,7 +127,8 @@ export class DistillManager {
     this.llm = options.llm || null
     this.disableLLM = options.llm === false
     this.baseDirOverride = options.skillsDir || null
-    this.collectSignals = options.collectSignals || collectSignals
+    this.conversationStore = options.conversationStore || null
+    this.collectSignals = options.collectSignals || (() => collectSignals({ conversationStore: this.conversationStore }))
   }
 
   _resolveSkillsDir(cwd) {

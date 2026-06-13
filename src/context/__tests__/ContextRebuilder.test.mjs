@@ -122,6 +122,38 @@ describe('ContextRebuilder', () => {
     )
   })
 
+  it('rejects unsafe session ids before reading context files', async () => {
+    const memoryRoot = join(tempDir, '.claude', 'memory')
+    const scoped = new ContextRebuilder(memoryRoot, { cwd: tempDir })
+
+    await assert.rejects(
+      () => scoped.rebuild('../outside', { contextWindow: 120000, maxOutputTokens: 8192 }, []),
+      /Session id contains unsafe characters/
+    )
+    await assert.rejects(
+      () => scoped.loadTaskProgress('bad/session', 1000),
+      /Failed to load task progress.*Session id contains unsafe characters/
+    )
+  })
+
+  it('fails explicitly on unsafe persisted task progress directory names', async () => {
+    const root = makeTempRoot('rebuilder-task-dir-safety-')
+    try {
+      const memoryRoot = join(root, '.claude', 'memory')
+      const taskDir = join(memoryRoot, 'sessions', 'ses_bad_task_name', 'tasks', 'bad task')
+      mkdirSync(taskDir, { recursive: true })
+      writeFileSync(join(taskDir, 'progress.md'), 'should not be consumed')
+
+      const scoped = new ContextRebuilder(memoryRoot, { cwd: root })
+      await assert.rejects(
+        () => scoped.rebuild('ses_bad_task_name', { contextWindow: 120000, maxOutputTokens: 8192 }, []),
+        /Task id contains unsafe characters/
+      )
+    } finally {
+      await removeTempRoot(root)
+    }
+  })
+
   it('fails explicitly when the task registry storage path cannot be opened', async () => {
     const root = makeTempRoot('rebuilder-bad-task-store-')
     try {

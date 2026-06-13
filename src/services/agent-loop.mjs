@@ -17,6 +17,7 @@ import { buildSystemPrompt } from './system-prompt.mjs'
 import { PermissionContext } from './permission.mjs'
 import { createUserMessage, toAPIMessage } from '../types/messages.mjs'
 import { query } from '../query/query.mjs'
+import { deleteTurnFromMessages } from '../query/turns.mjs'
 
 /**
  * Agent Loop — Coding Agent 的核心
@@ -191,31 +192,7 @@ export class AgentLoop {
 
   /** 删除指定轮次 */
   deleteTurn(turnNumber) {
-    const messages = this.contextManager.messages
-    let turnCount = 0
-    const indicesToDelete = []
-
-    for (let i = 0; i < messages.length; i++) {
-      if (messages[i].type === 'user' && messages[i].content?.[0]?.type === 'text') {
-        turnCount++
-        if (turnCount === turnNumber) {
-          indicesToDelete.push(i)
-          for (let j = i + 1; j < messages.length; j++) {
-            if (messages[j].type === 'assistant') {
-              indicesToDelete.push(j)
-              break
-            }
-            if (messages[j].type === 'user') break
-          }
-          break
-        }
-      }
-    }
-
-    if (indicesToDelete.length === 0) return false
-    const sorted = indicesToDelete.sort((a, b) => b - a)
-    for (const idx of sorted) messages.splice(idx, 1)
-    return true
+    return deleteTurnFromMessages(this.contextManager.messages, turnNumber)
   }
 
   /** 删除指定索引的消息 */

@@ -67,6 +67,7 @@ export class SessionRuntimeBridge {
         })
       }
       for (const message of messages || []) {
+        if (this._isSyntheticSummaryMessage(message, options.compactSummary)) continue
         this._storeRuntimeMessage(sessionId, message)
       }
       this.manager.store.touchSession(sessionId)
@@ -164,5 +165,13 @@ export class SessionRuntimeBridge {
         })
       }
     }
+  }
+
+  _isSyntheticSummaryMessage(message, compactSummary) {
+    if (!compactSummary || message?.role !== 'user') return false
+    const blocks = Array.isArray(message.content) ? message.content : []
+    if (blocks.length !== 1 || blocks[0]?.type !== 'text') return false
+    const text = String(blocks[0].text || '')
+    return text === `[Summary]\n${compactSummary}` || text === `[Previous conversation summary]\n${compactSummary}`
   }
 }

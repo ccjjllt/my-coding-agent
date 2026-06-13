@@ -2,6 +2,7 @@
 // AgentRegistry ?代理注册?// 管理代理注册、查找、列表、切?// ============================================================
 
 import { EventEmitter } from 'events'
+import { assertSafeExtensionName } from '../utils/extensionNames.mjs'
 
 /**
  * 代理模式
@@ -52,7 +53,7 @@ export class AgentRegistry extends EventEmitter {
    * @param {AgentDef} agent - 代理定义
    */
   register(agent) {
-    if (!agent.name) throw new Error('Agent must have a name')
+    assertSafeExtensionName(agent?.name, 'Agent name')
     if (this.agents.has(agent.name)) {
       throw new Error(`Agent "${agent.name}" already exists`)
     }

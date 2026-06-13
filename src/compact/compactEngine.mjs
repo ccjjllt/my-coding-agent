@@ -4,6 +4,7 @@
 
 import { estimateMessagesTokens, estimateTokens } from '../query/tokenCounter.mjs'
 import { recordCompactSuccess, recordCompactFailure } from './autoCompact.mjs'
+import { recentTurnMessages } from '../query/turns.mjs'
 
 /**
  * 保留最近的对话轮数（不压缩）
@@ -73,9 +74,8 @@ export async function compactConversation(messages, summarizeFn, options = {}) {
   const nonSystemMessages = messages.filter(m => m.role !== 'system')
 
   // 保留最近的 keepTurns 条消息（每轮 = 1 user + 1 assistant）
-  const keepCount = Math.min(keepTurns * 2, nonSystemMessages.length)
-  const earlyMessages = nonSystemMessages.slice(0, nonSystemMessages.length - keepCount)
-  const recentMessages = nonSystemMessages.slice(nonSystemMessages.length - keepCount)
+  const recentMessages = recentTurnMessages(nonSystemMessages, keepTurns)
+  const earlyMessages = nonSystemMessages.slice(0, nonSystemMessages.length - recentMessages.length)
 
   // 如果早期消息太少，不需要压缩
   if (earlyMessages.length <= 2) {
@@ -185,10 +185,8 @@ export function partialCompact(messages, maxResultTokens = 10_000) {
  */
 export function estimateCompactSavings(messages, keepTurns = KEEP_RECENT_TURNS) {
   const nonSystemMessages = messages.filter(m => m.role !== 'system')
-  const keepCount = Math.min(keepTurns * 2, nonSystemMessages.length)
-
-  const earlyMessages = nonSystemMessages.slice(0, nonSystemMessages.length - keepCount)
-  const recentMessages = nonSystemMessages.slice(nonSystemMessages.length - keepCount)
+  const recentMessages = recentTurnMessages(nonSystemMessages, keepTurns)
+  const earlyMessages = nonSystemMessages.slice(0, nonSystemMessages.length - recentMessages.length)
 
   const earlyTokens = estimateMessagesTokens(earlyMessages)
   const recentTokens = estimateMessagesTokens(recentMessages)

@@ -1,7 +1,7 @@
-import { randomUUID } from 'crypto'
-import { existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, unlinkSync, writeFileSync, closeSync, fsyncSync } from 'fs'
-import { dirname, join } from 'path'
+import { existsSync, readFileSync, readdirSync, unlinkSync } from 'fs'
+import { isAbsolute, join, relative, resolve } from 'path'
 import { homedir } from 'os'
+import { atomicWriteFileSync } from '../../memory/atomicWrite.mjs'
 
 const MEMORY_SCOPES = {
   user: join(homedir(), '.chovy-code', 'agent-memory'),
@@ -10,6 +10,7 @@ const MEMORY_SCOPES = {
 }
 
 function getMemoryDir(scope, cwd) {
+  assertSafeScope(scope)
   if (scope === 'project') {
     return join(cwd, MEMORY_SCOPES.project, 'agent-memory')
   }
@@ -17,42 +18,28 @@ function getMemoryDir(scope, cwd) {
 }
 
 function memoryPath(agentType, scope, cwd) {
-  return join(getMemoryDir(scope, cwd), `${agentType}.md`)
+  assertSafeAgentType(agentType)
+  const dir = getMemoryDir(scope, cwd)
+  const target = resolve(dir, `${agentType}.md`)
+  const rel = relative(resolve(dir), target)
+  if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) {
+    throw new Error(`Agent memory path escapes memory directory: ${agentType}`)
+  }
+  return target
 }
 
-function atomicWriteFileSync(filePath, content) {
-  const dir = dirname(filePath)
-  mkdirSync(dir, { recursive: true })
-  const tempPath = join(dir, `.${Date.now()}-${randomUUID()}.tmp`)
-  let fd
-  try {
-    fd = openSync(tempPath, 'w')
-    writeFileSync(fd, content, 'utf-8')
-    fsyncSync(fd)
-    closeSync(fd)
-    fd = undefined
-    renameSync(tempPath, filePath)
-    syncDirectory(dir)
-  } catch (err) {
-    if (fd !== undefined) {
-      try { closeSync(fd) } catch {}
-    }
-    try { rmSync(tempPath, { force: true }) } catch {}
-    throw err
+function assertSafeScope(scope) {
+  if (!Object.prototype.hasOwnProperty.call(MEMORY_SCOPES, scope)) {
+    throw new Error(`Invalid agent memory scope: ${scope}`)
   }
 }
 
-function syncDirectory(dir) {
-  let fd
-  try {
-    fd = openSync(dir, 'r')
-    fsyncSync(fd)
-  } catch {
-    // Some platforms/filesystems do not support opening directories for fsync.
-  } finally {
-    if (fd !== undefined) {
-      try { closeSync(fd) } catch {}
-    }
+function assertSafeAgentType(agentType) {
+  if (typeof agentType !== 'string' || agentType.trim() === '') {
+    throw new Error('Agent type must be a non-empty string')
+  }
+  if (agentType === '.' || agentType === '..' || !/^[A-Za-z0-9_.-]+$/.test(agentType)) {
+    throw new Error(`Agent type contains unsafe characters: ${agentType}`)
   }
 }
 
@@ -84,6 +71,7 @@ export function listAgentMemories(scope, cwd) {
     return readdirSync(dir)
       .filter(file => file.endsWith('.md'))
       .map(file => file.replace(/\.md$/, ''))
+      .filter(agentType => /^[A-Za-z0-9_.-]+$/.test(agentType) && agentType !== '.' && agentType !== '..')
   } catch (err) {
     if (err.code === 'ENOENT') return []
     throw new Error(`Failed to list agent memory directory at ${dir}: ${err.message}`, { cause: err })

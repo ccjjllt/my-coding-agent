@@ -160,6 +160,84 @@ describe('state file durability', () => {
     )
   })
 
+  it('rejects unsafe or mismatched conversation ids before later saves can escape the store directory', async () => {
+    const storeDir = await makeTempDir('conversation-unsafe-id-')
+    await writeFile(join(storeDir, 'bad.json'), JSON.stringify({ id: '..\\outside', messages: [] }), 'utf-8')
+    const store = new ConversationStore({ storeDir })
+
+    await assert.rejects(
+      () => store.load(),
+      /Conversation id.*contains unsafe characters/
+    )
+
+    await writeFile(join(storeDir, 'bad.json'), JSON.stringify({ id: 'conv_good', messages: [] }), 'utf-8')
+    await assert.rejects(
+      () => store.load(),
+      /Conversation file .*bad\.json id must match its file name/
+    )
+  })
+
+  it('rejects in-memory conversation id mismatches before saving', async () => {
+    const storeDir = await makeTempDir('conversation-save-id-mismatch-')
+    const store = new ConversationStore({ storeDir })
+    const conversation = store.create('Mismatch')
+    conversation.id = '../outside'
+
+    await assert.rejects(
+      () => store.save(),
+      /Conversation id.*contains unsafe characters/
+    )
+  })
+
+  it('removes conversation files from disk instead of allowing deleted conversations to reload', async () => {
+    const storeDir = await makeTempDir('conversation-delete-disk-')
+    const store = new ConversationStore({ storeDir })
+    const conversation = store.create('Delete me')
+    await store.save()
+
+    store.delete(conversation.id)
+    assert.equal(await store.deleteFromDisk(conversation.id), true)
+    await store.save()
+
+    const reloaded = new ConversationStore({ storeDir })
+    await reloaded.load()
+    assert.equal(reloaded.get(conversation.id), undefined)
+  })
+
+  it('fails explicitly when conversation disk deletion hits a non-missing I/O error', async () => {
+    const storeDir = await makeTempDir('conversation-delete-error-')
+    const store = new ConversationStore({ storeDir })
+    await mkdir(join(storeDir, 'conv_blocked.json'))
+
+    await assert.rejects(
+      () => store.deleteFromDisk('conv_blocked'),
+      err => {
+        assert.match(err.message, /Failed to delete conversation file .*conv_blocked\.json/)
+        assert.equal(err.path, join(storeDir, 'conv_blocked.json'))
+        assert.ok(err.cause)
+        assert.notEqual(err.code, 'ENOENT')
+        return true
+      }
+    )
+  })
+
+  it('keeps conversation load atomic and refuses save after a failed load', async () => {
+    const storeDir = await makeTempDir('conversation-load-atomic-')
+    await writeFile(join(storeDir, 'conv_good.json'), JSON.stringify({ id: 'conv_good', title: 'Good', messages: [] }), 'utf-8')
+    await writeFile(join(storeDir, 'conv_bad.json'), '{bad json', 'utf-8')
+    const store = new ConversationStore({ storeDir })
+
+    await assert.rejects(
+      () => store.load(),
+      /Failed to parse conversation JSON/
+    )
+    assert.equal(store.get('conv_good'), undefined)
+    await assert.rejects(
+      () => store.save(),
+      /Refusing to overwrite conversations after failed load/
+    )
+  })
+
   it('writes command history atomically and creates the parent directory', async () => {
     const root = await makeTempDir('history-durability-')
     const historyDir = join(root, 'nested')
@@ -182,6 +260,10 @@ describe('state file durability', () => {
     await assert.rejects(
       () => history.add({ command: 'next' }),
       /Failed to parse command history file/
+    )
+    await assert.rejects(
+      () => history.save(),
+      /Refusing to overwrite command history after failed load/
     )
     assert.equal(await readFile(historyPath, 'utf-8'), '{bad json')
   })
@@ -500,11 +582,97 @@ describe('state file durability', () => {
     const metaDir = join(wtDir, 'wt_test')
     await mkdir(metaDir, { recursive: true })
     await atomicWriteFile(join(metaDir, 'worktree.json'), JSON.stringify(meta, null, 2))
-    await atomicWriteFile(join(fileDir, 'hello.txt'), 'worktree content')
 
-    const readBack = await readFile(join(fileDir, 'hello.txt'), 'utf-8')
+    await wt.writeFile('wt_test', 'nested/hello.txt', 'worktree content')
+    assert.equal(await wt.readFile('wt_test', 'nested/hello.txt'), 'worktree content')
+
+    const readBack = await readFile(join(fileDir, 'nested', 'hello.txt'), 'utf-8')
     assert.equal(readBack, 'worktree content')
     await assertNoAtomicTemps(wtDir)
+  })
+
+  it('rejects unsafe worktree ids and file path escapes', async () => {
+    const wtDir = await makeTempDir('worktree-path-safety-')
+    const wt = new Worktree({ baseDir: wtDir, symlinkNodeModules: false })
+    const worktreeDir = join(wtDir, 'wt_safe')
+    await mkdir(worktreeDir, { recursive: true })
+    await atomicWriteFile(join(worktreeDir, 'worktree.json'), JSON.stringify({
+      id: 'wt_safe',
+      path: worktreeDir,
+      branch: 'test',
+      createdAt: Date.now(),
+    }, null, 2))
+
+    await assert.rejects(
+      () => wt.getMetadata('../outside'),
+      /Worktree id contains unsafe characters/
+    )
+    await assert.rejects(
+      () => wt.writeFile('wt_safe', '../outside.txt', 'secret'),
+      /worktree file path escapes worktree directory/
+    )
+    await assert.rejects(
+      () => wt.readFile('wt_safe', join(wtDir, 'outside.txt')),
+      /worktree file path must be a safe relative path/
+    )
+  })
+
+  it('rejects mismatched worktree metadata ids and managed paths', async () => {
+    const wtDir = await makeTempDir('worktree-metadata-safety-')
+    const wt = new Worktree({ baseDir: wtDir, symlinkNodeModules: false })
+    const metaDir = join(wtDir, 'wt_safe')
+    await mkdir(metaDir, { recursive: true })
+
+    await atomicWriteFile(join(metaDir, 'worktree.json'), JSON.stringify({
+      id: 'wt_other',
+      path: join(wtDir, 'wt_safe'),
+      branch: 'test',
+      createdAt: Date.now(),
+    }, null, 2))
+    await assert.rejects(
+      () => wt.getMetadata('wt_safe'),
+      /Worktree metadata id must match directory name/
+    )
+
+    await atomicWriteFile(join(metaDir, 'worktree.json'), JSON.stringify({
+      id: 'wt_safe',
+      path: join(wtDir, '..', 'escaped'),
+      branch: 'test',
+      createdAt: Date.now(),
+    }, null, 2))
+    await assert.rejects(
+      () => wt.list(),
+      /Worktree metadata path must match its managed directory/
+    )
+  })
+
+  it('reports automatic worktree cleanup failures after attempting all expired entries', async () => {
+    const wtDir = await makeTempDir('worktree-cleanup-error-')
+    const wt = new Worktree({ baseDir: wtDir, maxAge: -1, symlinkNodeModules: false })
+    wt.maxAge = -1
+    const oldA = { id: 'wt_old_a', path: join(wtDir, 'wt_old_a'), branch: 'a', createdAt: 1 }
+    const oldB = { id: 'wt_old_b', path: join(wtDir, 'wt_old_b'), branch: 'b', createdAt: 1 }
+    const removed = []
+    wt.list = async () => [oldA, oldB]
+    wt.remove = async id => {
+      removed.push(id)
+      if (id === 'wt_old_a') throw new Error('metadata directory is blocked')
+      return { success: true, id }
+    }
+
+    await assert.rejects(
+      () => wt._cleanupOldWorktrees(),
+      err => {
+        assert.match(err.message, /Failed to cleanup 1 worktree\(s\): wt_old_a/)
+        assert.deepEqual(removed, ['wt_old_a', 'wt_old_b'])
+        assert.equal(err.failures.length, 1)
+        assert.equal(err.failures[0].worktreeId, 'wt_old_a')
+        assert.equal(err.failures[0].reason, 'expired')
+        assert.equal(err.failures[0].path, oldA.path)
+        assert.ok(err.failures[0].cause)
+        return true
+      }
+    )
   })
 
   it('fails explicitly on malformed worktree metadata', async () => {
@@ -550,6 +718,86 @@ describe('state file durability', () => {
     const backup = await readFile(snap.backupPath, 'utf-8')
     assert.equal(backup, 'original content')
     await assertNoAtomicTemps(join(snapDir, 'snaps'))
+  })
+
+  it('rejects unsafe file snapshot ids and forged backup paths', async () => {
+    const snapDir = await makeTempDir('snapshot-path-safety-')
+    const sourceFile = join(snapDir, 'source.txt')
+    await atomicWriteFile(sourceFile, 'original content')
+
+    const snapshot = new FileSnapshot({ baseDir: join(snapDir, 'snaps') })
+    const snap = await snapshot.snapshot(sourceFile, 'edit')
+    const metaPath = join(dirname(snap.backupPath), `${snap.id}.meta.json`)
+
+    await assert.rejects(
+      () => snapshot.getContent('../outside'),
+      /Snapshot id contains unsafe characters/
+    )
+
+    const forged = JSON.parse(await readFile(metaPath, 'utf-8'))
+    forged.backupPath = join(snapDir, 'outside.txt')
+    await atomicWriteFile(metaPath, JSON.stringify(forged, null, 2), 'utf-8')
+    await assert.rejects(
+      () => snapshot.getContent(snap.id),
+      /Snapshot backupPath escapes snapshot directory/
+    )
+  })
+
+  it('rejects mismatched file snapshot metadata file names and source directories', async () => {
+    const snapDir = await makeTempDir('snapshot-metadata-safety-')
+    const sourceFile = join(snapDir, 'source.txt')
+    await atomicWriteFile(sourceFile, 'original content')
+
+    const snapshot = new FileSnapshot({ baseDir: join(snapDir, 'snaps') })
+    const snap = await snapshot.snapshot(sourceFile, 'edit')
+    const metaPath = join(dirname(snap.backupPath), `${snap.id}.meta.json`)
+
+    const wrongId = JSON.parse(await readFile(metaPath, 'utf-8'))
+    wrongId.id = 'snapshot_other'
+    await atomicWriteFile(metaPath, JSON.stringify(wrongId, null, 2), 'utf-8')
+    await assert.rejects(
+      () => snapshot.history(sourceFile),
+      /Snapshot metadata id must match its file name/
+    )
+
+    const wrongSource = JSON.parse(await readFile(metaPath, 'utf-8'))
+    wrongSource.id = snap.id
+    wrongSource.filePath = join(snapDir, 'other.txt')
+    await atomicWriteFile(metaPath, JSON.stringify(wrongSource, null, 2), 'utf-8')
+    await assert.rejects(
+      () => snapshot.stats(),
+      /Snapshot metadata filePath must match its metadata directory/
+    )
+  })
+
+  it('fails explicitly when file snapshot cleanup hits a non-missing delete error', async () => {
+    const snapDir = await makeTempDir('snapshot-cleanup-error-')
+    const sourceFile = join(snapDir, 'source.txt')
+    await atomicWriteFile(sourceFile, 'first content')
+
+    const snapshot = new FileSnapshot({ baseDir: join(snapDir, 'snaps'), maxSnapshots: 1 })
+    const first = await snapshot.snapshot(sourceFile, 'first')
+    const firstMetaPath = join(dirname(first.backupPath), `${first.id}.meta.json`)
+    const blockedBackupPath = join(dirname(first.backupPath), `${first.id}.blocked`)
+    await mkdir(blockedBackupPath)
+
+    const forged = JSON.parse(await readFile(firstMetaPath, 'utf-8'))
+    forged.backupPath = blockedBackupPath
+    forged.timestamp = Date.now() - 1000
+    await atomicWriteFile(firstMetaPath, JSON.stringify(forged, null, 2), 'utf-8')
+    await atomicWriteFile(sourceFile, 'second content')
+
+    await assert.rejects(
+      () => snapshot.snapshot(sourceFile, 'second'),
+      err => {
+        assert.match(err.message, /Failed to cleanup snapshot backup/)
+        assert.equal(err.path, blockedBackupPath)
+        assert.equal(err.snapshotId, first.id)
+        assert.ok(err.cause)
+        assert.notEqual(err.code, 'ENOENT')
+        return true
+      }
+    )
   })
 
   it('fails explicitly instead of overwriting unreadable memory markdown', async () => {
@@ -612,6 +860,24 @@ describe('state file durability', () => {
     )
   })
 
+  it('rejects unsafe session ids before notes paths can escape the memory root', async () => {
+    const root = await makeTempDir('notes-path-safety-')
+    const manager = new NotesManager(root)
+
+    await assert.rejects(
+      () => manager.write('../outside', 'must stay contained'),
+      /Session id contains unsafe characters/
+    )
+    await assert.rejects(
+      () => manager.read('bad/session'),
+      /Session id contains unsafe characters/
+    )
+    await assert.rejects(
+      () => manager.clear('..\\outside'),
+      /Session id contains unsafe characters/
+    )
+  })
+
   it('fails explicitly on checkpoint read errors while preserving missing-file semantics', async () => {
     const root = await makeTempDir('checkpoint-read-error-')
     const manager = new CheckpointManager(root)
@@ -623,6 +889,20 @@ describe('state file durability', () => {
     await assert.rejects(
       () => manager.load('ses_bad'),
       /Failed to read checkpoint file/
+    )
+  })
+
+  it('rejects unsafe session ids before checkpoint paths can escape the memory root', async () => {
+    const root = await makeTempDir('checkpoint-path-safety-')
+    const manager = new CheckpointManager(root)
+
+    await assert.rejects(
+      () => manager.save('../outside', { activeIntent: 'must stay contained' }),
+      /Session id contains unsafe characters/
+    )
+    await assert.rejects(
+      () => manager.load('bad/session'),
+      /Session id contains unsafe characters/
     )
   })
 
@@ -646,6 +926,28 @@ describe('state file durability', () => {
     )
   })
 
+  it('rejects unsafe session and task ids before task progress paths can escape the memory root', async () => {
+    const root = await makeTempDir('progress-path-safety-')
+    const manager = new TaskProgressManager(root)
+
+    await assert.rejects(
+      () => manager.create('../outside', 'T1', 'must stay contained'),
+      /Session id contains unsafe characters/
+    )
+    await assert.rejects(
+      () => manager.read('ses_safe', '../outside'),
+      /Task id contains unsafe characters/
+    )
+    await assert.rejects(
+      () => manager.updateStatus('ses_safe', 'bad/task', 'done'),
+      /Task id contains unsafe characters/
+    )
+    await assert.rejects(
+      () => manager.addStep('bad/session', 'T1', 'must stay contained'),
+      /Session id contains unsafe characters/
+    )
+  })
+
   it('writes agent memory atomically and preserves missing-file semantics', async () => {
     const root = await makeTempDir('agent-memory-durability-')
     const memoryDir = join(root, '.chovy-code', 'agent-memory')
@@ -661,6 +963,38 @@ describe('state file durability', () => {
 
     deleteAgentMemory('custom-agent', 'project', root)
     assert.equal(loadAgentMemory('custom-agent', 'project', root), '')
+  })
+
+  it('rejects unsafe agent memory names and invalid scopes before composing paths', async () => {
+    const root = await makeTempDir('agent-memory-path-safety-')
+
+    assert.throws(
+      () => saveAgentMemory('../outside', 'project', 'must stay contained', root),
+      /Agent type contains unsafe characters/
+    )
+    assert.throws(
+      () => loadAgentMemory('bad/agent', 'project', root),
+      /Agent type contains unsafe characters/
+    )
+    assert.throws(
+      () => deleteAgentMemory('..\\outside', 'project', root),
+      /Agent type contains unsafe characters/
+    )
+    assert.throws(
+      () => listAgentMemories('../scope', root),
+      /Invalid agent memory scope/
+    )
+  })
+
+  it('filters unsafe agent memory filenames from listings', async () => {
+    const root = await makeTempDir('agent-memory-list-safety-')
+    const memoryDir = join(root, '.chovy-code', 'agent-memory')
+    await mkdir(memoryDir, { recursive: true })
+    await writeFile(join(memoryDir, 'custom-agent.md'), 'safe', 'utf-8')
+    await writeFile(join(memoryDir, 'bad agent.md'), 'unsafe', 'utf-8')
+    await writeFile(join(memoryDir, '..md'), 'unsafe', 'utf-8')
+
+    assert.deepEqual(listAgentMemories('project', root), ['custom-agent'])
   })
 
   it('fails explicitly on agent memory I/O errors', async () => {

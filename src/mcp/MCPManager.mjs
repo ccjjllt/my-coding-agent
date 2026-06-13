@@ -1,6 +1,7 @@
 import { EventEmitter } from 'events'
 import { MCPClient, MCPClientStatus } from './MCPClient.mjs'
 import { fromConfig, validateConfig } from './MCPConfig.mjs'
+import { assertSafeToolName } from '../utils/extensionNames.mjs'
 
 export class MCPManager extends EventEmitter {
   constructor() {
@@ -123,6 +124,8 @@ export class MCPManager extends EventEmitter {
   }
 
   _convertTool(serverName, mcpTool) {
+    assertSafeToolName(serverName, 'MCP server name')
+    assertSafeToolName(mcpTool?.name, 'MCP tool name')
     const fullName = `mcp__${serverName}__${mcpTool.name}`
 
     return {

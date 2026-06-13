@@ -1,6 +1,6 @@
 import { describe, it, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readdirSync, rmSync, mkdirSync } from 'fs'
+import { existsSync, mkdtempSync, readdirSync, rmSync, mkdirSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { tmpdir } from 'os'
 import { Coordinator } from '../Coordinator.mjs'
@@ -125,6 +125,87 @@ describe('Coordinator', () => {
       assert.equal(runAgentCalls[0].config.agent['cheap-review'].model, 'mimo-v2.5-flash')
     } finally {
       configured.close()
+    }
+  })
+
+  it('fails a worker explicitly when transcript initialization cannot create its directory', async () => {
+    runAgentCalls.length = 0
+    const blockedDir = mkdtempSync(join(tmpdir(), 'coord-bad-transcript-'))
+    const blockedMemory = join(blockedDir, '.claude', 'memory')
+    mkdirSync(blockedMemory, { recursive: true })
+    writeFileSync(join(blockedMemory, 'actors'), 'not a directory', 'utf-8')
+    const badRegistry = new ActorRegistry(join(blockedDir, 'registry'))
+    const bad = new Coordinator({
+      cwd: blockedDir,
+      sessionId: 'ses-bad-transcript',
+      baseDir: blockedMemory,
+      registry: badRegistry,
+      runAgentImpl: fakeRunAgentImpl,
+      eventBus: bus,
+    })
+
+    try {
+      const [result] = await bad.runTasks([
+        { prompt: 'should fail before runAgent', readOnly: false, agentType: 'general-purpose' },
+      ])
+      const actor = await badRegistry.get('ses-bad-transcript', result.actorId)
+
+      assert.equal(runAgentCalls.length, 0)
+      assert.equal(result.status, 'failed')
+      assert.match(result.error, /transcript initialization failed/)
+      assert.equal(actor.status, 'failed')
+      assert.match(actor.result, /transcript initialization failed/)
+      assert.ok(result.notification.includes('status="failed"'))
+      assert.ok(bus.getEventLog('coordinator:worker:error').some(ev => ev.data.actorId === result.actorId))
+    } finally {
+      bad.close()
+      badRegistry.close()
+      rmSync(blockedDir, { recursive: true, force: true })
+    }
+  })
+
+  it('fails a worker explicitly when transcript append fails mid-stream', async () => {
+    runAgentCalls.length = 0
+    const appendFailDir = mkdtempSync(join(tmpdir(), 'coord-append-fail-'))
+    const appendFailMemory = join(appendFailDir, '.claude', 'memory')
+    const appendFailRegistry = new ActorRegistry(join(appendFailDir, 'registry'))
+    const appendFailRunAgent = params => {
+      runAgentCalls.push(params)
+      return (async function* () {
+        const actorsDir = join(appendFailMemory, 'actors')
+        const [actorId] = readdirSync(actorsDir)
+        const transcriptPath = join(actorsDir, actorId, 'transcript.md')
+        rmSync(transcriptPath, { force: true })
+        mkdirSync(transcriptPath)
+        yield { type: 'text_delta', data: { text: 'cannot be appended' } }
+        yield { type: 'agent_complete', data: { output: 'should not complete' } }
+      })()
+    }
+    const appendFail = new Coordinator({
+      cwd: appendFailDir,
+      sessionId: 'ses-append-fail',
+      baseDir: appendFailMemory,
+      registry: appendFailRegistry,
+      runAgentImpl: appendFailRunAgent,
+      eventBus: bus,
+    })
+
+    try {
+      const [result] = await appendFail.runTasks([
+        { prompt: 'fail while appending transcript', readOnly: false, agentType: 'general-purpose' },
+      ])
+      const actor = await appendFailRegistry.get('ses-append-fail', result.actorId)
+
+      assert.equal(runAgentCalls.length, 1)
+      assert.equal(result.status, 'failed')
+      assert.match(result.error, /transcript append failed/)
+      assert.equal(actor.status, 'failed')
+      assert.match(actor.result, /transcript append failed/)
+      assert.ok(bus.getEventLog('coordinator:worker:error').some(ev => ev.data.actorId === result.actorId))
+    } finally {
+      appendFail.close()
+      appendFailRegistry.close()
+      rmSync(appendFailDir, { recursive: true, force: true })
     }
   })
 

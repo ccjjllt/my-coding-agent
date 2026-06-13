@@ -8,7 +8,7 @@
 
 import { mkdir, readFile, readdir, unlink, stat, symlink, access } from 'fs/promises'
 import { atomicWriteFile } from '../memory/atomicWrite.mjs'
-import { join, resolve, basename } from 'path'
+import { isAbsolute, join, relative, resolve } from 'path'
 import { existsSync } from 'fs'
 import { randomBytes } from 'crypto'
 import { getGit } from '../git/Git.mjs'
@@ -64,6 +64,7 @@ export class Worktree {
 
     // 生成唯一 ID
     const id = options.id || this._generateId()
+    assertSafeWorktreeId(id)
     const branch = options.branch || `worktree/${id}`
     const description = options.description || `Worktree ${id}`
     const sessionId = options.sessionId || null
@@ -133,7 +134,7 @@ export class Worktree {
       const metaPath = join(this.baseDir, entry, 'worktree.json')
       try {
         const content = await readFile(metaPath, 'utf-8')
-        const info = parseWorktreeMetadata(content, metaPath)
+        const info = parseWorktreeMetadata(content, metaPath, { expectedId: entry, baseDir: this.baseDir })
         info.exists = existsSync(info.path)
         worktrees.push(info)
       } catch (err) {
@@ -149,10 +150,11 @@ export class Worktree {
    * 获取工作树元数据
    */
   async getMetadata(id) {
+    assertSafeWorktreeId(id)
     const metaPath = join(this.baseDir, id, 'worktree.json')
     try {
       const content = await readFile(metaPath, 'utf-8')
-      return parseWorktreeMetadata(content, metaPath)
+      return parseWorktreeMetadata(content, metaPath, { expectedId: id, baseDir: this.baseDir })
     } catch (err) {
       if (err.code !== 'ENOENT') {
         throw new Error(`Failed to load worktree metadata at ${metaPath}: ${err.message}`)
@@ -235,7 +237,7 @@ export class Worktree {
     const info = await this.getMetadata(id)
     if (!info) return null
 
-    const fullPath = join(info.path, filePath)
+    const fullPath = resolveInside(info.path, filePath, 'worktree file path')
     try {
       const content = await readFile(fullPath, 'utf-8')
       return content
@@ -252,7 +254,7 @@ export class Worktree {
       throw new Error(`Worktree not found: ${id}`)
     }
 
-   const fullPath = join(info.path, filePath)
+   const fullPath = resolveInside(info.path, filePath, 'worktree file path')
     await atomicWriteFile(fullPath, content, 'utf-8')
    return { success: true, path: fullPath }
   }
@@ -268,6 +270,10 @@ export class Worktree {
   }
 
   async _saveMetadata(id, info) {
+    assertSafeWorktreeId(id)
+    if (info?.id !== id) {
+      throw new Error(`Worktree metadata id must match save id: ${id}`)
+    }
     const metaDir = join(this.baseDir, id)
     await mkdir(metaDir, { recursive: true })
    const metaPath = join(metaDir, 'worktree.json')
@@ -289,13 +295,16 @@ export class Worktree {
   async _cleanupOldWorktrees() {
     const worktrees = await this.list()
     const now = Date.now()
+    const failures = []
 
     // 按时间排序，删除过期�
     for (const wt of worktrees) {
       if (now - wt.createdAt > this.maxAge) {
         try {
           await this.remove(wt.id, true)
-        } catch {}
+        } catch (err) {
+          failures.push(wrapWorktreeCleanupError(wt, 'expired', err))
+        }
       }
     }
 
@@ -306,8 +315,17 @@ export class Worktree {
       for (const wt of toDelete) {
         try {
           await this.remove(wt.id, true)
-        } catch {}
+        } catch (err) {
+          failures.push(wrapWorktreeCleanupError(wt, 'excess', err))
+        }
       }
+    }
+
+    if (failures.length) {
+      const err = new Error(`Failed to cleanup ${failures.length} worktree(s): ${failures.map(f => f.worktreeId).join(', ')}`)
+      err.failures = failures
+      err.cause = failures[0]
+      throw err
     }
   }
 
@@ -341,7 +359,43 @@ export class Worktree {
   }
 }
 
-function parseWorktreeMetadata(content, metaPath) {
+function assertSafeWorktreeId(id) {
+  if (typeof id !== 'string' || id.trim() === '') {
+    throw new Error('Worktree id must be a non-empty string')
+  }
+  if (!/^[A-Za-z0-9_-]+$/.test(id)) {
+    throw new Error(`Worktree id contains unsafe characters: ${id}`)
+  }
+}
+
+function resolveInside(baseDir, requestedPath, label) {
+  if (typeof requestedPath !== 'string' || requestedPath.trim() === '') {
+    throw new Error(`${label} must be a non-empty relative path`)
+  }
+  if (requestedPath.includes('\0') || isAbsolute(requestedPath)) {
+    throw new Error(`${label} must be a safe relative path: ${requestedPath}`)
+  }
+
+  const base = resolve(baseDir)
+  const fullPath = resolve(base, requestedPath)
+  const rel = relative(base, fullPath)
+  if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) {
+    throw new Error(`${label} escapes worktree directory: ${requestedPath}`)
+  }
+  return fullPath
+}
+
+function wrapWorktreeCleanupError(worktree, reason, err) {
+  const wrapped = new Error(`Failed to cleanup ${reason} worktree ${worktree.id} at ${worktree.path}: ${err.message}`)
+  wrapped.cause = err
+  wrapped.worktreeId = worktree.id
+  wrapped.reason = reason
+  wrapped.path = worktree.path
+  if (err?.code) wrapped.code = err.code
+  return wrapped
+}
+
+function parseWorktreeMetadata(content, metaPath, options = {}) {
   let info
   try {
     info = JSON.parse(content)
@@ -350,6 +404,32 @@ function parseWorktreeMetadata(content, metaPath) {
   }
   if (!info || typeof info !== 'object' || Array.isArray(info)) {
     throw new Error(`Worktree metadata must be an object: ${metaPath}`)
+  }
+  assertSafeWorktreeId(info.id)
+  if (options.expectedId && info.id !== options.expectedId) {
+    throw new Error(`Worktree metadata id must match directory name at ${metaPath}`)
+  }
+  if (typeof info.path !== 'string' || info.path.trim() === '') {
+    throw new Error(`Worktree metadata is missing path: ${metaPath}`)
+  }
+  if (typeof info.branch !== 'string' || info.branch.trim() === '') {
+    throw new Error(`Worktree metadata is missing branch: ${metaPath}`)
+  }
+  if (!Number.isFinite(info.createdAt)) {
+    throw new Error(`Worktree metadata is missing createdAt: ${metaPath}`)
+  }
+  if (info.sessionId != null && typeof info.sessionId !== 'string') {
+    throw new Error(`Worktree metadata sessionId must be a string or null: ${metaPath}`)
+  }
+  if (info.sourceRoot != null && typeof info.sourceRoot !== 'string') {
+    throw new Error(`Worktree metadata sourceRoot must be a string: ${metaPath}`)
+  }
+  if (options.baseDir) {
+    const expectedPath = resolve(options.baseDir, info.id)
+    const actualPath = resolve(info.path)
+    if (actualPath !== expectedPath) {
+      throw new Error(`Worktree metadata path must match its managed directory: ${metaPath}`)
+    }
   }
   return info
 }

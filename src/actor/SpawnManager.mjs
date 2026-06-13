@@ -18,6 +18,30 @@ import { runAgent } from '../agents/runAgent.mjs'
 import { findConfiguredProvider } from '../services/providers.mjs'
 import { atomicWriteFile } from '../memory/atomicWrite.mjs'
 
+function truncate(value, max) {
+  const text = String(value ?? '')
+  return text.length > max ? `${text.slice(0, max)}...` : text
+}
+
+function wrapActorStatusError(sessionId, actorId, status, err) {
+  const wrapped = new Error(`Failed to persist actor ${actorId} status "${status}" for session ${sessionId}: ${err.message}`)
+  wrapped.cause = err
+  wrapped.sessionId = sessionId
+  wrapped.actorId = actorId
+  wrapped.status = status
+  if (err?.code) wrapped.code = err.code
+  return wrapped
+}
+
+function wrapActorTurnError(sessionId, actorId, err) {
+  const wrapped = new Error(`Failed to persist actor ${actorId} turn start for session ${sessionId}: ${err.message}`)
+  wrapped.cause = err
+  wrapped.sessionId = sessionId
+  wrapped.actorId = actorId
+  if (err?.code) wrapped.code = err.code
+  return wrapped
+}
+
 export class SpawnManager {
   constructor(dataDir, options = {}) {
     this.dataDir = dataDir
@@ -49,7 +73,10 @@ export class SpawnManager {
     const shouldActuallyRun = this._forceRun || forceRun || !!findConfiguredProvider()
     if (!shouldActuallyRun) {
       const message = 'No provider configured; set an API key or pass forceRun for an injected offline runner'
-      await this._safeUpdateStatus(sessionId, actor.actorId, 'failed', message)
+      const persistenceError = await this._persistTerminalStatus(sessionId, actor.actorId, 'failed', message).catch(err => err)
+      if (persistenceError) {
+        return { actorId: actor.actorId, sessionId, status: 'failed', output: '', error: persistenceError.message, statusPersistenceError: true }
+      }
       return { actorId: actor.actorId, sessionId, status: 'failed', output: '', error: message }
     }
 
@@ -70,20 +97,36 @@ export class SpawnManager {
     }
 
     const result = await this._runOnce(runCtx)
-    return { actorId: actor.actorId, sessionId, status: result.status, output: result.output, error: result.error }
+    return {
+      actorId: actor.actorId,
+      sessionId,
+      status: result.status,
+      output: result.output,
+      error: result.error,
+      statusPersistenceError: !!result.statusPersistenceError,
+      turnPersistenceError: !!result.turnPersistenceError,
+    }
   }
 
   async _runOnce({ sessionId, actorId, agentType, task, signal }) {
-    await this._safeUpdateTurn(sessionId, actorId)
+    const turnPersistenceError = await this._persistTurnStart(sessionId, actorId).catch(err => err)
+    if (turnPersistenceError) {
+      const statusError = await this._persistTerminalStatus(sessionId, actorId, 'failed', turnPersistenceError.message).catch(err => err)
+      if (statusError) return { status: 'failed', output: '', error: statusError.message, statusPersistenceError: true, turnPersistenceError: true }
+      return { status: 'failed', output: '', error: turnPersistenceError.message, turnPersistenceError: true }
+    }
 
     if (this._isCancelled(sessionId, actorId)) {
-      await this._safeUpdateStatus(sessionId, actorId, 'cancelled', 'Cancelled before execution')
+      const persistenceError = await this._persistTerminalStatus(sessionId, actorId, 'cancelled', 'Cancelled before execution').catch(err => err)
+      if (persistenceError) return { status: 'failed', output: '', error: persistenceError.message, statusPersistenceError: true }
       return { status: 'cancelled', output: '' }
     }
 
     const agentDef = getBuiltInAgent(agentType) || getBuiltInAgent('general-purpose')
     if (!agentDef) {
-      await this._safeUpdateStatus(sessionId, actorId, 'failed', `unknown agent type: ${agentType}`)
+      const message = `unknown agent type: ${agentType}`
+      const persistenceError = await this._persistTerminalStatus(sessionId, actorId, 'failed', message).catch(err => err)
+      if (persistenceError) return { status: 'failed', output: '', error: persistenceError.message, statusPersistenceError: true }
       return { status: 'failed', output: '' }
     }
 
@@ -94,14 +137,22 @@ export class SpawnManager {
       await atomicWriteFile(transcriptPath, `# Actor ${actorId} (${agentType})\n\n${task || ''}\n\n`, 'utf-8')
     } catch (err) {
       const message = `transcript initialization failed: ${err.message}`
-      await this._safeUpdateStatus(sessionId, actorId, 'failed', message)
+      const persistenceError = await this._persistTerminalStatus(sessionId, actorId, 'failed', message).catch(err => err)
       this._abortControllers.delete(this._actorKey(sessionId, actorId))
+      if (persistenceError) return { status: 'failed', output: '', error: persistenceError.message, statusPersistenceError: true }
       return { status: 'failed', output: '', error: message }
     }
 
     let output = ''
     let status = 'completed'
     let errorMsg = null
+    const appendTranscript = async content => {
+      try {
+        await appendFile(transcriptPath, content, 'utf-8')
+      } catch (err) {
+        throw new Error(`transcript append failed: ${err.message}`)
+      }
+    }
 
     try {
       for await (const ev of this._runAgent({ prompt: task || '', agentDef, signal })) {
@@ -112,13 +163,12 @@ export class SpawnManager {
         }
         if (ev.type === 'text_delta') {
           output += ev.data.text
-          try {
-            await appendFile(transcriptPath, ev.data.text, 'utf-8')
-          } catch (err) {
-            errorMsg = `transcript append failed: ${err.message}`
-            status = 'failed'
-            break
-          }
+          await appendTranscript(ev.data.text)
+        } else if (ev.type === 'tool_use_start') {
+          await appendTranscript(`\n\n[tool_use: ${ev.data?.name || ''}]\n`)
+        } else if (ev.type === 'tool_result') {
+          const text = (ev.data?.output || ev.data?.result || '').toString()
+          await appendTranscript(`\n[tool_result] ${truncate(text, 800)}\n`)
         } else if (ev.type === 'agent_error') {
           errorMsg = ev.data.error
           status = 'failed'
@@ -137,8 +187,11 @@ export class SpawnManager {
       status = 'failed'
     }
 
-    await this._safeUpdateStatus(sessionId, actorId, status, errorMsg || 'ok')
+    const persistenceError = await this._persistTerminalStatus(sessionId, actorId, status, errorMsg || 'ok').catch(err => err)
     this._abortControllers.delete(this._actorKey(sessionId, actorId))
+    if (persistenceError) {
+      return { status: 'failed', output, error: persistenceError.message, transcriptPath, statusPersistenceError: true }
+    }
     return { status, output, error: errorMsg, transcriptPath }
   }
 
@@ -186,13 +239,23 @@ export class SpawnManager {
     }
   }
 
-  async _safeUpdateTurn(sessionId, actorId) {
-    if (this._closed) return false
+  async _persistTerminalStatus(sessionId, actorId, status, result = null) {
+    if (this._closed) {
+      throw wrapActorStatusError(sessionId, actorId, status, new Error('manager closed'))
+    }
+    try {
+      await this.registry.updateStatus(sessionId, actorId, status, result)
+    } catch (err) {
+      throw wrapActorStatusError(sessionId, actorId, status, err)
+    }
+  }
+
+  async _persistTurnStart(sessionId, actorId) {
+    if (this._closed) throw wrapActorTurnError(sessionId, actorId, new Error('manager closed'))
     try {
       await this.registry.updateTurn(sessionId, actorId)
-      return true
-    } catch {
-      return false
+    } catch (err) {
+      throw wrapActorTurnError(sessionId, actorId, err)
     }
   }
 

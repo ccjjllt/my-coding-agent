@@ -2,7 +2,7 @@
 // Slash command execution for the Chovy TUI
 // ============================================================
 
-import { existsSync, writeFileSync } from 'fs'
+import { existsSync } from 'fs'
 import { resolve } from 'path'
 import { PROVIDERS } from '../../services/providers.mjs'
 import { getMemoryManager } from '../../memory/sharedManager.mjs'
@@ -11,9 +11,11 @@ import { DistillManager } from '../../distill/DistillManager.mjs'
 import { ComposeRun } from '../../compose/Compose.mjs'
 import { createLLMClient } from '../../services/llmClient.mjs'
 import { BUILTIN_COMMANDS, listCommandsByCategory } from '../CommandCatalog.mjs'
-import { messageText } from '../runtime/TUIRuntime.mjs'
 import { runGitDiff } from '../../git/safeDiff.mjs'
 import { copyToClipboard } from '../../utils/clipboard.mjs'
+import { listEditableTurns } from '../../query/turns.mjs'
+import { checkPathSafety } from '../../permissions/filesystem.mjs'
+import { atomicWriteFile } from '../../memory/atomicWrite.mjs'
 
 export const TUI_HANDLED_COMMANDS = new Set([
   'clear', 'reset', 'new', 'restart', 'sessions', 'resume', 'continue', 'save', 'rename', 'export',
@@ -53,15 +55,15 @@ export class TUICommandHandler {
     try {
       switch (name) {
         case 'clear':
-        case 'reset': return this.clear()
+        case 'reset': return await this.clear()
         case 'new':
         case 'restart': return this.newSession()
         case 'sessions': return this.sessions()
         case 'resume': return this.resume(argText)
         case 'continue': return this.continueLatest()
-        case 'save': return this.save()
+        case 'save': return await this.save()
         case 'rename': return this.rename(argText)
-        case 'export': return this.export(argText)
+        case 'export': return await this.export(argText)
         case 'model': return this.model(argText)
         case 'models':
         case 'providers': return this.providers()
@@ -75,29 +77,29 @@ export class TUICommandHandler {
         case 'stats':
         case 'usage': return this.cost()
         case 'compact':
-        case 'summarize': return this.compact()
+        case 'summarize': return await this.compact()
         case 'think':
         case 'thinking': return this.think(argText)
         case 'plan': return this.plan()
-        case 'memory': return this.memory()
-        case 'recall': return this.recall(argText)
-        case 'dream': return this.dream()
-        case 'distill': return this.distill()
-        case 'compose': return this.compose(argText)
-        case 'diff': return this.diff(argText)
+        case 'memory': return await this.memory()
+        case 'recall': return await this.recall(argText)
+        case 'dream': return await this.dream()
+        case 'distill': return await this.distill()
+        case 'compose': return await this.compose(argText)
+        case 'diff': return await this.diff(argText)
         case 'copy': return this.copy()
-        case 'branch': return this.branch()
+        case 'branch': return await this.branch()
         case 'rewind':
-        case 'undo': return this.rewind(argText)
+        case 'undo': return await this.rewind(argText)
         case 'redo': return this.redo()
-        case 'review': return this.review(argText)
-        case 'init': return this.init()
+        case 'review': return await this.review(argText)
+        case 'init': return await this.init()
         case 'config': return this.config()
         case 'theme':
         case 'themes': return this.theme(argText)
         case 'vim': return this.vim()
         case 'history': return this.history()
-        case 'delete': return this.delete(argText)
+        case 'delete': return await this.delete(argText)
         case 'help': return this.help()
         case 'exit':
         case 'quit':
@@ -111,10 +113,10 @@ export class TUICommandHandler {
     }
   }
 
-  clear() {
+  async clear() {
     this.app.clearMessages()
     this.runtime.getEngine().clear()
-    this.runtime.persist()
+    await this.runtime.persist()
   }
 
   newSession() {
@@ -145,8 +147,8 @@ export class TUICommandHandler {
     else this.app.addMessage('system', `Resumed session: ${target.title}`, { kind: 'session' })
   }
 
-  save() {
-    this.runtime.persist()
+  async save() {
+    await this.runtime.persist()
     this.app.addMessage('system', `Saved session: ${this.runtime.currentSession.id}`, { kind: 'session' })
   }
 
@@ -161,8 +163,11 @@ export class TUICommandHandler {
 
   async export(path) {
     const data = await this.runtime.sessionBridge.export(this.runtime.currentSession.id)
-    const out = path || resolve(this.runtime.cwd, `.chovy-session-${this.runtime.currentSession.id.slice(0, 8)}.json`)
-    writeFileSync(out, JSON.stringify(data, null, 2), 'utf-8')
+    const out = path ? resolve(this.runtime.cwd, path) : resolve(this.runtime.cwd, `.chovy-session-${this.runtime.currentSession.id.slice(0, 8)}.json`)
+    if (!checkPathSafety(out, this.runtime.cwd).safe) {
+      throw new Error(`Export path must stay within the workspace: ${out}`)
+    }
+    await atomicWriteFile(out, JSON.stringify(data, null, 2), 'utf-8')
     this.app.addMessage('system', `Exported: ${out}`, { kind: 'session' })
   }
 
@@ -231,7 +236,7 @@ export class TUICommandHandler {
     const ok = await qe._autoCompact(qe.getNormalizedMessages())
     this.app.addMessage('system', ok ? 'Context compacted.' : 'Compaction failed.', { kind: 'context' })
     this.app.markSuccess(ok ? 'Compacted' : 'Compaction failed')
-    this.runtime.persist()
+    await this.runtime.persist()
   }
 
   think(text) {
@@ -319,8 +324,8 @@ export class TUICommandHandler {
     this.app.addMessage('assistant', last.content, { kind: 'copy' })
   }
 
-  branch() {
-    this.runtime.persist()
+  async branch() {
+    await this.runtime.persist()
     const fork = this.runtime.sessionBridge.manager.forkSession(this.runtime.currentSession.id)
     if (!fork) {
       this.app.addMessage('assistant', 'Unable to branch the current session.', { kind: 'session' })
@@ -335,30 +340,20 @@ export class TUICommandHandler {
     this.app.addMessage('system', `Branched session: ${fork.id}`, { kind: 'session' })
   }
 
-  rewind(turn) {
+  async rewind(turn) {
     const target = Number(turn)
     if (!Number.isInteger(target) || target < 1) {
       this.app.addMessage('assistant', 'Usage: /rewind <turn-number>', { kind: 'history' })
       return
     }
     const messages = this.runtime.getEngine().messages
-    let n = 0
-    let keepUntil = -1
-    for (let i = 0; i < messages.length; i++) {
-      if (messages[i].role === 'user' && messageText(messages[i])) {
-        n++
-        if (n === target) {
-          keepUntil = i
-          break
-        }
-      }
-    }
-    if (keepUntil < 0) {
+    const targetTurn = listEditableTurns(messages).find(item => item.num === target)
+    if (!targetTurn) {
       this.app.addMessage('assistant', 'Turn not found. Use /history to inspect available turns.', { kind: 'history' })
       return
     }
-    this.runtime.getEngine().messages = messages.slice(0, keepUntil)
-    this.runtime.persist()
+    this.runtime.getEngine().messages = messages.slice(0, targetTurn.idx)
+    await this.runtime.persist()
     this.app.addMessage('system', `Rewound before turn ${target}.`, { kind: 'history' })
   }
 
@@ -370,13 +365,13 @@ export class TUICommandHandler {
     await this.runtime.handleSubmit(`Review git changes in ${path || '.'}. List files changed, identify bugs and risks first, then summarize suggested fixes.`)
   }
 
-  init() {
+  async init() {
     const out = resolve(this.runtime.cwd, 'AGENTS.md')
     if (existsSync(out)) {
       this.app.addMessage('assistant', `Exists: ${out}`, { kind: 'settings' })
       return
     }
-    writeFileSync(out, ['# AGENTS.md', '', '## Project', '', '## Commands', '', '```bash', '# test', '# build', '```', ''].join('\n'), 'utf-8')
+    await atomicWriteFile(out, ['# AGENTS.md', '', '## Project', '', '## Commands', '', '```bash', '# test', '# build', '```', ''].join('\n'), 'utf-8')
     this.app.addMessage('system', `Created: ${out}`, { kind: 'settings' })
   }
 
@@ -406,17 +401,21 @@ export class TUICommandHandler {
   }
 
   history() {
-    this.app.addMessage('assistant', this.runtime.getEngine().messages
-      .map((m, i) => `${i + 1}. ${m.role}: ${messageText(m).slice(0, 120)}`)
-      .join('\n') || 'No history.', { kind: 'history' })
+    const engine = this.runtime.getEngine()
+    const turns = listEditableTurns(engine.messages, 120)
+    const lines = []
+    if (engine.compactSummary) lines.push('[summary] Previous conversation compacted')
+    for (const turn of turns) lines.push(`${turn.num}. You: ${turn.text}`)
+    this.app.addMessage('assistant', lines.join('\n') || 'No history.', { kind: 'history' })
   }
 
-  delete(turn) {
-    if (!turn || !this.runtime.getEngine().deleteTurn(Number(turn))) {
+  async delete(turn) {
+    const target = Number(turn)
+    if (!Number.isInteger(target) || target < 1 || !this.runtime.getEngine().deleteTurn(target)) {
       this.app.addMessage('assistant', 'Usage: /delete <turn-number>', { kind: 'history' })
     } else {
-      this.runtime.persist()
-      this.app.addMessage('system', `Deleted turn ${turn}`, { kind: 'history' })
+      await this.runtime.persist()
+      this.app.addMessage('system', `Deleted turn ${target}`, { kind: 'history' })
     }
   }
 

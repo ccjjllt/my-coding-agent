@@ -280,6 +280,17 @@ describe('MCPManager', () => {
     assert.strictEqual(manager.getToolCount(), 0)
   })
 
+  it('rejects unsafe MCP server and tool names before exposing provider tool names', () => {
+    assert.throws(
+      () => manager._convertTool('bad/server', { name: 'tool', inputSchema: {} }),
+      /MCP server name contains invalid characters/
+    )
+    assert.throws(
+      () => manager._convertTool('server', { name: 'bad/tool', inputSchema: {} }),
+      /MCP tool name contains invalid characters/
+    )
+  })
+
   it('应触发状态变更事�', async () => {
     let eventFired = false
     manager.on('statusChange', () => { eventFired = true })

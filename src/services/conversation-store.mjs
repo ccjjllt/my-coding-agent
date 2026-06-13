@@ -1,10 +1,21 @@
 import { readFile, mkdir, readdir, unlink } from 'fs/promises'
-import { join } from 'path'
+import { basename, join } from 'path'
 import { homedir } from 'os'
 import { existsSync } from 'fs'
 import { atomicWriteFile } from '../memory/atomicWrite.mjs'
 
 const STORE_DIR = join(homedir(), '.chovy-code', 'conversations')
+const CONVERSATION_ID_PATTERN = /^[A-Za-z0-9_-]+$/
+
+function assertSafeConversationId(id, filePath = null) {
+  if (typeof id !== 'string' || id.trim() === '') {
+    throw new Error(`Conversation file ${filePath} must contain a non-empty string id`)
+  }
+  if (!CONVERSATION_ID_PATTERN.test(id)) {
+    const location = filePath ? ` in ${filePath}` : ''
+    throw new Error(`Conversation id${location} contains unsafe characters: ${id}`)
+  }
+}
 
 function parseConversationJSON(content, filePath) {
   let conv
@@ -19,14 +30,23 @@ function parseConversationJSON(content, filePath) {
   if (!conv || typeof conv !== 'object' || Array.isArray(conv)) {
     throw new Error(`Conversation file ${filePath} must contain an object`)
   }
-  if (typeof conv.id !== 'string' || conv.id.trim() === '') {
-    throw new Error(`Conversation file ${filePath} must contain a non-empty string id`)
-  }
+  assertSafeConversationId(conv.id, filePath)
   if (!Array.isArray(conv.messages)) {
     throw new Error(`Conversation file ${filePath} messages must be an array`)
   }
+  if (basename(filePath) !== `${conv.id}.json`) {
+    throw new Error(`Conversation file ${filePath} id must match its file name`)
+  }
 
   return conv
+}
+
+function wrapConversationDiskError(operation, err, filePath) {
+  const wrapped = new Error(`Failed to ${operation} conversation file ${filePath}: ${err.message}`)
+  wrapped.cause = err
+  wrapped.path = filePath
+  if (err?.code) wrapped.code = err.code
+  return wrapped
 }
 
 async function ensureStoreDir(storeDir = STORE_DIR) {
@@ -39,6 +59,7 @@ export class ConversationStore {
   constructor(options = {}) {
     this.storeDir = options.storeDir || STORE_DIR
     this.conversations = new Map()
+    this._loadFailed = null
   }
 
   create(title = 'New Conversation') {
@@ -116,8 +137,16 @@ export class ConversationStore {
   }
 
   async save() {
+    if (this._loadFailed) {
+      throw new Error(`Refusing to overwrite conversations after failed load from ${this.storeDir}: ${this._loadFailed.message}`)
+    }
     await ensureStoreDir(this.storeDir)
     for (const [id, conv] of this.conversations) {
+      assertSafeConversationId(id)
+      assertSafeConversationId(conv.id)
+      if (id !== conv.id) {
+        throw new Error(`Conversation map key ${id} does not match conversation id ${conv.id}`)
+      }
       const filePath = join(this.storeDir, `${id}.json`)
       await atomicWriteFile(filePath, JSON.stringify(conv, null, 2), 'utf-8')
     }
@@ -126,22 +155,32 @@ export class ConversationStore {
   async load() {
     await ensureStoreDir(this.storeDir)
     const files = await readdir(this.storeDir)
-    for (const file of files) {
-      if (!file.endsWith('.json')) continue
-      const filePath = join(this.storeDir, file)
-      const content = await readFile(filePath, 'utf-8')
-      const conv = parseConversationJSON(content, filePath)
-      this.conversations.set(conv.id, conv)
+    const loaded = new Map(this.conversations)
+    try {
+      for (const file of files) {
+        if (!file.endsWith('.json')) continue
+        const filePath = join(this.storeDir, file)
+        const content = await readFile(filePath, 'utf-8')
+        const conv = parseConversationJSON(content, filePath)
+        loaded.set(conv.id, conv)
+      }
+    } catch (err) {
+      this._loadFailed = err
+      throw err
     }
+    this.conversations = loaded
+    this._loadFailed = null
   }
 
   async deleteFromDisk(id) {
+    assertSafeConversationId(id)
     await ensureStoreDir(this.storeDir)
     const filePath = join(this.storeDir, `${id}.json`)
     try {
       await unlink(filePath)
       return true
-    } catch {
+    } catch (err) {
+      if (err?.code !== 'ENOENT') throw wrapConversationDiskError('delete', err, filePath)
       return false
     }
   }

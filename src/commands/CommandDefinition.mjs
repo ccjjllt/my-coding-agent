@@ -23,6 +23,7 @@
  * @returns {CommandDef}
  */
 export function fromJSON(name, config) {
+  assertSafeExtensionName(name, 'Command name')
   if (!config || typeof config !== 'object') {
     throw new Error(`Invalid command config for "${name}"`)
   }
@@ -51,6 +52,7 @@ export function fromJSON(name, config) {
  * @returns {CommandDef}
  */
 export function fromMarkdown(name, content) {
+  assertSafeExtensionName(name, 'Command name')
   const { frontmatter, body } = parseFrontmatter(content)
 
   if (!body.trim()) {
@@ -148,6 +150,12 @@ export function validateCommand(cmd) {
 
   if (!cmd.name) {
     errors.push('Command must have a name')
+  } else {
+    try {
+      assertSafeExtensionName(cmd.name, 'Command name')
+    } catch (err) {
+      errors.push(err.message)
+    }
   }
 
   if (!cmd.template) {
@@ -168,3 +176,4 @@ export function validateCommand(cmd) {
 
   return { valid: errors.length === 0, errors }
 }
+import { assertSafeExtensionName } from '../utils/extensionNames.mjs'

@@ -35,11 +35,46 @@ function validateSessionImportData(data) {
   if (!Array.isArray(data.messages)) {
     throw new Error('Session import data.messages must be an array')
   }
+  for (const key of ['fileHistory', 'todos', 'worktrees']) {
+    if (data[key] !== undefined && !Array.isArray(data[key])) {
+      throw new Error(`Session import data.${key} must be an array`)
+    }
+  }
+  for (const [index, item] of (data.fileHistory || []).entries()) {
+    assertPlainObject(item, `Session import data.fileHistory[${index}]`)
+    if (typeof item.filePath !== 'string' || item.filePath.length === 0) {
+      throw new Error(`Session import data.fileHistory[${index}].filePath must be a non-empty string`)
+    }
+    if (typeof item.action !== 'string' || item.action.length === 0) {
+      throw new Error(`Session import data.fileHistory[${index}].action must be a non-empty string`)
+    }
+  }
+  for (const [index, item] of (data.todos || []).entries()) {
+    assertPlainObject(item, `Session import data.todos[${index}]`)
+    if (typeof item.content !== 'string' || item.content.length === 0) {
+      throw new Error(`Session import data.todos[${index}].content must be a non-empty string`)
+    }
+  }
+  for (const [index, item] of (data.worktrees || []).entries()) {
+    assertPlainObject(item, `Session import data.worktrees[${index}]`)
+    if (typeof item.path !== 'string' || item.path.length === 0) {
+      throw new Error(`Session import data.worktrees[${index}].path must be a non-empty string`)
+    }
+  }
   if (data.session.title !== undefined && typeof data.session.title !== 'string') {
     throw new Error('Session import data.session.title must be a string')
   }
   if (data.session.id !== undefined && typeof data.session.id !== 'string') {
     throw new Error('Session import data.session.id must be a string')
+  }
+  if (data.session.permission !== undefined && data.session.permission !== null) {
+    assertPlainObject(data.session.permission, 'Session import data.session.permission')
+  }
+  if (data.session.metadata !== undefined && data.session.metadata !== null) {
+    assertPlainObject(data.session.metadata, 'Session import data.session.metadata')
+  }
+  if (data.session.summary !== undefined && data.session.summary !== null) {
+    assertPlainObject(data.session.summary, 'Session import data.session.summary')
   }
 
   for (const [index, msg] of data.messages.entries()) {
@@ -140,42 +175,51 @@ export class SessionManager {
 
     // 获取源会话的所有消�
     const sourceMessages = this.store.listMessagesWithParts(sourceSessionId)
+    let forkedId = null
 
-    // 创建新会�
-    const newSession = this.store.createSession({
-      title: `${sourceSession.title} (fork)`,
-      directory: sourceSession.directory,
-      metadata: { forkedFrom: sourceSessionId },
+    this.store.transaction(() => {
+      // 创建新会�
+      const newSession = this.store.createSession({
+        title: `${sourceSession.title} (fork)`,
+        directory: sourceSession.directory,
+        parentId: sourceSessionId,
+        contextFrom: forkAtMessageId || null,
+        metadata: { forkedFrom: sourceSessionId },
+      })
+
+      // 复制消息（可选：在指定消息处截断�
+      const idMap = new Map()
+      for (const msg of sourceMessages) {
+        if (forkAtMessageId && msg.id === forkAtMessageId) break
+
+        const newMsg = this.store.addMessage({
+          sessionId: newSession.id,
+          role: msg.role,
+          agent: msg.agent,
+          model: msg.model,
+          parentMessageId: msg.parentMessageId ? idMap.get(msg.parentMessageId) || null : null,
+          tokens: msg.tokens,
+          cost: msg.cost,
+          error: msg.error,
+          metadata: msg.metadata,
+        })
+        idMap.set(msg.id, newMsg.id)
+
+        // 复制部件
+        for (const part of msg.parts) {
+          this.store.addPart({
+            messageId: newMsg.id,
+            sessionId: newSession.id,
+            type: part.type,
+            data: part.data,
+          })
+        }
+      }
+
+      forkedId = newSession.id
     })
 
-    // 复制消息（可选：在指定消息处截断�
-    const idMap = new Map()
-    for (const msg of sourceMessages) {
-      if (forkAtMessageId && msg.id === forkAtMessageId) break
-
-      const newMsg = this.store.addMessage({
-        sessionId: newSession.id,
-        role: msg.role,
-        agent: msg.agent,
-        model: msg.model,
-        parentMessageId: msg.parentMessageId ? idMap.get(msg.parentMessageId) : null,
-        tokens: msg.tokens,
-        cost: msg.cost,
-      })
-      idMap.set(msg.id, newMsg.id)
-
-      // 复制部件
-      for (const part of msg.parts) {
-        this.store.addPart({
-          messageId: newMsg.id,
-          sessionId: newSession.id,
-          type: part.type,
-          data: part.data,
-        })
-      }
-    }
-
-    return this.store.getSession(newSession.id)
+    return this.store.getSession(forkedId)
   }
 
   /**
@@ -322,15 +366,16 @@ export class SessionManager {
    * 导出会话�?JSON
    */
   async exportSession(sessionId) {
-    const session = this.store.getSession(sessionId)
-    if (!session) return null
-
-    const messages = this.store.listMessagesWithParts(sessionId)
+    const state = this.store.getSessionState(sessionId)
+    if (!state) return null
     return {
       version: '1.0.0',
       exportedAt: new Date().toISOString(),
-      session,
-      messages,
+      session: state.session,
+      messages: state.messages,
+      fileHistory: state.fileHistory,
+      todos: state.todos,
+      worktrees: state.worktrees,
     }
   }
 
@@ -373,10 +418,21 @@ export class SessionManager {
 
     let importedId = null
     this.store.transaction(() => {
+      const metadata = {
+        ...(data.session.metadata || {}),
+        importedFrom: data.session.id || null,
+        importedAt: Date.now(),
+      }
+      if (data.session.parentId) metadata.importedParentId = data.session.parentId
+      if (data.session.contextFrom) metadata.importedContextFrom = data.session.contextFrom
+
       const newSession = this.store.createSession({
         title: `${data.session.title || 'Imported Session'} (imported)`,
         directory: this.cwd,
-        metadata: { importedFrom: data.session.id || null, importedAt: Date.now() },
+        permission: data.session.permission || null,
+        summary: data.session.summary || null,
+        timeArchived: data.session.time?.archived ?? null,
+        metadata,
       })
       importedId = newSession.id
 
@@ -403,6 +459,38 @@ export class SessionManager {
             data: part.data ?? {},
           })
         }
+      }
+
+      for (const item of data.fileHistory || []) {
+        this.store.addFileHistory(newSession.id, {
+          messageId: item.messageId ? idMap.get(item.messageId) || null : null,
+          filePath: item.filePath,
+          action: item.action,
+          contentHash: item.contentHash,
+          size: item.size,
+          timestamp: item.timestamp,
+          metadata: item.metadata,
+        })
+      }
+
+      for (const item of data.todos || []) {
+        this.store.addTodo(newSession.id, {
+          content: item.content,
+          status: item.status,
+          priority: item.priority,
+          position: item.position,
+          timeCreated: item.timeCreated ?? item.time_created,
+          timeUpdated: item.timeUpdated ?? item.time_updated,
+        })
+      }
+
+      for (const item of data.worktrees || []) {
+        this.store.addWorktree(newSession.id, {
+          path: item.path,
+          branch: item.branch,
+          createdAt: item.createdAt,
+          metadata: item.metadata,
+        })
       }
     })
 

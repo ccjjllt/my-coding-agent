@@ -1,7 +1,27 @@
 import Database from 'better-sqlite3'
+import { mkdirSync } from 'fs'
+import { dirname } from 'path'
+
+function columnNames(db, table) {
+  return new Set(db.prepare(`PRAGMA table_info(${table})`).all().map(row => row.name))
+}
+
+function tableInfo(db, table) {
+  return db.prepare(`PRAGMA table_info(${table})`).all()
+}
+
+function ensureDatabaseDir(dbPath) {
+  const dir = dirname(dbPath)
+  try {
+    mkdirSync(dir, { recursive: true })
+  } catch (err) {
+    throw new Error(`Failed to create MemoryStore database directory at ${dir}: ${err.message}`, { cause: err })
+  }
+}
 
 export class MemoryStore {
   constructor(dbPath) {
+    ensureDatabaseDir(dbPath)
     this.db = new Database(dbPath)
     this.db.pragma('journal_mode = WAL')
     this._init()
@@ -21,6 +41,8 @@ export class MemoryStore {
         access_count INTEGER DEFAULT 0
       )
     `)
+
+    this._migrateSchema()
 
     this.db.exec(`
       CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(
@@ -47,6 +69,90 @@ export class MemoryStore {
         INSERT INTO memories_fts(memories_fts, rowid, content) VALUES('delete', old.id, old.content);
         INSERT INTO memories_fts(rowid, content) VALUES (new.id, new.content);
       END
+    `)
+
+    this.reconcileSync()
+  }
+
+  _migrateSchema() {
+    const existingBefore = columnNames(this.db, 'memories')
+    const columns = [
+      ['id', 'INTEGER'],
+      ['project_hash', 'TEXT'],
+      ['session_id', 'TEXT'],
+      ['created_at', 'DATETIME'],
+      ['updated_at', 'DATETIME'],
+      ['last_accessed', 'DATETIME'],
+      ['access_count', 'INTEGER DEFAULT 0'],
+    ]
+
+    this.db.transaction(() => {
+      const existing = columnNames(this.db, 'memories')
+      for (const [name, definition] of columns) {
+        if (!existing.has(name)) {
+          this.db.exec(`ALTER TABLE memories ADD COLUMN ${name} ${definition}`)
+          existing.add(name)
+        }
+      }
+
+      this.db.exec(`
+        UPDATE memories SET access_count = COALESCE(access_count, 0);
+        UPDATE memories SET created_at = COALESCE(created_at, CURRENT_TIMESTAMP);
+        UPDATE memories SET updated_at = COALESCE(updated_at, created_at, CURRENT_TIMESTAMP);
+      `)
+
+      if (this._shouldRebuildMemoriesTable(existingBefore)) {
+        this._rebuildMemoriesTable(existingBefore)
+      }
+    })()
+  }
+
+  _shouldRebuildMemoriesTable(existingBefore) {
+    const requiredColumns = new Set([
+      'id', 'category', 'content', 'project_hash', 'session_id', 'created_at',
+      'updated_at', 'last_accessed', 'access_count',
+    ])
+    if ([...requiredColumns].some(name => !existingBefore.has(name))) return true
+
+    const byName = new Map(tableInfo(this.db, 'memories').map(row => [row.name, row]))
+    return byName.get('id')?.pk !== 1
+      || byName.get('category')?.notnull !== 1
+      || byName.get('content')?.notnull !== 1
+  }
+
+  _rebuildMemoriesTable(existingBefore) {
+    const idExpression = existingBefore.has('id') ? 'id' : 'NULL'
+    this.db.exec(`
+      CREATE TABLE memories__migration (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        category TEXT NOT NULL,
+        content TEXT NOT NULL,
+        project_hash TEXT,
+        session_id TEXT,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        last_accessed DATETIME,
+        access_count INTEGER DEFAULT 0
+      );
+
+      INSERT INTO memories__migration (
+        id, category, content, project_hash, session_id, created_at, updated_at, last_accessed, access_count
+      )
+      SELECT
+        ${idExpression},
+        category,
+        content,
+        project_hash,
+        session_id,
+        COALESCE(created_at, CURRENT_TIMESTAMP),
+        COALESCE(updated_at, created_at, CURRENT_TIMESTAMP),
+        last_accessed,
+        COALESCE(access_count, 0)
+      FROM memories
+      WHERE category IS NOT NULL AND content IS NOT NULL;
+
+      DROP TABLE memories;
+      ALTER TABLE memories__migration RENAME TO memories;
     `)
   }
 
@@ -142,17 +248,8 @@ export class MemoryStore {
   reconcileSync() {
     const memories = this.db.prepare('SELECT id, content FROM memories').all()
 
-    this.db.exec("DELETE FROM memories_fts")
-
-    const insert = this.db.prepare('INSERT INTO memories_fts(rowid, content) VALUES (?, ?)')
-    let indexed = 0
-
-    for (const row of memories) {
-      insert.run(row.id, row.content)
-      indexed++
-    }
-
-    return { indexed }
+    this.db.prepare("INSERT INTO memories_fts(memories_fts) VALUES('rebuild')").run()
+    return { indexed: memories.length }
   }
 
   close() {

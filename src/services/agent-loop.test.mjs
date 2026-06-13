@@ -2,6 +2,7 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 
 import { AgentLoop } from './agent-loop.mjs'
+import { createAssistantMessage, createToolResultMessage, createUserMessage } from '../types/messages.mjs'
 
 function openAIProviderForChunks(chunks) {
   const body = chunks.map(c => `data: ${JSON.stringify(c)}\n\n`).join('') + 'data: [DONE]\n\n'
@@ -94,5 +95,33 @@ describe('AgentLoop', () => {
       { name: 'ReadB', input: { value: 'beta' } },
     ])
     assert.equal(events.filter(e => e.type === 'tool_result').length, 2)
+  })
+
+  it('deletes the full selected turn from the compatibility context manager', () => {
+    const loop = new AgentLoop({
+      tools: [],
+      model: 'mock-model',
+      providerKey: 'mock',
+      provider: openAIProviderForChunks([]),
+      cwd: process.cwd(),
+      permissionMode: 'bypassPermissions',
+    })
+    loop.contextManager.addMessages([
+      createUserMessage('inspect file'),
+      createAssistantMessage([{ type: 'tool_use', id: 'toolu_loop', name: 'Read', input: {} }]),
+      createToolResultMessage('toolu_loop', 'file data'),
+      createAssistantMessage([{ type: 'text', text: 'done' }]),
+      createUserMessage('next task'),
+      createAssistantMessage([{ type: 'text', text: 'next answer' }]),
+    ])
+
+    assert.equal(loop.deleteTurn(1), true)
+
+    assert.deepEqual(loop.contextManager.messages.map(m => [m.role, m.content[0].type]), [
+      ['user', 'text'],
+      ['assistant', 'text'],
+    ])
+    assert.equal(loop.contextManager.messages[0].content[0].text, 'next task')
+    assert.equal(loop.contextManager.messages.some(m => m.content?.[0]?.type === 'tool_result'), false)
   })
 })

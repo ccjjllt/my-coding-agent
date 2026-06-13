@@ -108,4 +108,90 @@ describe('query()', () => {
       { type: 'tool_use', id: 'call_glob', name: 'Glob', input: { pattern: 'src/**/*.mjs' } },
     ])
   })
+
+  it('rejects unsafe streamed tool-use ids before constructing assistant messages', async () => {
+    const provider = openAIProviderForChunks([
+      {
+        id: 'chatcmpl-query-bad-id',
+        object: 'chat.completion.chunk',
+        choices: [{
+          index: 0,
+          delta: { tool_calls: [{ index: 0, id: 'bad/id', type: 'function', function: { name: 'FileRead', arguments: '{}' } }] },
+          finish_reason: null,
+        }],
+      },
+    ])
+
+    await assert.rejects(async () => {
+      const generator = query({
+        providerKey: 'mock',
+        provider,
+        model: 'mock-model',
+        messages: [{ role: 'user', content: [{ type: 'text', text: 'Inspect files' }] }],
+        systemPrompt: 'test',
+        tools: [{ name: 'FileRead', description: 'read', inputSchema: { type: 'object' } }],
+        maxTokens: 16,
+      })
+      while (!(await generator.next()).done) {}
+    }, /Provider tool use id contains invalid characters/)
+  })
+
+  it('rejects unsafe streamed tool-use names before constructing assistant messages', async () => {
+    const provider = openAIProviderForChunks([
+      {
+        id: 'chatcmpl-query-bad-name',
+        object: 'chat.completion.chunk',
+        choices: [{
+          index: 0,
+          delta: { tool_calls: [{ index: 0, id: 'call_bad', type: 'function', function: { name: 'bad/name', arguments: '{}' } }] },
+          finish_reason: null,
+        }],
+      },
+    ])
+
+    await assert.rejects(async () => {
+      const generator = query({
+        providerKey: 'mock',
+        provider,
+        model: 'mock-model',
+        messages: [{ role: 'user', content: [{ type: 'text', text: 'Inspect files' }] }],
+        systemPrompt: 'test',
+        tools: [{ name: 'FileRead', description: 'read', inputSchema: { type: 'object' } }],
+        maxTokens: 16,
+      })
+      while (!(await generator.next()).done) {}
+    }, /Provider tool use name contains invalid characters/)
+  })
+
+  it('rejects non-object tool arguments before constructing assistant messages', async () => {
+    const provider = openAIProviderForChunks([
+      {
+        id: 'chatcmpl-query-array-args',
+        object: 'chat.completion.chunk',
+        choices: [{
+          index: 0,
+          delta: { tool_calls: [{ index: 0, id: 'call_array', type: 'function', function: { name: 'FileRead', arguments: '[]' } }] },
+          finish_reason: null,
+        }],
+      },
+      {
+        id: 'chatcmpl-query-array-args',
+        object: 'chat.completion.chunk',
+        choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }],
+      },
+    ])
+
+    await assert.rejects(async () => {
+      const generator = query({
+        providerKey: 'mock',
+        provider,
+        model: 'mock-model',
+        messages: [{ role: 'user', content: [{ type: 'text', text: 'Inspect files' }] }],
+        systemPrompt: 'test',
+        tools: [{ name: 'FileRead', description: 'read', inputSchema: { type: 'object' } }],
+        maxTokens: 16,
+      })
+      while (!(await generator.next()).done) {}
+    }, /Tool input must be an object for tool "FileRead" \(call_array\)/)
+  })
 })

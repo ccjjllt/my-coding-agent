@@ -99,10 +99,28 @@ function clampMemory(text, { maxBytes = DEFAULT_MAX_BYTES, maxLines = DEFAULT_MA
 }
 
 async function readIfExists(path) {
-  try { return await readFile(path, 'utf-8') } catch { return '' }
+  try {
+    return await readFile(path, 'utf-8')
+  } catch (err) {
+    if (err?.code === 'ENOENT') return ''
+    const wrapped = new Error(`Failed to read existing dream memory ${path}: ${err.message}`)
+    wrapped.cause = err
+    wrapped.path = path
+    if (err?.code) wrapped.code = err.code
+    throw wrapped
+  }
 }
 
-async function collectSignals(cwd, baseDir, { sessionLimit = 5, sessionPreviewBytes = 4000 } = {}) {
+function wrapDreamSignalError(source, err) {
+  const wrapped = new Error(`Failed to collect dream ${source} signals: ${err.message}`)
+  wrapped.cause = err
+  if (err?.path) wrapped.path = err.path
+  if (err?.code) wrapped.code = err.code
+  wrapped.source = source
+  return wrapped
+}
+
+async function collectSignals(cwd, baseDir, { sessionLimit = 5, sessionPreviewBytes = 4000, conversationStore = null } = {}) {
   const signals = { headers: [], session: [] }
   const memDir = baseDir
 
@@ -117,11 +135,13 @@ async function collectSignals(cwd, baseDir, { sessionLimit = 5, sessionPreviewBy
         type: h.type || '',
       })
     }
-  } catch {}
+  } catch (err) {
+    throw wrapDreamSignalError('memory', err)
+  }
 
   // recent session conversations
   try {
-    const store = new ConversationStore()
+    const store = conversationStore || new ConversationStore()
     await store.load()
     const convs = store.list().slice(0, sessionLimit)
     for (const c of convs) {
@@ -137,7 +157,9 @@ async function collectSignals(cwd, baseDir, { sessionLimit = 5, sessionPreviewBy
         .slice(0, sessionPreviewBytes)
       signals.session.push({ id: c.id, title: c.title, text })
     }
-  } catch {}
+  } catch (err) {
+    throw wrapDreamSignalError('conversation', err)
+  }
 
   return signals
 }
@@ -168,7 +190,8 @@ export class DreamManager {
     this.llm = options.llm || null
     this.disableLLM = options.llm === false
     this.baseDirOverride = options.baseDir || null
-    this.collectSignals = options.collectSignals || collectSignals
+    this.conversationStore = options.conversationStore || null
+    this.collectSignals = options.collectSignals || ((cwd, baseDir) => collectSignals(cwd, baseDir, { conversationStore: this.conversationStore }))
   }
 
   _resolveBaseDir(cwd) {

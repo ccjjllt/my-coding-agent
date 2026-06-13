@@ -86,6 +86,40 @@ describe('DreamManager (real)', () => {
     assert.match(out.error, /valid consolidation JSON/)
   })
 
+  it('reports conversation signal collection failures instead of treating them as empty input', async () => {
+    const failure = new Error('conversation database is unreadable')
+    failure.code = 'EACCES'
+    failure.path = join(dir, 'blocked-conversations')
+    const mgr = new DreamManager({
+      baseDir: join(dir, 'memory-signal-failure'),
+      conversationStore: {
+        load: async () => { throw failure },
+        list: () => [],
+      },
+    })
+
+    const out = await mgr.run(dir)
+
+    assert.equal(out.success, false)
+    assert.match(out.error, /Failed to collect dream conversation signals/)
+    assert.match(out.error, /conversation database is unreadable/)
+    assert.equal(mgr.getStatus().running, false)
+  })
+
+  it('fails instead of treating unreadable existing MEMORY.md as empty memory', async () => {
+    const baseDir = join(dir, 'memory-existing-read-failure')
+    const memoryPath = join(baseDir, 'projects', projectHash(dir), 'MEMORY.md')
+    mkdirSync(memoryPath, { recursive: true })
+    const mgr = new DreamManager({ baseDir })
+
+    const out = await mgr.run(dir)
+
+    assert.equal(out.success, false)
+    assert.match(out.error, /Failed to read existing dream memory/)
+    assert.match(out.error, /MEMORY\.md/)
+    assert.equal(mgr.getStatus().running, false)
+  })
+
   it('exposes status', async () => {
     const mgr = new DreamManager()
     assert.equal(typeof mgr.run, 'function')

@@ -2,9 +2,9 @@
 // Feature Flags — 特性门控系统
 // ============================================================
 
-import { randomUUID } from 'crypto'
-import { dirname, join } from 'path'
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'fs'
+import { join } from 'path'
+import { existsSync, readFileSync } from 'fs'
+import { atomicWriteFileSync } from '../../memory/atomicWrite.mjs'
 
 /**
  * Feature flag 定义
@@ -54,42 +54,6 @@ function parseFeatureFlagCache(filePath) {
   }
 
   return parsed
-}
-
-function atomicWriteFileSync(filePath, content) {
-  const dir = dirname(filePath)
-  mkdirSync(dir, { recursive: true })
-  const tempPath = join(dir, `.${Date.now()}-${randomUUID()}.tmp`)
-  let fd
-  try {
-    fd = openSync(tempPath, 'w')
-    writeFileSync(fd, content, 'utf-8')
-    fsyncSync(fd)
-    closeSync(fd)
-    fd = undefined
-    renameSync(tempPath, filePath)
-    syncDirectory(dir)
-  } catch (err) {
-    if (fd !== undefined) {
-      try { closeSync(fd) } catch {}
-    }
-    try { rmSync(tempPath, { force: true }) } catch {}
-    throw err
-  }
-}
-
-function syncDirectory(dir) {
-  let fd
-  try {
-    fd = openSync(dir, 'r')
-    fsyncSync(fd)
-  } catch {
-    // Some platforms/filesystems do not support opening directories for fsync.
-  } finally {
-    if (fd !== undefined) {
-      try { closeSync(fd) } catch {}
-    }
-  }
 }
 
 /**
@@ -147,6 +111,18 @@ function saveToCache() {
   }
 }
 
+function assertKnownFeature(name) {
+  if (!FEATURE_FLAGS[name]) {
+    throw new Error(`Unknown feature flag: ${name}`)
+  }
+}
+
+function assertBooleanFeatureValue(name, value) {
+  if (typeof value !== 'boolean') {
+    throw new Error(`Feature flag ${name} must be a boolean`)
+  }
+}
+
 /**
  * 检查 Feature Flag
  * @param {string} name
@@ -165,6 +141,8 @@ export function feature(name) {
  * @param {boolean} value
  */
 export function setFeature(name, value) {
+  assertKnownFeature(name)
+  assertBooleanFeatureValue(name, value)
   flagValues.set(name, value)
   saveToCache()
 }
@@ -211,10 +189,13 @@ export function resetFeatures() {
  * @param {Object<string, boolean>} flags
  */
 export function setFeatures(flags) {
+  if (!flags || typeof flags !== 'object' || Array.isArray(flags)) {
+    throw new Error('setFeatures expects an object of feature flag booleans')
+  }
   for (const [name, value] of Object.entries(flags)) {
-    if (FEATURE_FLAGS[name]) {
-      flagValues.set(name, value)
-    }
+    assertKnownFeature(name)
+    assertBooleanFeatureValue(name, value)
+    flagValues.set(name, value)
   }
   saveToCache()
 }

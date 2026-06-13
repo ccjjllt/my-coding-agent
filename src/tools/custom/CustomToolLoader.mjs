@@ -3,6 +3,7 @@ import { basename, extname, join, resolve } from 'path'
 import { homedir } from 'os'
 import { pathToFileURL } from 'url'
 import { validateToolInput } from './ToolSchema.mjs'
+import { assertSafeToolName } from '../../utils/extensionNames.mjs'
 
 function isMissingPath(err) {
   return err?.code === 'ENOENT' || err?.code === 'ENOTDIR'
@@ -25,6 +26,7 @@ function normalizeInputSchema(def = {}) {
 }
 
 export function createTool(def) {
+  if (def.name !== undefined) assertSafeToolName(def.name, 'Tool name')
   if (!def.description) throw new Error('Tool must have a description')
   if (typeof def.execute !== 'function') throw new Error('Tool must have an execute function')
 
@@ -64,6 +66,7 @@ export class CustomToolLoader {
   }
 
   register(name, handler, options = {}) {
+    assertSafeToolName(name, 'Tool name')
     if (this.tools.has(name)) throw new Error(`Tool "${name}" already registered`)
     if (typeof handler !== 'function') throw new Error(`Tool "${name}" handler must be a function`)
 
@@ -130,6 +133,7 @@ export class CustomToolLoader {
 
       const filepath = join(dir, entry.name)
       const name = basename(entry.name, ext)
+      assertSafeToolName(name, `Custom tool filename "${entry.name}"`)
       const loaded = await this.loadTool(filepath, name)
       for (const tool of Array.isArray(loaded) ? loaded : [loaded]) {
         if (tool) tools.set(tool.name, tool)
@@ -141,17 +145,21 @@ export class CustomToolLoader {
 
   async loadTool(filepath, defaultName) {
     try {
-      const fileUrl = pathToFileURL(resolve(filepath)).href
+      const resolvedPath = resolve(filepath)
+      const resolvedName = defaultName || basename(resolvedPath, extname(resolvedPath))
+      assertSafeToolName(resolvedName, 'Tool name')
+      const fileUrl = pathToFileURL(resolvedPath).href
       const mod = await import(fileUrl)
 
-      if (mod.default) return this._processToolExport(mod.default, defaultName, filepath)
+      if (mod.default) return this._processToolExport(mod.default, resolvedName, filepath)
 
       const tools = []
       for (const [exportName, exportValue] of Object.entries(mod)) {
         if (exportName.startsWith('_')) continue
         if (typeof exportValue !== 'object' && typeof exportValue !== 'function') continue
+        assertSafeToolName(exportName, `Custom tool export "${exportName}"`)
 
-        const toolName = `${defaultName}_${exportName}`
+        const toolName = `${resolvedName}_${exportName}`
         const tool = this._processToolExport(exportValue, toolName, filepath)
         if (tool) tools.push(tool)
       }
@@ -163,6 +171,7 @@ export class CustomToolLoader {
   }
 
   _processToolExport(exportValue, name, source) {
+    assertSafeToolName(name, 'Tool name')
     if (typeof exportValue === 'function') {
       return {
         name,
@@ -179,8 +188,10 @@ export class CustomToolLoader {
       if (typeof handler !== 'function') {
         throw new Error(`Custom tool "${exportValue.name || name}" must export an execute or handler function`)
       }
+      const toolName = exportValue.name || name
+      assertSafeToolName(toolName, 'Tool name')
       return {
-        name: exportValue.name || name,
+        name: toolName,
         description: exportValue.description || `Custom tool: ${name}`,
         inputSchema: normalizeInputSchema(exportValue),
         handler,

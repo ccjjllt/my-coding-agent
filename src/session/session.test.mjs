@@ -7,6 +7,7 @@ import assert from 'node:assert'
 import { mkdtempSync, rmSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { tmpdir } from 'os'
+import Database from 'better-sqlite3'
 import { SessionStore } from './SessionStore.mjs'
 import { SessionManager } from './SessionManager.mjs'
 import { ContextCompactor, PressureLevel } from './ContextCompactor.mjs'
@@ -138,6 +139,147 @@ describe('SessionStore', () => {
     const messages = store.listMessages(session.id)
     assert.strictEqual(messages.length, 2)
   })
+
+  it('migrates legacy session database schemas on startup', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'legacy-session-schema-'))
+    const dbPath = join(dir, 'legacy.db')
+    const legacy = new Database(dbPath)
+    legacy.exec(`
+      CREATE TABLE session (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        directory TEXT NOT NULL,
+        version TEXT DEFAULT '1.0.0',
+        time_created INTEGER NOT NULL,
+        time_updated INTEGER NOT NULL
+      );
+      CREATE TABLE message (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL,
+        role TEXT NOT NULL,
+        time_created INTEGER NOT NULL,
+        tokens_input INTEGER DEFAULT 0,
+        tokens_output INTEGER DEFAULT 0
+      );
+      CREATE TABLE message_part (
+        id TEXT PRIMARY KEY,
+        message_id TEXT NOT NULL,
+        type TEXT NOT NULL,
+        data TEXT NOT NULL
+      );
+      INSERT INTO session (id, title, directory, time_created, time_updated)
+        VALUES ('legacy-session', 'Legacy Session', '/legacy', 1, 2);
+      INSERT INTO message (id, session_id, role, time_created, tokens_input, tokens_output)
+        VALUES ('legacy-message', 'legacy-session', 'assistant', 3, 4, 5);
+      INSERT INTO message_part (id, message_id, type, data)
+        VALUES ('legacy-part', 'legacy-message', 'text', '{"text":"hello from old db"}');
+    `)
+    legacy.close()
+
+    const migrated = new SessionStore(dbPath).init()
+    try {
+      const legacySession = migrated.getSession('legacy-session')
+      const messages = migrated.listMessagesWithParts('legacy-session')
+      const columns = new Set(migrated.db.prepare('PRAGMA table_info(session)').all().map(row => row.name))
+      const partColumns = migrated.db.prepare('PRAGMA table_info(message_part)').all()
+      const partColumnsByName = new Map(partColumns.map(row => [row.name, row]))
+      const partForeignKeys = migrated.db.prepare('PRAGMA foreign_key_list(message_part)').all()
+
+      assert.strictEqual(legacySession.parentId, null)
+      assert.deepStrictEqual(legacySession.summary, { additions: 0, deletions: 0, files: 0 })
+      assert.ok(columns.has('parent_id'))
+      assert.ok(columns.has('time_archived'))
+      assert.ok(partColumnsByName.has('session_id'))
+      for (const name of ['message_id', 'session_id', 'type', 'data', 'time_created']) {
+        assert.strictEqual(partColumnsByName.get(name).notnull, 1)
+      }
+      assert.strictEqual(partColumnsByName.get('id').pk, 1)
+      assert.ok(partForeignKeys.some(row => row.from === 'message_id' && row.table === 'message'))
+      assert.ok(partForeignKeys.some(row => row.from === 'session_id' && row.table === 'session'))
+      assert.strictEqual(messages.length, 1)
+      assert.strictEqual(messages[0].parts.length, 1)
+      assert.strictEqual(messages[0].parts[0].sessionId, 'legacy-session')
+      assert.strictEqual(messages[0].parts[0].data.text, 'hello from old db')
+      assert.throws(
+        () => migrated.db.prepare(`
+          INSERT INTO message_part (id, message_id, session_id, type, data, time_created)
+          VALUES ('bad-part', 'missing-message', 'legacy-session', 'text', '{}', 4)
+        `).run(),
+        /FOREIGN KEY constraint failed/
+      )
+
+      const created = migrated.createSession({
+        title: 'Post Migration Session',
+        directory: '/legacy',
+        permission: { mode: 'default' },
+        summary: { additions: 1, deletions: 0, files: 1 },
+      })
+      assert.strictEqual(created.title, 'Post Migration Session')
+      assert.deepStrictEqual(created.permission, { mode: 'default' })
+      assert.deepStrictEqual(created.summary, { additions: 1, deletions: 0, files: 1 })
+    } finally {
+      migrated.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('drops unrecoverable legacy message parts before restoring message_part constraints', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'legacy-session-orphan-part-'))
+    const dbPath = join(dir, 'legacy.db')
+    const legacy = new Database(dbPath)
+    legacy.exec(`
+      CREATE TABLE session (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        directory TEXT NOT NULL,
+        time_created INTEGER NOT NULL,
+        time_updated INTEGER NOT NULL
+      );
+      CREATE TABLE message (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL,
+        role TEXT NOT NULL,
+        time_created INTEGER NOT NULL,
+        tokens_input INTEGER DEFAULT 0,
+        tokens_output INTEGER DEFAULT 0
+      );
+      CREATE TABLE message_part (
+        id TEXT PRIMARY KEY,
+        message_id TEXT NOT NULL,
+        type TEXT NOT NULL,
+        data TEXT NOT NULL
+      );
+      INSERT INTO session (id, title, directory, time_created, time_updated)
+        VALUES ('legacy-session', 'Legacy Session', '/legacy', 1, 2);
+      INSERT INTO message (id, session_id, role, time_created, tokens_input, tokens_output)
+        VALUES ('legacy-message', 'legacy-session', 'assistant', 3, 4, 5);
+      INSERT INTO message_part (id, message_id, type, data)
+        VALUES ('kept-part', 'legacy-message', 'text', '{"text":"kept"}');
+      INSERT INTO message_part (id, message_id, type, data)
+        VALUES ('orphan-part', 'missing-message', 'text', '{"text":"drop"}');
+    `)
+    legacy.close()
+
+    const migrated = new SessionStore(dbPath).init()
+    try {
+      const parts = migrated.db.prepare('SELECT id FROM message_part ORDER BY id').all()
+      const partColumnsByName = new Map(migrated.db.prepare('PRAGMA table_info(message_part)').all().map(row => [row.name, row]))
+
+      assert.deepStrictEqual(parts.map(row => row.id), ['kept-part'])
+      assert.strictEqual(partColumnsByName.get('session_id').notnull, 1)
+      assert.throws(
+        () => migrated.db.prepare(`
+          INSERT INTO message_part (id, message_id, session_id, type, data, time_created)
+          VALUES ('null-session-part', 'legacy-message', NULL, 'text', '{}', 4)
+        `).run(),
+        /NOT NULL constraint failed: message_part\.session_id/
+      )
+    } finally {
+      migrated.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('reports corrupt session JSON columns with table, column, row, and database path', () => {
     const session = store.createSession({ permission: { mode: 'default' }, metadata: { ok: true } })
     store.db.prepare('UPDATE session SET metadata = ? WHERE id = ?').run('{bad json', session.id)
@@ -293,6 +435,60 @@ describe('SessionManager', () => {
     assert.strictEqual(forkedMessages.length, 2)
   })
 
+  it('rolls back forked sessions when message copying fails', () => {
+    const source = manager.createSession({ title: 'Fork Rollback Source' })
+    manager.addUserMessage(source.id, { text: 'Hello' })
+    const before = manager.listSessions({ limit: 1000 }).length
+
+    const originalAddPart = manager.store.addPart.bind(manager.store)
+    manager.store.addPart = (...args) => {
+      const data = args[0]?.data
+      if (data?.text === 'Hello') throw new Error('simulated fork copy failure')
+      return originalAddPart(...args)
+    }
+
+    try {
+      assert.throws(
+        () => manager.forkSession(source.id),
+        /simulated fork copy failure/
+      )
+    } finally {
+      manager.store.addPart = originalAddPart
+    }
+
+    const sessions = manager.listSessions({ limit: 1000 })
+    assert.strictEqual(sessions.length, before)
+    assert.strictEqual(sessions.some(session => session.title === 'Fork Rollback Source (fork)'), false)
+  })
+
+  it('preserves fork lineage and message metadata', () => {
+    const source = manager.createSession({ title: 'Fork Metadata Source' })
+    const first = manager.store.addMessage({
+      sessionId: source.id,
+      role: 'user',
+      metadata: { trace: 'root' },
+    })
+    manager.addTextPart(first.id, source.id, 'first')
+    const second = manager.store.addMessage({
+      sessionId: source.id,
+      role: 'assistant',
+      parentMessageId: first.id,
+      error: { message: 'kept' },
+      metadata: { trace: 'child' },
+    })
+    manager.addTextPart(second.id, source.id, 'second')
+
+    const forked = manager.forkSession(source.id)
+    const messages = manager.getMessages(forked.id)
+
+    assert.strictEqual(forked.parentId, source.id)
+    assert.strictEqual(forked.metadata.forkedFrom, source.id)
+    assert.deepStrictEqual(messages[0].metadata, { trace: 'root' })
+    assert.deepStrictEqual(messages[1].error, { message: 'kept' })
+    assert.deepStrictEqual(messages[1].metadata, { trace: 'child' })
+    assert.strictEqual(messages[1].parentMessageId, messages[0].id)
+  })
+
   it('添加用户消息', () => {
     const session = manager.createSession()
     const msg = manager.addUserMessage(session.id, { text: 'Test message' })
@@ -349,6 +545,75 @@ describe('SessionManager', () => {
     assert.strictEqual(messages.length, 1)
   })
 
+  it('exports and imports full recoverable session state', async () => {
+    const parent = manager.createSession({ title: 'Original Parent' })
+    const archivedAt = Date.now() - 1000
+    const source = manager.store.createSession({
+      title: 'Rich Export Source',
+      directory: manager.cwd,
+      parentId: parent.id,
+      contextFrom: 'source-context-message',
+      permission: { mode: 'acceptEdits' },
+      metadata: { purpose: 'backup' },
+      summary: { additions: 2, deletions: 1, files: 3 },
+      timeArchived: archivedAt,
+    })
+    const message = manager.addUserMessage(source.id, { text: 'stateful' })
+    manager.store.addFileHistory(source.id, {
+      messageId: message.id,
+      filePath: '/tmp/example.txt',
+      action: 'edit',
+      contentHash: 'abc123',
+      size: 42,
+      metadata: { tool: 'FileEdit' },
+      timestamp: archivedAt + 1,
+    })
+    manager.store.addTodo(source.id, {
+      content: 'ship restore path',
+      status: 'done',
+      priority: 'high',
+      position: 7,
+      timeCreated: archivedAt + 2,
+      timeUpdated: archivedAt + 3,
+    })
+    manager.store.addWorktree(source.id, {
+      path: '/tmp/worktree',
+      branch: 'feature/restore',
+      metadata: { clean: true },
+      createdAt: archivedAt + 4,
+    })
+
+    const exported = await manager.exportSession(source.id)
+    assert.strictEqual(exported.fileHistory.length, 1)
+    assert.strictEqual(exported.todos.length, 1)
+    assert.strictEqual(exported.worktrees.length, 1)
+
+    const imported = await manager.importSession(exported)
+    const importedMessages = manager.getMessages(imported.id)
+    const importedHistory = manager.store.getFileHistory(imported.id)
+    const importedTodos = manager.store.getTodos(imported.id)
+    const importedWorktrees = manager.store.getWorktrees(imported.id)
+
+    assert.deepStrictEqual(imported.permission, { mode: 'acceptEdits' })
+    assert.deepStrictEqual(imported.summary, { additions: 2, deletions: 1, files: 3 })
+    assert.strictEqual(imported.time.archived, archivedAt)
+    assert.strictEqual(imported.metadata.purpose, 'backup')
+    assert.strictEqual(imported.metadata.importedFrom, source.id)
+    assert.strictEqual(imported.metadata.importedParentId, parent.id)
+    assert.strictEqual(imported.metadata.importedContextFrom, 'source-context-message')
+    assert.strictEqual(imported.parentId, null)
+    assert.strictEqual(imported.contextFrom, null)
+    assert.strictEqual(importedHistory[0].messageId, importedMessages[0].id)
+    assert.deepStrictEqual(importedHistory[0].metadata, { tool: 'FileEdit' })
+    assert.strictEqual(importedTodos[0].content, 'ship restore path')
+    assert.strictEqual(importedTodos[0].status, 'done')
+    assert.strictEqual(importedTodos[0].priority, 'high')
+    assert.strictEqual(importedTodos[0].position, 7)
+    assert.strictEqual(importedWorktrees[0].path, '/tmp/worktree')
+    assert.strictEqual(importedWorktrees[0].branch, 'feature/restore')
+    assert.deepStrictEqual(importedWorktrees[0].metadata, { clean: true })
+  })
+
   it('rejects malformed session import JSON with a diagnostic', async () => {
     await assert.rejects(
       () => manager.importSession('{bad json'),
@@ -362,6 +627,30 @@ describe('SessionManager', () => {
     await assert.rejects(
       () => manager.importSession({ session: { title: 'Broken' }, messages: [{ role: 'user' }] }),
       /Session import message 0\.parts must be an array/
+    )
+
+    assert.strictEqual(manager.listSessions({ limit: 1000 }).length, before)
+  })
+
+  it('rejects invalid session side-table imports before creating a session', async () => {
+    const before = manager.listSessions({ limit: 1000 }).length
+
+    await assert.rejects(
+      () => manager.importSession({
+        session: { title: 'Broken Side Table' },
+        messages: [],
+        fileHistory: [{ action: 'edit' }],
+      }),
+      /Session import data\.fileHistory\[0\]\.filePath must be a non-empty string/
+    )
+
+    await assert.rejects(
+      () => manager.importSession({
+        session: { title: 'Broken Worktree' },
+        messages: [],
+        worktrees: [{ branch: 'main' }],
+      }),
+      /Session import data\.worktrees\[0\]\.path must be a non-empty string/
     )
 
     assert.strictEqual(manager.listSessions({ limit: 1000 }).length, before)

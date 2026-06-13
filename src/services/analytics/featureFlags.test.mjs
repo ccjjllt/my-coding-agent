@@ -9,6 +9,7 @@ import {
   getAllFeatures,
   initializeFeatureFlags,
   setFeature,
+  setFeatures,
 } from './featureFlags.mjs'
 
 describe('feature flag cache durability', () => {
@@ -97,5 +98,27 @@ describe('feature flag cache durability', () => {
     const flags = getAllFeatures()
     assert.equal(flags.PROACTIVE, true)
     assert.equal(Object.prototype.hasOwnProperty.call(flags, 'UNKNOWN_FLAG'), false)
+  })
+
+  it('rejects unknown or non-boolean feature flag writes', () => {
+    const dir = tempDir()
+    initializeFeatureFlags(dir)
+
+    assert.throws(
+      () => setFeature('UNKNOWN_FLAG', true),
+      /Unknown feature flag: UNKNOWN_FLAG/
+    )
+    assert.throws(
+      () => setFeature('PROACTIVE', 'true'),
+      /Feature flag PROACTIVE must be a boolean/
+    )
+    assert.throws(
+      () => setFeatures(null),
+      /setFeatures expects an object/
+    )
+    assert.throws(
+      () => setFeatures({ PROACTIVE: true, UNKNOWN_FLAG: false }),
+      /Unknown feature flag: UNKNOWN_FLAG/
+    )
   })
 })

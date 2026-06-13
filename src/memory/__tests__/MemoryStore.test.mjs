@@ -1,9 +1,10 @@
 import { describe, it, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { MemoryStore } from '../MemoryStore.mjs'
-import { mkdtempSync, rmSync } from 'fs'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { tmpdir } from 'os'
+import Database from 'better-sqlite3'
 
 describe('MemoryStore', () => {
   let store
@@ -74,5 +75,77 @@ describe('MemoryStore', () => {
     const id = store.create({ category: 'fact', content: 'Delete me', projectHash: null, sessionId: 's1' })
     store.delete(id)
     assert.equal(store.get(id), null)
+  })
+
+  it('migrates legacy memory tables and rebuilds FTS for existing memories', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'legacy-memory-store-'))
+    const dbPath = join(dir, 'legacy.db')
+    const legacy = new Database(dbPath)
+    legacy.exec(`
+      CREATE TABLE memories (
+        id INTEGER,
+        category TEXT,
+        content TEXT
+      );
+      INSERT INTO memories (id, category, content)
+        VALUES (7, 'fact', 'Legacy memory mentions vector search');
+    `)
+    legacy.close()
+
+    const migrated = new MemoryStore(dbPath)
+    try {
+      const memory = migrated.get(7)
+      const likeResults = migrated.search('vector')
+      const ftsResults = migrated.ftsSearch('vector')
+      const columns = new Map(migrated.db.prepare('PRAGMA table_info(memories)').all().map(row => [row.name, row]))
+
+      assert.equal(memory.content, 'Legacy memory mentions vector search')
+      assert.equal(memory.projectHash, null)
+      assert.equal(memory.sessionId, null)
+      assert.equal(memory.accessCount, 0)
+      assert.ok(memory.createdAt)
+      assert.ok(likeResults.some(row => row.id === 7))
+      assert.ok(ftsResults.some(row => row.id === 7))
+      assert.equal(columns.get('id').pk, 1)
+      assert.equal(columns.get('category').notnull, 1)
+      assert.equal(columns.get('content').notnull, 1)
+      assert.throws(
+        () => migrated.db.prepare(`INSERT INTO memories (category, content) VALUES (NULL, 'bad')`).run(),
+        /NOT NULL constraint failed: memories\.category/
+      )
+
+      const freshId = migrated.create({
+        category: 'fact',
+        content: 'Fresh memory mentions embeddings',
+        projectHash: 'project-1',
+        sessionId: 'session-1',
+      })
+      assert.ok(migrated.ftsSearch('embeddings').some(row => row.id === freshId))
+    } finally {
+      migrated.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('creates missing database parent directories and reports directory creation failures', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'memory-store-dir-boundary-'))
+    try {
+      const nestedDb = join(dir, 'nested', 'memories.db')
+      const nested = new MemoryStore(nestedDb)
+      try {
+        assert.equal(existsSync(nestedDb), true)
+      } finally {
+        nested.close()
+      }
+
+      const fileParent = join(dir, 'not-a-directory')
+      writeFileSync(fileParent, 'occupied')
+      assert.throws(
+        () => new MemoryStore(join(fileParent, 'memories.db')),
+        /Failed to create MemoryStore database directory/
+      )
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

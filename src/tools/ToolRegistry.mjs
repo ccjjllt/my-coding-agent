@@ -2,6 +2,7 @@
 // ToolRegistry �?工具注册�?// 管理所有工具的注册、查找、过滤、权限集�?// ============================================================
 
 import { EventEmitter } from 'events'
+import { assertSafeToolName } from '../utils/extensionNames.mjs'
 
 /**
  * 工具权限级别
@@ -55,7 +56,7 @@ export class ToolRegistry extends EventEmitter {
    * 注册工具
    */
   register(tool) {
-    if (!tool.name) throw new Error('Tool must have a name')
+    assertSafeToolName(tool?.name, 'Tool name')
     if (this.tools.has(tool.name)) {
       throw new Error(`Tool "${tool.name}" already registered`)
     }
@@ -86,6 +87,8 @@ export class ToolRegistry extends EventEmitter {
    * 注册别名
    */
   alias(name, aliasName) {
+    assertSafeToolName(name, 'Tool name')
+    assertSafeToolName(aliasName, 'Tool alias')
     this.aliases.set(aliasName, name)
     return this
   }
@@ -236,13 +239,16 @@ export class ToolRegistry extends EventEmitter {
    * 获取工具�?API 格式定义（用�?LLM�?   */
   toApiFormat(tools) {
     const list = tools || this.listEnabled()
-    return list.map(tool => ({
-      name: tool.name,
-      description: typeof tool.description === 'function'
-        ? tool.description({}, {})
-        : tool.description,
-      input_schema: tool.inputSchema,
-    }))
+    return list.map(tool => {
+      assertSafeToolName(tool?.name, 'Tool name')
+      return {
+        name: tool.name,
+        description: typeof tool.description === 'function'
+          ? tool.description({}, {})
+          : tool.description,
+        input_schema: tool.inputSchema,
+      }
+    })
   }
 
   /**

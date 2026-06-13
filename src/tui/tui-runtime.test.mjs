@@ -1,8 +1,8 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { relative, resolve } from 'node:path'
@@ -163,6 +163,7 @@ describe('TUI command handler', () => {
   it('exports session JSON after awaiting the session bridge', async () => {
     const rootDir = await mkdtemp(join(tmpdir(), 'chovy-tui-command-'))
     const cwd = join(rootDir, 'workspace')
+    await mkdir(cwd, { recursive: true })
     const bridge = new SessionRuntimeBridge({ cwd, manager: new SessionManager({ dataDir: rootDir, cwd }).init() })
     const session = bridge.start({ title: 'TUI Export' })
     bridge.saveMessages([
@@ -172,15 +173,185 @@ describe('TUI command handler', () => {
     try {
       const runtime = makeRuntimeStub({ cwd, sessionBridge: bridge, currentSession: session })
       const handler = new TUICommandHandler(runtime)
-      const out = join(rootDir, 'session.json')
+      const out = join(cwd, 'session.json')
       await handler.handle({ command: 'export', args: out })
       const data = JSON.parse(readFileSync(out, 'utf-8'))
       assert.equal(data.session.id, session.id)
       assert.equal(data.messages.length, 1)
+      assert.deepEqual(readdirSync(cwd).filter(file => file.startsWith('.') && file.endsWith('.tmp')), [])
     } finally {
       bridge.close()
       await rm(rootDir, { recursive: true, force: true })
     }
+  })
+
+  it('rejects TUI session export paths outside the workspace', async () => {
+    const rootDir = await mkdtemp(join(tmpdir(), 'chovy-tui-export-boundary-'))
+    const cwd = join(rootDir, 'workspace')
+    await mkdir(cwd, { recursive: true })
+    const outside = join(rootDir, 'outside-session.json')
+
+    try {
+      const app = makeAppStub()
+      const runtime = makeRuntimeStub({ cwd, app })
+      const handler = new TUICommandHandler(runtime)
+      await handler.handle({ command: 'export', args: outside })
+
+      assert.equal(existsSync(outside), false)
+      assert.equal(app.errors.at(-1), `Export path must stay within the workspace: ${outside}`)
+      assert.deepEqual(app.messages.at(-1), {
+        role: 'assistant',
+        content: `Command error: Export path must stay within the workspace: ${outside}`,
+        kind: 'error',
+      })
+    } finally {
+      await rm(rootDir, { recursive: true, force: true })
+    }
+  })
+
+  it('creates AGENTS.md through the atomic write path without temp files', async () => {
+    const rootDir = await mkdtemp(join(tmpdir(), 'chovy-tui-init-'))
+    const cwd = join(rootDir, 'workspace')
+    await mkdir(cwd, { recursive: true })
+
+    try {
+      const app = makeAppStub()
+      const handler = new TUICommandHandler(makeRuntimeStub({ cwd, app }))
+
+      await handler.handle({ command: 'init', args: '' })
+
+      const out = join(cwd, 'AGENTS.md')
+      assert.equal(readFileSync(out, 'utf-8'), '# AGENTS.md\n\n## Project\n\n## Commands\n\n```bash\n# test\n# build\n```\n')
+      assert.deepEqual(readdirSync(cwd).filter(file => file.startsWith('.') && file.endsWith('.tmp')), [])
+      assert.deepEqual(app.messages.at(-1), { role: 'system', content: `Created: ${out}`, kind: 'settings' })
+    } finally {
+      await rm(rootDir, { recursive: true, force: true })
+    }
+  })
+
+  it('shows only editable prompt turns in TUI history and preserves compaction boundary', () => {
+    const app = makeAppStub()
+    const engine = {
+      compactSummary: 'older summary',
+      messages: [
+        { type: 'user', role: 'user', content: [{ type: 'text', text: 'inspect package file' }] },
+        { type: 'assistant', role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_1', name: 'FileRead', input: {} }] },
+        { type: 'user', role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: 'package data' }] },
+        { type: 'assistant', role: 'assistant', content: [{ type: 'text', text: 'package inspected' }] },
+        { type: 'user', role: 'user', content: [{ type: 'text', text: 'next prompt' }] },
+      ],
+      deleteTurn: () => false,
+    }
+    const handler = new TUICommandHandler(makeRuntimeStub({ app, getEngine: () => engine }))
+
+    handler.history()
+
+    assert.deepEqual(app.messages.map(m => [m.role, m.kind, m.content]), [[
+      'assistant',
+      'history',
+      '[summary] Previous conversation compacted\n1. You: inspect package file\n2. You: next prompt',
+    ]])
+  })
+
+  it('rewinds TUI history before the selected prompt turn without treating tool results as turns', async () => {
+    const app = makeAppStub()
+    const engine = {
+      messages: [
+        { type: 'user', role: 'user', content: [{ type: 'text', text: 'first prompt' }] },
+        { type: 'assistant', role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_1', name: 'Bash', input: {} }] },
+        { type: 'user', role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: 'tool output' }] },
+        { type: 'assistant', role: 'assistant', content: [{ type: 'text', text: 'first done' }] },
+        { type: 'user', role: 'user', content: [{ type: 'text', text: 'second prompt' }] },
+      ],
+      deleteTurn: () => false,
+    }
+    let persisted = false
+    const handler = new TUICommandHandler(makeRuntimeStub({
+      app,
+      getEngine: () => engine,
+      persist: () => { persisted = true },
+    }))
+
+    await handler.rewind('2')
+
+    assert.equal(persisted, true)
+    assert.equal(engine.messages.length, 4)
+    assert.equal(engine.messages[2].content[0].type, 'tool_result')
+    assert.deepEqual(app.messages.at(-1), { role: 'system', content: 'Rewound before turn 2.', kind: 'history' })
+  })
+
+  it('awaits TUI branch persistence before forking', async () => {
+    const app = makeAppStub()
+    const events = []
+    const runtime = makeRuntimeStub({
+      app,
+      currentSession: { id: 'session-before-branch' },
+      persist: async () => {
+        events.push('persist:start')
+        await Promise.resolve()
+        events.push('persist:end')
+      },
+      sessionBridge: {
+        session: { id: 'session-before-branch' },
+        manager: {
+          forkSession: (id) => {
+            events.push(`fork:${id}`)
+            return { id: 'fork-after-persist' }
+          },
+        },
+      },
+      getEngine: () => ({ messages: [], tools: [] }),
+      updateRuntimeStatus: () => { events.push('status') },
+    })
+    const handler = new TUICommandHandler(runtime)
+
+    await handler.branch()
+
+    assert.deepEqual(events, ['persist:start', 'persist:end', 'fork:session-before-branch', 'status'])
+    assert.equal(runtime.currentSession.id, 'fork-after-persist')
+    assert.equal(runtime.sessionBridge.session.id, 'fork-after-persist')
+    assert.equal(runtime.engine, null)
+    assert.deepEqual(app.messages.at(-1), { role: 'system', content: 'Branched session: fork-after-persist', kind: 'session' })
+  })
+
+  it('awaits TUI save persistence before reporting success', async () => {
+    const app = makeAppStub()
+    const events = []
+    const runtime = makeRuntimeStub({
+      app,
+      currentSession: { id: 'session-save-order' },
+      persist: async () => {
+        events.push('persist:start')
+        await Promise.resolve()
+        events.push('persist:end')
+      },
+    })
+    const handler = new TUICommandHandler(runtime)
+
+    await handler.handle({ command: 'save', args: '' })
+
+    assert.deepEqual(events, ['persist:start', 'persist:end'])
+    assert.deepEqual(app.messages.at(-1), { role: 'system', content: 'Saved session: session-save-order', kind: 'session' })
+  })
+
+  it('renders async TUI command failures through the command error path', async () => {
+    const app = makeAppStub()
+    const handler = new TUICommandHandler(makeRuntimeStub({
+      app,
+      sessionBridge: {
+        export: async () => { throw new Error('export failed late') },
+        manager: { forkSession: () => ({ id: 'fork-1' }) },
+      },
+    }))
+
+    await handler.handle({ command: 'export', args: '' })
+
+    assert.equal(app.errors.at(-1), 'export failed late')
+    assert.deepEqual(app.messages.at(-1), {
+      role: 'assistant',
+      content: 'Command error: export failed late',
+      kind: 'error',
+    })
   })
 
   it('keeps activity and tool metrics separate', () => {

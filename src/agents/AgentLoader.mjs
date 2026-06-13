@@ -2,6 +2,7 @@ import { readdir, readFile, stat } from 'fs/promises'
 import { basename, extname, join } from 'path'
 import { homedir } from 'os'
 import { AgentMode } from './AgentRegistry.mjs'
+import { assertSafeExtensionName } from '../utils/extensionNames.mjs'
 
 function isMissingPathError(err) {
   return err?.code === 'ENOENT' || err?.code === 'ENOTDIR'
@@ -84,7 +85,7 @@ export class AgentLoader {
 }
 
 export function fromJSON(name, config) {
-  if (!name) throw new Error('Agent must have a name')
+  assertSafeExtensionName(name, 'Agent name')
   if (!config || typeof config !== 'object') {
     throw new Error(`Invalid agent config for "${name}"`)
   }
@@ -113,6 +114,7 @@ export function fromJSON(name, config) {
 }
 
 export function fromMarkdown(name, content) {
+  assertSafeExtensionName(name, 'Agent name')
   const { frontmatter, body } = parseFrontmatter(content)
 
   return {

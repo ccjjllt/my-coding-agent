@@ -31,6 +31,17 @@ describe('ToolRegistry', () => {
     }, /already registered/)
   })
 
+  it('rejects unsafe tool names and aliases', () => {
+    assert.throws(
+      () => registry.register({ name: 'bad/name', description: 'Bad', inputSchema: {}, call: async () => ({}) }),
+      /Tool name contains invalid characters/
+    )
+    assert.throws(
+      () => registry.alias('Bash', 'bad/name'),
+      /Tool alias contains invalid characters/
+    )
+  })
+
   it('应注册别�', () => {
     registry.register({ name: 'bash', description: 'Bash', inputSchema: {}, call: async () => ({}) })
     registry.alias('bash', 'sh')
@@ -107,6 +118,13 @@ describe('ToolRegistry', () => {
     assert.ok(api[0].name)
     assert.ok(api[0].description)
     assert.ok(api[0].input_schema)
+  })
+
+  it('rejects unsafe tool names when converting explicit API tool lists', () => {
+    assert.throws(
+      () => registry.toApiFormat([{ name: 'bad/name', description: 'Bad', inputSchema: {} }]),
+      /Tool name contains invalid characters/
+    )
   })
 
   it('应执行工�', async () => {

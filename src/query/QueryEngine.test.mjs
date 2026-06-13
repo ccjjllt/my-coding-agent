@@ -6,7 +6,7 @@ import { join } from 'path'
 import { tmpdir } from 'os'
 
 import { QueryEngine } from './QueryEngine.mjs'
-import { createUserMessage, createAssistantMessage } from './messageUtils.mjs'
+import { createUserMessage, createAssistantMessage, createToolResultMessage } from './messageUtils.mjs'
 import { getEventBus } from '../bus/index.mjs'
 
 function openAIProviderForText(text) {
@@ -215,5 +215,71 @@ describe('QueryEngine maintenance hooks', () => {
     } finally {
       await engine.close()
     }
+  })
+
+  it('deletes an entire tool-using turn without leaving orphan tool results', () => {
+    const engine = makeEngine({ sessionId: 'ses-delete-turn' })
+    engine.messages.push(
+      createUserMessage('first prompt'),
+      createAssistantMessage([
+        { type: 'tool_use', id: 'toolu_1', name: 'FileRead', input: { file_path: 'README.md' } },
+      ]),
+      createToolResultMessage('toolu_1', 'README contents'),
+      createAssistantMessage([{ type: 'text', text: 'first answer' }]),
+      createUserMessage('second prompt'),
+      createAssistantMessage([{ type: 'text', text: 'second answer' }]),
+    )
+
+    assert.equal(engine.deleteTurn(1), true)
+
+    assert.deepEqual(engine.messages.map(m => [m.role, m.content[0].type]), [
+      ['user', 'text'],
+      ['assistant', 'text'],
+    ])
+    assert.equal(engine.messages[0].content[0].text, 'second prompt')
+    assert.equal(engine.messages.some(m => m.content?.[0]?.type === 'tool_result'), false)
+  })
+
+  it('keeps compaction summaries out of mutable runtime history', async () => {
+    const engine = makeEngine({
+      sessionId: 'ses-compact-history',
+      provider: openAIProviderForText('summary of old context'),
+      model: 'mock-model',
+    })
+    for (let i = 1; i <= 4; i++) {
+      engine.messages.push(
+        createUserMessage(`prompt ${i}`),
+        createAssistantMessage([{ type: 'text', text: `answer ${i}` }]),
+      )
+    }
+
+    assert.equal(await engine._autoCompact(engine.getNormalizedMessages(), { keepTurns: 1 }), true)
+
+    assert.equal(engine.compactSummary, 'summary of old context')
+    assert.deepEqual(engine.messages.map(m => m.content[0].text), ['prompt 4', 'answer 4'])
+    assert.equal(engine.messages.some(m => typeof m.content === 'string'), false)
+    assert.equal(engine.messages.some(m => m.content?.[0]?.text?.includes('Conversation Summary')), false)
+    assert.equal(engine.deleteTurn(1), true)
+    assert.equal(engine.messages.length, 0)
+  })
+
+  it('does not trim runtime history when compaction produces no summary', async () => {
+    const engine = makeEngine({
+      sessionId: 'ses-empty-compact',
+      provider: openAIProviderForText(''),
+      model: 'mock-model',
+    })
+    for (let i = 1; i <= 4; i++) {
+      engine.messages.push(
+        createUserMessage(`prompt ${i}`),
+        createAssistantMessage([{ type: 'text', text: `answer ${i}` }]),
+      )
+    }
+
+    const before = engine.messages.map(m => m.content[0].text)
+
+    assert.equal(await engine._autoCompact(engine.getNormalizedMessages(), { keepTurns: 1 }), false)
+    assert.equal(engine.compactSummary, null)
+    assert.deepEqual(engine.messages.map(m => m.content[0].text), before)
   })
 })

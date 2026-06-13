@@ -6,6 +6,75 @@ import { runTools } from './tool-orchestration.mjs'
 const allowAll = { check: async () => ({ allowed: true }) }
 
 describe('tool orchestration', () => {
+  it('rejects malformed tool-use block lists before orchestration', async () => {
+    const tool = {
+      name: 'ReadOnly',
+      isReadOnly: () => true,
+      call: async () => ({ output: 'should not run' }),
+    }
+
+    await assert.rejects(async () => {
+      for await (const _event of runTools(
+        null,
+        [tool],
+        { cwd: process.cwd() },
+        allowAll,
+      )) {}
+    }, /Tool use blocks must be an array/)
+  })
+
+  it('rejects unsafe tool-use ids and names before tool lookup or execution', async () => {
+    let called = false
+    const tool = {
+      name: 'ReadOnly',
+      isReadOnly: () => true,
+      call: async () => {
+        called = true
+        return { output: 'should not run' }
+      },
+    }
+
+    await assert.rejects(async () => {
+      for await (const _event of runTools(
+        [{ id: 'bad/id', name: 'ReadOnly', input: {} }],
+        [tool],
+        { cwd: process.cwd() },
+        allowAll,
+      )) {}
+    }, /Tool use block 0 id contains invalid characters/)
+    assert.equal(called, false)
+
+    await assert.rejects(async () => {
+      for await (const _event of runTools(
+        [{ id: 'toolu_1', name: 'bad/name', input: {} }],
+        [tool],
+        { cwd: process.cwd() },
+        allowAll,
+      )) {}
+    }, /Tool use block 0 name contains invalid characters/)
+    assert.equal(called, false)
+  })
+
+  it('rejects non-object tool inputs before permission checks', async () => {
+    let permissionChecked = false
+    const tool = {
+      name: 'ReadOnly',
+      isReadOnly: () => true,
+      call: async () => ({ output: 'should not run' }),
+    }
+    const permission = { check: async () => { permissionChecked = true; return { allowed: true } } }
+
+    await assert.rejects(async () => {
+      for await (const _event of runTools(
+        [{ id: 'toolu_1', name: 'ReadOnly', input: [] }],
+        [tool],
+        { cwd: process.cwd() },
+        permission,
+      )) {}
+    }, /Tool use block 0 input must be an object/)
+    assert.equal(permissionChecked, false)
+  })
+
   it('emits aborted without starting a tool when the signal is already aborted', async () => {
     const controller = new AbortController()
     controller.abort(new Error('stop now'))

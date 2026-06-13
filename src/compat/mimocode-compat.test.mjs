@@ -14,7 +14,7 @@ import { LSPRegistry } from '../lsp/LSPRegistry.mjs'
 import { initDefaultLSPServers, resetLSP } from '../lsp/index.mjs'
 import { fromConfig } from '../mcp/MCPConfig.mjs'
 import { MCPManager } from '../mcp/MCPManager.mjs'
-import { loadSkillsFromDir } from '../skills/SkillDefinition.mjs'
+import { defineSkill, loadSkillsFromDir } from '../skills/SkillDefinition.mjs'
 import { CustomToolLoader } from '../tools/custom/CustomToolLoader.mjs'
 import { validateConfig } from '../config/ConfigSchema.mjs'
 
@@ -100,6 +100,37 @@ mimo`)
       assert.throws(
         () => loadSkillsFromDir(dir),
         /Invalid skill file.*SKILL\.md.*missing frontmatter block/
+      )
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects unsafe skill names and aliases', () => {
+    assert.throws(
+      () => defineSkill({ name: '../escape', description: 'Bad skill' }),
+      /Skill name contains invalid characters/
+    )
+    assert.throws(
+      () => defineSkill({ name: 'safe', aliases: ['bad/name'] }),
+      /Skill alias for "safe" contains invalid characters/
+    )
+  })
+
+  it('rejects unsafe skill names from SKILL.md frontmatter', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mimo-skills-unsafe-name-'))
+    try {
+      mkdirSync(join(dir, '.mimocode', 'skills', 'escape'), { recursive: true })
+      writeFileSync(join(dir, '.mimocode', 'skills', 'escape', 'SKILL.md'), `---
+name: ../escape
+description: Bad skill
+---
+
+bad`)
+
+      assert.throws(
+        () => loadSkillsFromDir(dir),
+        /Skill name.*contains invalid characters/
       )
     } finally {
       rmSync(dir, { recursive: true, force: true })

@@ -258,10 +258,16 @@ export class ComposeRun {
   }
 
   static async loadArtifact(baseDir, runId, name) {
+    const artifactPath = join(baseDir, runId, name)
     try {
-      return await readFile(join(baseDir, runId, name), 'utf-8')
-    } catch {
-      return null
+      return await readFile(artifactPath, 'utf-8')
+    } catch (err) {
+      if (err?.code === 'ENOENT') return null
+      const wrapped = new Error(`Failed to read compose artifact ${artifactPath}: ${err.message}`)
+      wrapped.cause = err
+      wrapped.path = artifactPath
+      if (err?.code) wrapped.code = err.code
+      throw wrapped
     }
   }
 }

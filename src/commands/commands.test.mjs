@@ -31,6 +31,13 @@ describe('CommandDefinition', () => {
     assert.strictEqual(cmd.source, 'command')
   })
 
+  it('rejects unsafe command names', () => {
+    assert.throws(
+      () => fromJSON('../escape', { template: 'Run' }),
+      /Command name contains invalid characters/
+    )
+  })
+
   it('缺少 template 应抛出错', () => {
     assert.throws(() => fromJSON('test', { description: 'No template' }), /requires a template/)
   })
@@ -84,6 +91,12 @@ This is the template`)
     const invalid = validateCommand({ name: '', template: '' })
     assert.strictEqual(invalid.valid, false)
     assert.ok(invalid.errors.length > 0)
+  })
+
+  it('reports unsafe command names during validation', () => {
+    const result = validateCommand({ name: 'bad/name', template: 'Run' })
+    assert.strictEqual(result.valid, false)
+    assert.ok(result.errors.some(error => error.includes('Command name contains invalid characters')))
   })
 })
 
@@ -152,6 +165,14 @@ Deploy the app to $ARGUMENTS`)
     await loader.load()
     loader.register('custom', { template: 'Custom command', description: 'Custom' })
     assert.ok(loader.get('custom'))
+  })
+
+  it('rejects unsafe runtime command registrations', async () => {
+    await loader.load()
+    assert.throws(
+      () => loader.register('bad/name', { template: 'Bad' }),
+      /Command name contains invalid characters/
+    )
   })
 
   it('应删除命', async () => {

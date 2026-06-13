@@ -21,6 +21,15 @@ async function writePlugin(root, name, manifest, entry = 'export const hooks = {
 }
 
 describe('PluginRegistry loading diagnostics', () => {
+  it('rejects malformed runtime plugin registrations', async () => {
+    const registry = new PluginRegistry()
+
+    await assert.rejects(
+      () => registry.register({ name: '../escape', version: '1.0.0' }),
+      /Plugin name contains invalid characters/
+    )
+  })
+
   it('loads local plugins and executes registered hooks', async () => {
     const root = await makeTempDir('plugin-local-')
     try {
@@ -66,6 +75,21 @@ describe('PluginRegistry loading diagnostics', () => {
       await assert.rejects(
         () => registry.load(),
         /Failed to parse plugin manifest.*broken.*plugin\.json/
+      )
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects plugin manifests whose names do not match their directories', async () => {
+    const root = await makeTempDir('plugin-name-mismatch-')
+    try {
+      await writePlugin(join(root, 'plugins'), 'real-name', { name: 'other-name', version: '1.0.0' })
+      const registry = new PluginRegistry({ configDir: root })
+
+      await assert.rejects(
+        () => registry.load(),
+        /manifest name "other-name" must match directory "real-name"/
       )
     } finally {
       await rm(root, { recursive: true, force: true })

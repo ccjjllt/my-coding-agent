@@ -36,6 +36,7 @@ import { compactConversation, partialCompact } from '../compact/compactEngine.mj
 import { getEventBus } from '../bus/index.mjs'
 import { getGlobalState } from '../state/index.mjs'
 import { getCommandHistory } from '../history/index.mjs'
+import { deleteTurnFromMessages, recentTurnMessages } from './turns.mjs'
 
 import { recallMemories } from '../memory/MemoryRecall.mjs'
 import { createLLMClient } from '../services/llmClient.mjs'
@@ -397,7 +398,7 @@ export class QueryEngine {
           percent: compactCheck.percent,
         }}
 
-        const success = await this._autoCompact(messages)
+        const success = await this._autoCompact(messages, { signal: this._abortController.signal })
 
         if (success) {
           this._compactCount++
@@ -555,8 +556,9 @@ export class QueryEngine {
   // Auto Compact — 使用压缩引擎
   // ================================================================
 
-  async _autoCompact(messages) {
+  async _autoCompact(messages, options = {}) {
     try {
+      const keepTurns = options.keepTurns || 12
       // 使用压缩引擎
       const summarizeFn = async (prompt) => {
         let summary = ''
@@ -568,22 +570,24 @@ export class QueryEngine {
           model: this.model,
           maxTokens: 4096,
           provider: this.provider,
+          signal: options.signal,
         })) {
           if (ev.type === 'text_delta') summary += ev.data.text
         }
         return summary
       }
 
-      const result = await compactConversation(messages, summarizeFn, { keepTurns: 12 })
+      const result = await compactConversation(messages, summarizeFn, { keepTurns })
 
-      if (result.error) return false
+      if (result.error || !String(result.summary || '').trim()) return false
 
       this.compactSummary = this.compactSummary
         ? `${this.compactSummary}\n\n${result.summary}`
         : result.summary
 
       // 更新消息（移除系统消息，保留压缩后的）
-      this.messages = result.messages.filter(m => m.role !== 'system')
+      // compactSummary owns the summary; runtime messages keep only real recent turns.
+      this.messages = recentTurnMessages(this.messages, keepTurns)
       return true
     } catch {
       return false
@@ -745,25 +749,7 @@ export class QueryEngine {
   }
 
   deleteTurn(turnNumber) {
-    const msgs = this.messages
-    let n = 0
-    const indices = []
-    for (let i = 0; i < msgs.length; i++) {
-      if (msgs[i].type === 'user' && msgs[i].content?.[0]?.type === 'text') {
-        n++
-        if (n === turnNumber) {
-          indices.push(i)
-          for (let j = i + 1; j < msgs.length; j++) {
-            if (msgs[j].type === 'assistant') { indices.push(j); break }
-            if (msgs[j].type === 'user' && msgs[j].content?.[0]?.type === 'text') break
-          }
-          break
-        }
-      }
-    }
-    if (!indices.length) return false
-    for (const i of indices.sort((a, b) => b - a)) msgs.splice(i, 1)
-    return true
+    return deleteTurnFromMessages(this.messages, turnNumber)
   }
 
   abort(reason = 'user_abort') {

@@ -635,6 +635,203 @@ This document records the current product-hardening audit against `D:/Desktop/Mi
    - `setup()` now promotes Git metadata failures to startup warnings while keeping the session usable, so users can see why branch/commit/dirty-state context is unavailable.
    - Regression coverage proves non-Git compatibility, structured repository metadata failures, and user-visible setup warnings through an injected Git runner.
 
+105. Hardened long-session turn boundaries across compaction, persistence, REPL, and TUI:
+   - A shared `src/query/turns.mjs` helper now defines prompt-user turns, recent-turn retention, editable-turn listing, and whole-turn deletion, preventing tool-result user messages from being counted as editable prompts.
+   - `QueryEngine`, `AgentLoop`, and compact-engine trimming now preserve complete tool-using turns instead of slicing `user -> assistant tool_use -> user tool_result -> assistant` chains by raw message count.
+   - Runtime compaction summaries remain owned by `compactSummary`; mutable recent history no longer keeps synthetic summary/ack messages, and empty summarizer output no longer trims live messages.
+   - `SessionRuntimeBridge` persists compact summaries as compaction parts and skips synthetic `[Summary]` / `[Previous conversation summary]` user messages when callers accidentally pass `engine.getMessages()` instead of real runtime messages.
+   - REPL and TUI history, delete, and rewind flows now operate on the same editable-turn definition, display the compacted-summary boundary without making it editable, and avoid treating tool results as turn numbers.
+   - REPL history editing now persists successful delete and rewind operations immediately, matching TUI behavior and preventing resumed sessions from restoring turns that the user already removed on screen.
+   - REPL `/branch` now creates and switches to a real forked session instead of only cloning the in-memory message array, matching TUI behavior and preserving compact summaries through `SessionRuntimeBridge`.
+   - Regression coverage proves whole tool-using turn deletion, complete recent-turn preservation during compaction, no runtime-history trimming on empty summaries, SessionRuntimeBridge summary round-tripping without synthetic editable turns, REPL/TUI editable-history parity, REPL delete/rewind persistence, and REPL real-session branching.
+
+106. Hardened session forking as an atomic persistence boundary:
+   - `SessionManager.forkSession()` now creates the fork session and copies every message/part inside one SQLite transaction, so a mid-copy failure rolls back the new session instead of leaving partial fork history in the session list.
+   - Forked sessions now persist first-class lineage through `parentId` and `contextFrom`, while copied messages preserve `error` and `metadata` JSON and remap parent message IDs onto the new message graph.
+   - TUI `/branch` now awaits session persistence before forking, matching the REPL's branch semantics and preventing stale in-memory state from being forked if persistence becomes asynchronous.
+   - Regression coverage proves failed fork copies leave no partial session behind, successful forks preserve lineage, message metadata, errors, and parent-message links, and TUI branching waits for persistence before calling `forkSession()`.
+
+107. Hardened TUI command persistence and async error boundaries:
+   - TUI session-mutating commands now await `runtime.persist()` before reporting success for `/save`, `/clear`, `/compact`, `/rewind`, `/delete`, and `/branch`, so the visible session state no longer races durable storage if the persistence bridge becomes asynchronous.
+   - The TUI slash-command dispatcher now awaits asynchronous command handlers such as `/export`, `/memory`, `/recall`, `/dream`, `/distill`, `/compose`, `/diff`, and `/review`, routing late promise failures through the same user-visible `Command error` path as synchronous failures.
+   - Regression coverage proves `/save` reports success only after persistence resolves and async command failures render through the TUI error path instead of escaping as unhandled promise rejections.
+
+108. Hardened CLI session export/import as a full recovery boundary:
+   - `SessionManager.exportSession()` now exports the complete recoverable session state from `SessionStore.getSessionState()`, including file history, TODOs, and worktree records alongside messages.
+   - `SessionManager.importSession()` now preserves safe session-level state from backups, including permission settings, summary counters, archived timestamps, and original session metadata, while storing original parent/context references as import metadata instead of creating invalid local lineage.
+   - Imported file-history message references are remapped to the new imported message IDs, and imported file-history, TODO, and worktree records are validated before any database writes so malformed backups fail with path-specific diagnostics instead of partial recovery.
+   - Regression coverage proves full state round-tripping, side-table message-id remapping, original lineage metadata preservation, and pre-transaction rejection for malformed side-table imports.
+
+109. Hardened session database startup migrations for existing installs:
+   - `SessionStore.init()` now creates missing tables, applies forward-compatible column migrations, then creates indexes, so old local session databases can be opened by newer binaries without failing on indexes or prepared statements that reference newer columns.
+   - Legacy `message_part` rows that predate the `session_id` column are backfilled from their owning message before runtime restore paths query parts by session.
+   - Upgraded `message_part` tables are rebuilt when needed so old databases regain the same `NOT NULL`, primary-key, and foreign-key constraints as fresh installs instead of remaining in a relaxed post-`ALTER TABLE` shape.
+   - Unrecoverable orphaned legacy parts are dropped during migration before constraints are restored, preserving reachable conversation history while preventing invalid rows from blocking startup.
+   - The migration path covers session lineage, archive/summary/permission metadata, message metadata and cache-token columns, message-part timestamps, file-history metadata, TODO ordering/priority, and worktree metadata.
+   - Regression coverage creates real old-shape SQLite databases, opens them through the production `SessionStore.init()` path, verifies old messages and parts survive, proves new-format sessions can be written after migration, confirms restored `message_part` constraints reject invalid writes, and proves orphaned old parts do not prevent startup.
+
+110. Hardened actor, task, and memory database migrations for existing installs:
+   - `ActorStore` now migrates old `actors` tables on startup, backfills runtime defaults, and rebuilds the table when needed so upgraded installs regain the composite primary key and required `NOT NULL` constraints used by fresh installs.
+   - `TaskStore` now migrates both `tasks` and `task_events`, including old event tables without an autoincrement id, then rebuilds relaxed legacy tables back to the durable task/event schema before new planning writes continue.
+   - `MemoryStore` now migrates old memory rows, restores primary-key and required text constraints, and rebuilds FTS5 external-content indexes with the official `rebuild` command so existing memories remain searchable after upgrades.
+   - All three stores now create missing database parent directories themselves and wrap parent-directory creation failures with store-specific diagnostics, so direct store use has the same self-contained startup boundary as registry-managed use.
+   - Regression coverage opens real legacy SQLite fixtures for actor, task, and memory stores, verifies reachable old records survive, proves restored constraints reject invalid duplicate/null writes, confirms old and fresh memories are discoverable through FTS after migration, and covers missing/invalid database parent directory startup paths.
+
+111. Hardened legacy conversation and feature-flag state boundaries:
+   - `ConversationStore` now treats persisted conversation ids as untrusted local state: ids must be path-safe, must match their JSON file names on load, and in-memory map keys must match conversation ids before save.
+   - Conversation loads now use an all-or-nothing in-memory replacement and remember failed loads, so one malformed file cannot leave a half-loaded store that a later `save()` overwrites back to disk.
+   - CLI `conversations --delete` now removes the backing JSON file as well as the in-memory record, preventing deleted legacy conversations from reappearing on the next `load()`.
+   - `deleteFromDisk()` validates ids before composing paths, closing the same path-traversal class at explicit disk-deletion call sites.
+   - Feature flag writes now reject unknown flags, non-boolean values, and invalid bulk-write shapes instead of silently persisting misspelled or malformed runtime state.
+   - `ActorStore.close()` and `TaskStore.close()` are now idempotent, matching the hardened memory-store lifecycle behavior and making repeated embedded-runtime shutdown paths safe.
+   - Regression coverage proves unsafe/mismatched conversation ids are rejected before save/load, failed conversation loads do not partially mutate state and block later saves, deleted conversation files do not reload, malformed feature flag writes fail explicitly, and repeated actor/task store closes are harmless.
+
+112. Hardened command-history damage preservation:
+   - `CommandHistory` now records malformed or invalid history-load failures and refuses ordinary `save()` calls afterward, so damaged local history is not accidentally overwritten by later in-memory state.
+   - Missing history files remain compatible, successful loads clear the failure marker, and explicit `clear()` remains the intentional escape hatch for users who want to reset a damaged history file.
+   - Regression coverage proves malformed command history fails explicitly, preserves the original file contents, and blocks a later ordinary save after the failed load.
+
+113. Hardened worktree and file-snapshot state path boundaries:
+   - `Worktree` now validates managed ids before composing metadata paths, rejects mismatched metadata ids, requires metadata paths to match the managed worktree directory, and constrains worktree file reads/writes to safe relative paths inside the selected worktree.
+   - `FileSnapshot` now treats snapshot metadata as untrusted local state: snapshot ids must be path-safe, metadata file names must match ids, metadata directories must match the recorded source file, and backup paths must stay inside the snapshot directory while matching the snapshot id.
+   - Regression coverage proves unsafe worktree ids, worktree file path escapes, mismatched worktree metadata, unsafe snapshot ids, forged snapshot backup paths, and mismatched snapshot metadata are rejected before state can be read, written, restored, or diffed through forged paths.
+
+114. Hardened session memory path contracts:
+   - `memoryPaths` now validates session and task ids before composing checkpoint, notes, task-directory, or task-progress paths, preserving existing generated ids and dotted task-child ids while rejecting traversal, absolute-path, separator, and empty-segment inputs.
+   - `CheckpointManager`, `NotesManager`, and `TaskProgressManager` inherit this path contract at their read/write/clear/update entry points, preventing corrupted runtime ids from writing durable memory outside the configured memory root.
+   - `ContextRebuilder` now uses the same path helpers for checkpoint, notes, task progress directories, and task-list session validation, so recovery-time context assembly cannot consume unsafe persisted task-progress directory names or unsafe session ids through a parallel path.
+   - Regression coverage proves safe dotted task ids still work while unsafe session/task ids fail in the path helpers, checkpoint/notes/task-progress managers, and context-rebuild paths before any filesystem escape can occur.
+
+115. Hardened agent-memory filename boundaries:
+   - Agent memory now validates `agentType` before composing per-agent markdown paths, preserving normal hyphen/dot/underscore names while rejecting traversal, path separators, empty names, and `.`/`..` segments.
+   - Agent memory scopes are now validated against the supported `user`, `project`, and `local` scopes before resolving directories, so invalid scope values cannot produce ambiguous paths or undefined path joins.
+   - Agent memory listings now filter out unsafe markdown filenames already present on disk, preventing malformed local state from being surfaced as usable agent types.
+   - Regression coverage proves normal project-scoped agent memory still reads/writes/deletes atomically, unsafe agent names and invalid scopes fail before path composition, and unsafe filenames are excluded from listings.
+
+116. Hardened extension-definition naming contracts:
+   - Added a shared extension-name boundary for product extension surfaces, preserving common alphanumeric, underscore, dash, and dot names while rejecting empty values, whitespace-padded names, path separators, traversal-like aliases, control characters, and oversized identifiers.
+   - Plugin registration and plugin manifests now validate plugin names and versions, require manifest names to match their owning plugin directories, and keep plugin entry containment checks intact so a plugin directory cannot register itself under an unrelated runtime identity.
+   - Command, agent, Claude-compatible custom-agent, skill, and runtime registry paths now validate names before inserting definitions into maps or exposing them as invocable runtime capabilities, preventing malformed local configuration from becoming durable UI, lookup, or permission state.
+   - Custom tool definitions now validate runtime names, inferred file basenames, explicit exported tool names, and multi-export names before they enter provider tool schemas, keeping model-facing tool names inside provider-compatible identifier boundaries.
+   - Regression coverage proves safe existing MiMo compatibility paths still load while unsafe plugin names, manifest mismatches, command names, agent names, Claude-compatible agent types, skill names/aliases, and custom tool names fail with explicit diagnostics.
+
+117. Hardened provider-facing tool schema naming boundaries:
+   - Tool names are now validated again at every provider-facing schema exit, including `ToolRegistry.toApiFormat()`, the legacy Anthropic `toolsToAPISchema()` adapter, and the OpenAI-compatible and Anthropic-compatible provider stream builders.
+   - Provider request builders now validate historical assistant `tool_use` names before replaying them as OpenAI `tool_calls` or Anthropic tool-use history, so damaged persisted conversations cannot send malformed tool identifiers back to providers on the next turn.
+   - `ToolRegistry.register()` and `ToolRegistry.alias()` now reject unsafe runtime tool names and aliases before they can become lookup, permission, or UI state.
+   - MCP dynamic tool conversion now validates both MCP server names and MCP tool names before composing `mcp__server__tool` provider names, keeping third-party MCP servers inside the same model-facing naming contract.
+   - Regression coverage proves unsafe tool names fail before provider fetch/API calls, unsafe historical tool-use names fail before replay, unsafe MCP server/tool names fail before exposure, and safe existing core/MCP/custom tool names remain compatible.
+
+118. Hardened provider tool-use id boundaries:
+   - Added a shared `tool_use_id` contract for provider/tool-call identifiers, preserving normal OpenAI/Anthropic ids such as `call_x`, `toolu_x`, dotted ids, and colon-scoped workflow-style ids while rejecting empty, whitespace-padded, path-like, control-character, and oversized values.
+   - Legacy Anthropic and multi-provider request builders now validate historical assistant `tool_use.id` and user `tool_result.tool_use_id` fields before replaying conversations, preventing damaged persisted transcripts from sending malformed provider tool-call references.
+   - Anthropic-compatible stream adapters now validate provider-emitted `tool_use` ids and names before forwarding `tool_use_start` events into runtime history.
+   - OpenAI-compatible stream adapters now validate streamed `tool_calls[].id` and function names before yielding tool-start events or recording final assistant `tool_use` blocks, so malformed provider chunks fail explicitly instead of becoming durable agent state.
+   - Regression coverage proves unsafe historical tool-use ids, unsafe tool-result ids, unsafe streamed OpenAI-compatible tool ids, and unsafe streamed OpenAI-compatible tool names all fail before provider replay, tool execution, or transcript persistence.
+
+119. Hardened tool orchestration input boundaries:
+   - `runTools()` now treats incoming `tool_use` blocks as untrusted runtime input, requiring the top-level block list to be an array before any batching, permission checks, lookup, or execution begins.
+   - Tool orchestration now validates every tool-use id with the shared provider/tool-call id contract and every tool name with the shared provider-facing tool-name contract, closing bypass paths through tests, embedded runtimes, sub-agents, or future callers that invoke the orchestrator directly.
+   - Tool input payloads must now be plain objects before permission checks or tool dispatch, matching provider tool-argument semantics and preventing arrays, nulls, strings, or other malformed shapes from reaching tool safety logic.
+   - Regression coverage proves malformed tool-use lists, unsafe tool-use ids, unsafe tool names, and non-object inputs fail before tool lookup, permission checks, or execution.
+
+120. Hardened query parser tool-use boundaries:
+   - `query()` now validates streamed `tool_use_start` ids with the shared provider/tool-call id contract before recording tool-use state, preventing malformed provider chunks from becoming assistant-message history.
+   - `query()` now validates streamed tool names with the shared provider-facing tool-name contract before yielding runtime tool-start events or building assistant `tool_use` blocks.
+   - Parsed tool arguments must now be objects before assistant messages are constructed, so arrays, nulls, strings, and other malformed argument shapes fail before `QueryEngine` or `AgentLoop` can append an invalid tool-use turn.
+   - Regression coverage proves unsafe streamed ids, unsafe streamed names, and non-object streamed arguments are rejected before assistant message construction.
+
+121. Hardened TUI session export path boundaries:
+   - TUI `/export` now resolves explicit output paths from the active workspace and validates them through the shared filesystem safety boundary before writing session JSON.
+   - Export targets outside the workspace, including paths that escape through the real-path/symlink safety check, now fail through the existing TUI command-error path instead of writing arbitrary local files.
+   - The default export path and normal workspace-contained export paths remain compatible.
+   - Regression coverage proves workspace-contained exports still write recoverable session JSON while workspace-external export paths are rejected without creating files.
+
+122. Hardened TUI user-command write durability:
+   - TUI `/export` now writes session JSON through the shared `atomicWriteFile()` fsync/rename path instead of direct overwrite, matching the rest of the session export durability model.
+   - TUI `/init` now creates `AGENTS.md` through the same atomic write path, so interrupted initialization cannot leave partial project guidance files behind.
+   - The TUI command dispatcher now awaits `/init`, preserving the existing async command-error boundary if the atomic write fails.
+   - Regression coverage proves both TUI session export and `AGENTS.md` initialization complete without leftover temporary files.
+
+123. Consolidated synchronous atomic-write durability:
+   - The shared `src/memory/atomicWrite.mjs` helper now provides `atomicWriteFileSync()`, using the same temp-file, fsync, rename, directory-fsync, and cleanup contract as the existing async writer.
+   - Hook settings saves now use the shared synchronous atomic writer, so `.chovy-code/settings.json` updates cannot leave partial hook configuration files after interrupted writes.
+   - Agent memory, team config/mailbox, and feature-flag cache persistence now reuse the shared sync writer instead of maintaining duplicate local implementations, reducing durability drift across state surfaces.
+   - Regression coverage proves sync atomic replacement leaves no temporary files behind, hook settings save atomically without temp leftovers, and existing agent-memory, feature-flag, team-system, and state-durability behaviors remain compatible.
+
+124. Hardened coordinator transcript initialization failures:
+   - `Coordinator._runOne()` now treats worker transcript directory creation and initial transcript writes as part of the worker failure boundary instead of letting filesystem errors escape the batch dispatcher.
+   - When transcript initialization fails, the worker actor is marked `failed`, a `coordinator:worker:error` event is published, and the caller receives a failed task notification with the diagnostic instead of leaving the actor stuck in `running` state.
+   - The coordinator now avoids invoking `runAgent()` after transcript initialization failure, preventing model work from continuing when durable worker evidence cannot be initialized.
+   - Regression coverage proves a blocked transcript root returns a failed worker result, preserves registry state, emits the error event, and does not call the injected agent runner.
+
+125. Hardened REPL session export path boundaries:
+   - REPL `/export` now resolves explicit output paths from the active workspace and validates them through the shared filesystem safety boundary before writing markdown exports.
+   - Workspace-external export targets are rejected before `atomicWriteFile()` runs, matching the TUI export boundary and preventing interactive REPL commands from writing arbitrary local files.
+   - Default exports and normal workspace-contained explicit paths remain compatible and continue using the atomic write path.
+   - Regression coverage proves workspace-contained REPL exports succeed without temporary file leftovers while workspace-external export paths are rejected without creating files.
+
+126. Hardened coordinator transcript append diagnostics:
+   - Coordinator worker transcript streaming now wraps append I/O failures with an explicit `transcript append failed` diagnostic while preserving ordinary agent/provider runtime errors as their original messages.
+   - Mid-stream transcript write failures now persist the worker and actor as `failed`, publish `coordinator:worker:error`, and prevent a later completion event from incorrectly reporting success.
+   - Regression coverage proves append failures after transcript initialization are surfaced through the task result, actor registry state, and worker error event.
+
+127. Hardened daemon log startup boundary:
+   - `Daemon.start()` now validates the log target before spawning a detached background process, rejecting directory targets and non-appendable files with an explicit `Daemon log file is not appendable` diagnostic.
+   - The daemon still creates missing pid/log parent directories and keeps pid writes on the shared atomic path, but it no longer reports a daemon as started when its durable log stream cannot be opened.
+   - Regression coverage proves a non-appendable log target fails before `spawnImpl()` is invoked, preventing orphaned background processes with silently lost logs.
+
+128. Hardened SpawnManager transcript observability:
+   - `SpawnManager` actor transcripts now record `tool_use_start` and `tool_result` events, matching the coordinator worker transcript surface instead of persisting only text deltas.
+   - Actor transcript append failures now go through the same `transcript append failed` diagnostic path for text and tool events, so failed transcript writes cannot be followed by a misleading completed actor state.
+   - Regression coverage proves tool-use and tool-result entries are written to actor transcripts and that mid-stream append failures persist the actor and result as `failed`.
+
+129. Hardened ConversationStore disk deletion diagnostics:
+   - `ConversationStore.deleteFromDisk()` now preserves its idempotent `false` result for missing files while surfacing non-missing filesystem failures as explicit `Failed to delete conversation file` diagnostics.
+   - Wrapped delete errors include the target path, original error code, and `cause`, so REPL/TUI/session cleanup callers can distinguish ordinary already-deleted conversations from permission, directory, or storage failures.
+   - Regression coverage proves a blocked conversation JSON path rejects with structured diagnostic details instead of silently returning `false`.
+
+130. Hardened FileSnapshot cleanup diagnostics:
+   - Snapshot retention cleanup now treats missing backup files as recoverable damaged state while still removing metadata, but non-missing delete failures surface as explicit `Failed to cleanup snapshot ...` diagnostics.
+   - Wrapped cleanup errors include the snapshot id, target path, original error code, and `cause`, so retention-policy failures caused by permissions, directories, or storage faults are no longer silently ignored.
+   - Regression coverage proves a blocked old snapshot backup path rejects during retention cleanup with structured diagnostic details instead of leaving cleanup failure invisible.
+
+131. Hardened daemon stop pid cleanup diagnostics:
+   - `Daemon.stop()` now preserves missing-pid compatibility while surfacing non-missing pid-file cleanup failures as explicit `Failed to remove pid daemon file` diagnostics.
+   - Wrapped stop cleanup errors include the pid-file path, original error code, and `cause`, so callers are no longer told a daemon stopped cleanly while stale or blocked pid state remains on disk.
+   - Regression coverage proves a pid file that becomes non-removable during stop rejects with structured diagnostic details instead of returning `{ stopped: true }`.
+
+132. Hardened Worktree automatic cleanup diagnostics:
+   - `Worktree._cleanupOldWorktrees()` now continues attempting every expired or excess cleanup candidate, but no longer silently ignores failures from individual `remove()` calls.
+   - Automatic cleanup failures are aggregated into a structured error with per-worktree `worktreeId`, `reason`, `path`, original error code, and `cause`, so stale worktrees cannot accumulate invisibly after a create path appears successful.
+   - Regression coverage proves cleanup attempts continue after one expired worktree fails and that the final error reports the failed worktree with structured diagnostic details.
+
+133. Hardened Dream/Distill signal collection diagnostics:
+   - `DreamManager` no longer treats memory-header or conversation-store collection failures as an empty signal set, preventing a damaged state layer from being reported as a successful no-op consolidation pass.
+   - `DreamManager` also preserves missing existing `MEMORY.md` compatibility while surfacing non-missing read failures, so unreadable prior memory is not silently replaced as if the project had no durable history.
+   - `DistillManager` now wraps conversation collection failures with explicit `Failed to collect distill conversation signals` diagnostics and supports an injected conversation store for deterministic boundary testing.
+   - Regression coverage proves Dream and Distill surface conversation-store failures, Dream surfaces existing-memory read failures, and managers leave status non-running instead of returning misleading empty-input success.
+
+134. Hardened SpawnManager terminal-status persistence diagnostics:
+   - `SpawnManager` foreground runs no longer report a sub-agent as completed, failed, or cancelled when the terminal actor status cannot be persisted to `ActorRegistry`.
+   - Terminal status persistence failures are wrapped with actor id, session id, target status, original error code, and `cause`, giving callers an explicit `statusPersistenceError` result instead of leaving registry state silently stale.
+   - Regression coverage proves a run that produces output but loses the final `completed` status write returns `failed` with a `Failed to persist actor ... status "completed"` diagnostic.
+
+135. Hardened Compose artifact recovery diagnostics:
+   - `ComposeRun.loadArtifact()` now preserves missing-artifact compatibility by returning `null` for `ENOENT`, but no longer hides non-missing artifact read failures behind the same `null` value.
+   - Existing but unreadable artifact paths now throw `Failed to read compose artifact ...` with the artifact path, original error code, and `cause`, so recovery surfaces can distinguish absent runs from damaged persisted artifacts.
+   - Regression coverage proves missing Compose artifacts still return `null` while a blocked `spec.md` artifact path rejects with structured diagnostic details.
+
+136. Hardened CLAUDE.md context and REPL init path diagnostics:
+   - `readClaudeMd()` now preserves missing-file compatibility for absent root or nested `CLAUDE.md` files, but surfaces non-missing read failures with an explicit `Failed to read CLAUDE.md context ...` diagnostic and original `cause`.
+   - REPL `/init` now inspects `CLAUDE.md` with `stat()` before writing, rejects existing non-file paths, and no longer treats permission/path inspection failures as if the prompt file were simply missing.
+   - Regression coverage proves missing prompt files still produce empty context, readable root/nested prompt files are included, directory-backed `CLAUDE.md` paths reject with path diagnostics, and `/init` creates missing files atomically without temp leftovers.
+
+137. Hardened SpawnManager turn-start persistence diagnostics:
+   - `SpawnManager` foreground runs now treat the actor turn-start write as a required persistence boundary instead of silently continuing when `ActorRegistry.updateTurn()` fails.
+   - Turn-start persistence failures are wrapped with actor id, session id, original error code, and `cause`, then persisted as a failed actor state before any sub-agent runner is invoked.
+   - Regression coverage proves a turn-start persistence failure returns a failed result with `turnPersistenceError`, records the actor as failed, and does not call the injected sub-agent runner.
+
 ## Verification Evidence
 
 - `npm run verify` passes, including syntax checks, `.env.example` secret checks, package metadata checks, full tests, dependency audit, provider smoke, install smoke, and package dry-run validation.
@@ -649,16 +846,16 @@ This document records the current product-hardening audit against `D:/Desktop/Mi
 - `node scripts/provider-smoke.mjs --live --model minimax/MiniMax-M2.7 --attempts 5` passes with the configured `MINIMAX_API_KEY`, proving the MiniMax OpenAI-compatible endpoint, official MiniMax 2.7 model id, streaming adapter, and think-tag filtering work end-to-end.
 - `node scripts/provider-smoke.mjs --live --attempts 5` passes without an explicit `--model`, proving the project `mimocode.json` default now routes automatic live smoke to `minimax/MiniMax-M2.7` instead of whichever provider key appears first.
 - `node scripts/provider-smoke.mjs --matrix --attempts 5` currently proves MiniMax in matrix mode but fails overall because the configured MiMo Anthropic-compatible key returns `429 quota exhausted`; Anthropic, DeepSeek, GLM, and Kimi are skipped without keys in non-strict mode. This is external provider/account readiness evidence, not a local regression.
-- `node scripts/provider-smoke.mjs --matrix --strict --attempts 5` currently remains a market-release gate for the full advertised provider matrix because MiMo quota must be restored and Anthropic, DeepSeek, GLM, and Kimi still require valid release keys.
+- `node scripts/provider-smoke.mjs --matrix --strict --attempts 5` currently remains a market-release gate for the full advertised provider matrix: MiniMax passes, MiMo Anthropic-compatible still returns `429 quota exhausted` across 5 attempts, and Anthropic, DeepSeek, GLM, and Kimi still require valid release keys.
 - The OpenAI-compatible `mimo/mimo-v2.5-pro` live smoke is not validated: one run returned extra text after `OK`, and a later event-level check produced only `message_complete` without `text_delta`. Treat that endpoint as requiring provider/adapter follow-up before advertising it as release-supported.
 - Provider resolution tests prove default MiMo routing now chooses the validated `mimo_anthropic` endpoint while preserving explicit `mimo/...` access to the OpenAI-compatible endpoint.
 - `scripts/install-smoke.mjs` confirms installed package bins are runnable from a tarball install.
 - `node --test src\query\QueryEngine.test.mjs src\memory\__tests__\sharedManager.test.mjs` reports 9 passing tests across 2 suites, proving the new goal-judge error event and shared memory lifecycle coverage.
 - `node --test src\setup\envCheck.test.mjs src\git\syncGit.test.mjs` reports 6 passing tests across 2 suites, proving argv-safe Git metadata collection and startup Git diagnostic coverage.
-- The current suite reports 923 tests passing and 2 Windows-specific skipped tests across 160 suites, 0 failing after the permission alias, state-durability, Compose atomic-write, PPT atomic-output, SpawnManager transcript-failure, malformed OpenAI-compatible tool-argument, remote MCP transport-boundary, MCP compatibility-loader, runtime MCP manager config diagnostics, legacy project-config, team mailbox/config, Worktree metadata, FileSnapshot metadata/backup, config file-reference and environment-reference diagnostics, database migration runner diagnostics, selective memory recall diagnostics, QueryEngine context-load observability, QueryEngine goal-judge observability, shared memory manager lifecycle, startup Git metadata diagnostics, persisted-state damage, session-import, share file integrity, memory-file I/O boundary, SessionStore JSON-column, ActorStore tool-metadata, ConversationStore load-diagnostic, agent-memory I/O, SQLiteStorage diagnostic, skill-loading diagnostic, plugin-loading diagnostic, project-detection diagnostic, Claude-compatible custom-agent loading diagnostic, MiniMax think-tag filtering, provider-smoke config-model precedence, hook configuration/snapshot diagnostic, startup file watcher diagnostic, general FileWatcher runtime, formatter/LSP executable-probe, LSPClient lifecycle/protocol, command/agent loader diagnostic, rules/custom-instruction loader diagnostic, Config/TODO tool durability, context recovery diagnostic, and custom tool loading diagnostic regressions.
-- New tests cover provider-level multi-tool streaming, query-level aggregation, AgentLoop parity, orchestration abort handling, and BashTool shell/abort behavior.
+- The current suite reports 1030 tests passing and 2 Windows-specific skipped tests across 165 suites, 0 failing after the permission alias, state-durability, Compose atomic-write, Compose artifact-recovery diagnostics, CLAUDE.md context and REPL init path diagnostics, PPT atomic-output, SpawnManager transcript-failure, SpawnManager tool transcript observability, SpawnManager terminal-status persistence diagnostics, SpawnManager turn-start persistence diagnostics, coordinator transcript-initialization failure, coordinator transcript-append failure, daemon log startup-boundary, daemon stop pid-cleanup diagnostics, ConversationStore disk-delete diagnostics, FileSnapshot cleanup diagnostics, Dream/Distill signal-collection diagnostics, malformed OpenAI-compatible tool-argument, provider-facing tool schema naming, provider tool-use id naming, tool orchestration input-boundary, query parser tool-use boundary, TUI export path-boundary, REPL export path-boundary, TUI command atomic-write durability, shared synchronous atomic-write durability, remote MCP transport-boundary, MCP compatibility-loader, runtime MCP manager config diagnostics, legacy project-config, team mailbox/config, Worktree metadata/path-boundary, Worktree automatic cleanup diagnostics, FileSnapshot metadata/backup/path-boundary, session-memory path-boundary, agent-memory filename-boundary, extension-definition naming, config file-reference and environment-reference diagnostics, database migration runner diagnostics, selective memory recall diagnostics, QueryEngine context-load observability, QueryEngine goal-judge observability, shared memory manager lifecycle, startup Git metadata diagnostics, persisted-state damage, session-import, full session export/import recovery, session database startup migration and constraint restoration, actor/task/memory database migration and startup-boundary restoration, share file integrity, memory-file I/O boundary, SessionStore JSON-column, ActorStore tool-metadata, ConversationStore load/id/delete/atomicity diagnostics, feature-flag write-contract diagnostics, agent-memory I/O, SQLiteStorage diagnostic, skill-loading diagnostic, plugin-loading diagnostic, project-detection diagnostic, Claude-compatible custom-agent loading diagnostic, MiniMax think-tag filtering, provider-smoke config-model precedence, hook configuration/snapshot diagnostic, startup file watcher diagnostic, general FileWatcher runtime, formatter/LSP executable-probe, LSPClient lifecycle/protocol, command/agent loader diagnostic, rules/custom-instruction loader diagnostic, Config/TODO tool durability, context recovery diagnostic, long-session turn-boundary, atomic session-fork, TUI branch persistence ordering, TUI save persistence ordering, TUI async command-error rendering, and custom tool loading diagnostic regressions.
+- New tests cover provider-level multi-tool streaming, query-level aggregation, QueryEngine and AgentLoop parity, orchestration abort handling, tool orchestration input validation, query parser rejection of malformed streamed tool-use ids/names/arguments before assistant message construction, TUI export workspace path enforcement, REPL export workspace path enforcement, REPL init path diagnostics, CLAUDE.md context loading diagnostics, TUI command atomic writes without temp leftovers, shared synchronous atomic writes without temp leftovers, hook settings atomic saves without temp leftovers, coordinator transcript initialization failures without running workers, coordinator transcript append failures with persisted worker failure state, SpawnManager tool transcript persistence and append-failure state, SpawnManager terminal-status persistence diagnostics, SpawnManager turn-start persistence diagnostics, Compose artifact recovery diagnostics, daemon log appendability failures before spawning, daemon pid-cleanup failure diagnostics during stop, ConversationStore non-missing disk-delete failure diagnostics, FileSnapshot retention cleanup failure diagnostics, Worktree automatic cleanup failure diagnostics, Dream/Distill conversation signal collection diagnostics, Dream existing-memory read diagnostics, and BashTool shell/abort behavior.
 - BashTool tests cover command-boundary read-only/concurrency classification, shell resolution, startup failure handling, timeout behavior, abort-before-start behavior, output-limit termination, shell metadata, and exit-code metadata.
-- Provider retry tests cover controlled pre-output stream creation retry, disabled SDK-internal retry policy, 401 no-retry behavior, OpenAI-compatible abort signal propagation, Retry-After delay parsing, and cancellable retry waits.
+- Provider retry and schema-boundary tests cover controlled pre-output stream creation retry, disabled SDK-internal retry policy, 401 no-retry behavior, OpenAI-compatible abort signal propagation, Retry-After delay parsing, cancellable retry waits, unsafe OpenAI-compatible and Anthropic-compatible tool schema names before provider requests, unsafe historical tool-use names before provider replay, unsafe historical tool-use ids and tool-result ids before replay, and unsafe streamed OpenAI-compatible tool ids/names before recording tool calls.
 - FileRead tests cover streaming bounded reads, product limit clamping, binary-file rejection, parent-signal cancellation, scan-budget truncation, and long-line output shortening.
 - Grep/Glob tests cover shell-looking grep patterns that must not execute as commands, workspace-contained search roots, max-result clamping, bounded returned file lists, and truncation metadata.
 - Grep tests also cover restricted process-spawn environments by requiring fallback to bounded JavaScript search when `rg`/`grep` cannot start.
@@ -669,7 +866,7 @@ This document records the current product-hardening audit against `D:/Desktop/Mi
 - Formatter execution tests cover unsafe Windows shell fallback rejection, missing executable probe rejection, and fallback preservation for ordinary spaced paths.
 - CommandTemplate tests cover read-only shell output injection, default blocking of unknown/write-like commands, unsafe compound command blocking, command-count limits, and command-length limits.
 - Shell tests cover safe executable lookup, argv-based synchronous shell startup, output truncation, and process tracking cleanup.
-- MCP tests cover local command/env boundary validation, oversized request rejection, stdout-buffer overflow handling, pending-request cleanup, explicit remote-transport rejection, and compatibility with MiMo MCP config normalization.
+- MCP tests cover local command/env boundary validation, oversized request rejection, stdout-buffer overflow handling, pending-request cleanup, explicit remote-transport rejection, unsafe MCP server/tool names before provider-facing conversion, and compatibility with MiMo MCP config normalization.
 - Hook and watcher tests cover command hook input bounds, command output truncation, HTTP hook input bounds, HTTP response truncation, non-string header tolerance, environment header interpolation, hook config parse diagnostics, hook settings save-preservation, hook snapshot parse diagnostics, startup warning propagation, startup watcher start diagnostics, startup watcher callback isolation, startup watcher status diagnostics, general FileWatcher initial scans, add/change/unlink events, watch-start diagnostics, runtime error diagnostics, optional error listeners, and singleton reset cleanup.
 - ProactiveAgent tests cover resolved-shell background execution, child-process cancellation, output-limit truncation, timeout handling, and invalid command rejection.
 - TUI ShellExecutor tests cover resolved-shell execution, output-limit truncation, timeout handling, interrupt handling, invalid command rejection, and user-visible truncation formatting.
@@ -684,24 +881,28 @@ This document records the current product-hardening audit against `D:/Desktop/Mi
 - Persisted-memory soak tests cover SQLite-backed large project/global memory reload, category-aware context retention, and legacy markdown path containment under the target project.
 - Durable-write tests cover atomic replacement, fsync-backed file replacement, checkpoint/memory markdown persistence, and repeated manager-level overwrites.
 - Sub-agent cancellation tests cover signal propagation from coordinator tooling to workers, cancelled actor persistence, completed/failed terminal status semantics, orphan recovery failure marking, stable workflow run IDs, and background manager cleanup.
-- Dream/Distill tests cover successful no-op behavior for genuinely empty inputs, failure instead of fake completion when inputs exist without a configured LLM, invalid JSON rejection, and tool-level `isError` propagation.
+- Dream/Distill tests cover successful no-op behavior for genuinely empty inputs, failure instead of fake completion when inputs exist without a configured LLM, invalid JSON rejection, conversation signal collection diagnostics, Dream existing-memory read diagnostics, and tool-level `isError` propagation.
 - Generated asset tests cover atomic `MEMORY.md`, `SKILL.md`, and `TODO.md` writes with no temporary files left after successful writes.
-- State durability tests cover atomic credentials, conversation store atomic writes, missing conversation directories, malformed conversation JSON, invalid conversation shapes, command history, JSON storage, SQLite storage diagnostics, TUI config, default rules writes, explicit Worktree metadata corruption failures, explicit FileSnapshot metadata/backup corruption failures, share checksum/integrity failures, unsafe share ID rejection, malformed share JSON, invalid nested share message/part shapes, share import restoration, explicit memory/notes/checkpoint/task-progress I/O failures, and explicit agent-memory file/listing I/O failures without losing missing-file compatibility, including isolated state directories for test and embedded runtimes.
-- Compatibility and loader tests cover `.mimocode` command/agent/skill precedence, missing command/agent directories, existing command/agent path diagnostics, malformed command/agent source diagnostics, malformed `SKILL.md` files, and invalid skill source paths while preserving compatibility for skill folders without `SKILL.md`.
-- Plugin tests cover local plugin hook execution, project plugin loading from configured `cwd`, malformed manifest diagnostics, missing entry diagnostics, and rejection of manifest entry paths that escape the plugin directory.
+- State durability tests cover atomic credentials, conversation store atomic writes, missing conversation directories, malformed conversation JSON, invalid conversation shapes, unsafe/mismatched conversation ids, atomic conversation load failure behavior, deleted conversation disk-file removal, non-missing conversation disk-delete failure diagnostics, FileSnapshot retention cleanup failure diagnostics, command-history damage preservation, JSON storage, SQLite storage diagnostics, TUI config, default rules writes, explicit Worktree metadata corruption, automatic cleanup diagnostics, and path-boundary failures, explicit FileSnapshot metadata/backup corruption and path-boundary failures, session-memory checkpoint/notes/task-progress path-boundary failures, agent-memory name/scope/listing path-boundary failures, share checksum/integrity failures, unsafe share ID rejection, malformed share JSON, invalid nested share message/part shapes, share import restoration, explicit memory/notes/checkpoint/task-progress I/O failures, and explicit agent-memory file/listing I/O failures without losing missing-file compatibility, including isolated state directories for test and embedded runtimes.
+- Compatibility and loader tests cover `.mimocode` command/agent/skill precedence, missing command/agent directories, existing command/agent path diagnostics, malformed command/agent source diagnostics, unsafe command/agent/skill naming diagnostics, malformed `SKILL.md` files, and invalid skill source paths while preserving compatibility for skill folders without `SKILL.md`.
+- Plugin tests cover local plugin hook execution, project plugin loading from configured `cwd`, malformed manifest diagnostics, unsafe runtime plugin names, manifest-name mismatch rejection, missing entry diagnostics, and rejection of manifest entry paths that escape the plugin directory.
 - Project tests cover Node project metadata detection, malformed and invalid-shape `package.json` failures, explicit project traversal failure diagnostics, and legacy project config compatibility/error handling.
-- Session tests cover SessionStore JSON-column corruption diagnostics for sessions, messages, message parts, file history, and worktrees, structured file-history/worktree metadata returns, plus preservation of existing message `error`/`metadata` JSON during usage-only updates.
-- ActorStore tests cover structured actor tool metadata round-tripping and corrupt `actors.tools` diagnostics that include actor id, session id, and database path.
+- Session tests cover SessionStore JSON-column corruption diagnostics for sessions, messages, message parts, file history, and worktrees, structured file-history/worktree metadata returns, preservation of existing message `error`/`metadata` JSON during usage-only updates, production startup migration of old local session database schemas, atomic fork rollback, fork lineage/message metadata preservation, complete session export/import recovery, side-table message-id remapping, and malformed side-table import rejection.
+- ActorStore tests cover structured actor tool metadata round-tripping, corrupt `actors.tools` diagnostics that include actor id, session id, and database path, production startup migration of old actor tables back to the composite-key constrained schema, direct-store database directory startup diagnostics, and repeated close idempotency.
+- TaskStore tests cover task/event CRUD plus production startup migration of old task/event tables, including legacy event rows without an autoincrement id, restored task/event constraints, duplicate-key rejection, post-migration child-task event writes, direct-store database directory startup diagnostics, and repeated close idempotency.
+- MemoryStore tests cover CRUD, category/project/global search, access tracking, FTS5 indexing, FTS rebuild reconciliation, production startup migration of old memory tables, restored memory constraints, old/fresh memory discoverability through FTS after migration, and direct-store database directory startup diagnostics.
 - Team system tests cover isolated team state directories, atomic team/mailbox writes, malformed mailbox preservation, and path traversal rejection for team and mailbox names.
-- Orchestration durability tests cover atomic actor/coordinator transcript initialization, daemon pid writes, and successful Compose artifact writes without leftover temporary files.
+- Orchestration durability tests cover atomic actor/coordinator transcript initialization, daemon pid writes, successful Compose artifact writes without leftover temporary files, and explicit Compose artifact recovery diagnostics.
 - PPT output durability is covered by the shared temp-writer regression and a `chovy-ppt` smoke run that creates a real `.pptx` in a temporary directory without leftover temp files.
 - CLI tests cover explicit command-line model/mode precedence over config defaults and JSONL preflight error stability.
 - ConfigLoader tests cover successful relative `{file:...}` secret resolution and explicit failure when referenced config files are missing or unreadable.
 - Actor tests cover long-running `SpawnManager` cancellation, signal abort delivery, safe background cleanup, no-provider failure reporting, and transcript initialization failure reporting.
 - TUI runtime and layout tests cover terminal abort/context/max-turn handling plus full-screen abort/error failure rendering, so interrupted or failed turns are not shown as successful completions.
 - REPL runtime rendering tests cover terminal engine status, compaction failure warnings, goal-continuation notices, and cancelled worker status output.
+- Long-session turn-boundary tests cover complete tool-using turn deletion, recent-turn compaction without orphaned tool results, compact summaries kept out of mutable runtime history, SessionRuntimeBridge synthetic-summary de-duplication, REPL/TUI editable-history parity, REPL history-edit persistence, REPL real-session branching, TUI branch persistence ordering, TUI save persistence ordering, TUI export path-boundary rejection, TUI command atomic-write durability, and TUI async command-error rendering.
 - SSH, Voice, Daemon, and Clipboard tests cover argv-safe process boundaries, local validation, timeout/output limits, daemon pid lifecycle, and clipboard candidate fallback.
-- Package validation reports 300 product-facing files only, required release files present, and no forbidden paths, test files, test directories, or internal external-audit artifacts.
+- Tool registry and custom tool tests cover unsafe runtime tool names and aliases, unsafe explicit API tool-list conversion, runtime custom tool-name validation, module-export tool-name validation, missing source compatibility, malformed module diagnostics, invalid handler diagnostics, structured output preservation, and input validation.
+- Package validation reports 302 product-facing files only, required release files present, and no forbidden paths, test files, test directories, or internal external-audit artifacts.
 
 ## Next Deep Refactor Plan
 

@@ -3,6 +3,7 @@ import { existsSync } from 'fs'
 import { EventEmitter } from 'events'
 import { isAbsolute, join, relative, resolve } from 'path'
 import { pathToFileURL } from 'url'
+import { assertSafeExtensionName } from '../utils/extensionNames.mjs'
 
 export const HOOK_NAMES = {
   MESSAGE_BEFORE: 'message.before',
@@ -52,13 +53,16 @@ export class PluginRegistry extends EventEmitter {
   }
 
   async register(plugin) {
-    if (this.plugins.has(plugin.name)) {
-      console.warn(`[Plugin] Plugin "${plugin.name}" already registered, skipping`)
-      return false
+    if (!plugin || typeof plugin !== 'object') {
+      throw new Error('[Plugin] Invalid plugin: plugin must be an object')
+    }
+    assertSafeExtensionName(plugin.name, 'Plugin name')
+    if (typeof plugin.version !== 'string' || plugin.version.trim() === '') {
+      throw new Error(`[Plugin] Invalid plugin "${plugin.name}": version must be a non-empty string`)
     }
 
-    if (!plugin.name || !plugin.version) {
-      console.error('[Plugin] Invalid plugin: missing name or version')
+    if (this.plugins.has(plugin.name)) {
+      console.warn(`[Plugin] Plugin "${plugin.name}" already registered, skipping`)
       return false
     }
 
@@ -193,6 +197,13 @@ export class PluginRegistry extends EventEmitter {
 
     if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
       throw new Error(`[Plugin] ${label} manifest for "${entry}" at ${pluginJson} must be an object`)
+    }
+    assertSafeExtensionName(manifest.name, `Plugin manifest name for "${entry}"`)
+    if (manifest.name !== entry) {
+      throw new Error(`[Plugin] ${label} manifest name "${manifest.name}" must match directory "${entry}"`)
+    }
+    if (typeof manifest.version !== 'string' || manifest.version.trim() === '') {
+      throw new Error(`[Plugin] ${label} manifest for "${entry}" at ${pluginJson} must define a non-empty version`)
     }
 
     const entryFile = manifest.main || 'index.mjs'

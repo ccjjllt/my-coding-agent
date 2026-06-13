@@ -83,6 +83,27 @@ test('SessionRuntimeBridge persists compact summaries separately from live messa
   }
 })
 
+test('SessionRuntimeBridge does not persist synthetic compact summary as an editable turn', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'chovy-session-'))
+  const cwd = join(root, 'workspace')
+  const bridge = createBridge(root, cwd)
+
+  try {
+    const session = bridge.start({ title: 'Synthetic Summary Test' })
+    bridge.saveMessages([
+      { type: 'user', role: 'user', content: [{ type: 'text', text: '[Summary]\nolder conversation summary' }] },
+      { type: 'user', role: 'user', content: [{ type: 'text', text: 'tail message' }] },
+    ], session.id, { compactSummary: 'older conversation summary', model: 'test-model' })
+
+    const restored = bridge.loadMessages(session.id)
+    assert.equal(restored.compactSummary, 'older conversation summary')
+    assert.deepEqual(restored.messages.map(message => message.content[0].text), ['tail message'])
+  } finally {
+    bridge.close()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('SessionRuntimeBridge requires a source when forking', async () => {
   const root = await mkdtemp(join(tmpdir(), 'chovy-session-'))
   const cwd = join(root, 'workspace')

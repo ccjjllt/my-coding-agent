@@ -3,6 +3,7 @@
 // ============================================================
 
 import Anthropic from '@anthropic-ai/sdk'
+import { assertSafeToolName, assertSafeToolUseId } from '../utils/extensionNames.mjs'
 
 /**
  * 创建 Anthropic 客户端
@@ -15,11 +16,27 @@ export function createClient(apiKey) {
  * 将工具定义转为 API 格式
  */
 export function toolsToAPISchema(tools) {
-  return tools.map(tool => ({
-    name: tool.name,
-    description: tool.description,
-    input_schema: tool.inputSchema,
-  }))
+  return tools.map(tool => {
+    assertSafeToolName(tool?.name, 'Tool name')
+    return {
+      name: tool.name,
+      description: tool.description,
+      input_schema: tool.inputSchema,
+    }
+  })
+}
+
+function assertSafeToolUseHistory(messages) {
+  for (const msg of messages || []) {
+    for (const block of msg.content || []) {
+      if (block?.type === 'tool_use') {
+        assertSafeToolUseId(block.id, 'Tool use history id')
+        assertSafeToolName(block.name, 'Tool use history name')
+      } else if (block?.type === 'tool_result') {
+        assertSafeToolUseId(block.tool_use_id, 'Tool result history id')
+      }
+    }
+  }
 }
 
 /**
@@ -35,6 +52,7 @@ export async function* streamQuery({
   maxTokens = 8192,
   signal,
 }) {
+  assertSafeToolUseHistory(messages)
   const apiTools = toolsToAPISchema(tools)
 
   const stream = await client.messages.stream({
@@ -59,6 +77,8 @@ export async function* streamQuery({
         if (event.content_block.type === 'text') {
           yield { type: 'text_start', data: { text: '' } }
         } else if (event.content_block.type === 'tool_use') {
+          assertSafeToolUseId(event.content_block.id, 'Provider tool use id')
+          assertSafeToolName(event.content_block.name, 'Provider tool use name')
           yield {
             type: 'tool_use_start',
             data: {

@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'fs'
 import { readdir, readFile, writeFile } from 'fs/promises'
 import { join } from 'path'
 import { tmpdir } from 'os'
-import { atomicWriteFile, atomicWriteWithTempFile } from '../atomicWrite.mjs'
+import { atomicWriteFile, atomicWriteFileSync, atomicWriteWithTempFile } from '../atomicWrite.mjs'
 
 describe('atomicWriteFile', () => {
   it('replaces an existing file and leaves no temporary files behind', async () => {
@@ -36,6 +36,21 @@ describe('atomicWriteFile', () => {
       assert.match(tempPathSeen, /\.tmp\.pptx$/)
       assert.equal(await readFile(filePath, 'utf-8'), 'ppt-bytes')
       assert.deepEqual((await readdir(dir)).sort(), ['deck.pptx'])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('supports synchronous replacement without leaving temporary files behind', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'atomic-write-sync-'))
+    try {
+      const filePath = join(dir, 'settings.json')
+
+      atomicWriteFileSync(filePath, '{"value":1}', 'utf-8')
+      atomicWriteFileSync(filePath, '{"value":2}', 'utf-8')
+
+      assert.equal(await readFile(filePath, 'utf-8'), '{"value":2}')
+      assert.deepEqual((await readdir(dir)).sort(), ['settings.json'])
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

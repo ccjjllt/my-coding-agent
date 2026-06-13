@@ -2,11 +2,13 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'events'
 import { PassThrough } from 'stream'
-import { mkdtemp, readFile, readdir } from 'fs/promises'
+import { mkdirSync, rmSync } from 'fs'
+import { mkdir, mkdtemp, readFile, readdir } from 'fs/promises'
 import { dirname, join } from 'path'
 import { tmpdir } from 'os'
 
 import { Daemon } from './Daemon.mjs'
+import { atomicWriteFile } from '../memory/atomicWrite.mjs'
 
 function fakeChild(pid = 12345) {
   const child = new EventEmitter()
@@ -70,6 +72,23 @@ describe('Daemon process boundary', () => {
     assert.deepEqual(killCalls.at(-1), [4321, 0])
   })
 
+  it('fails before spawning when the log target is not appendable', async () => {
+    let spawned = false
+    const daemon = await daemonFixture({
+      spawnImpl: () => {
+        spawned = true
+        return fakeChild(2468)
+      },
+    })
+    await mkdir(daemon.logFile, { recursive: true })
+
+    await assert.rejects(
+      () => daemon.start('node', ['server.mjs']),
+      /Daemon log file is not appendable/,
+    )
+    assert.equal(spawned, false)
+  })
+
   it('stops running process and removes pid file', async () => {
     const child = fakeChild(9876)
     const killCalls = []
@@ -87,5 +106,34 @@ describe('Daemon process boundary', () => {
     assert.deepEqual(result, { stopped: true })
     assert.deepEqual(killCalls.slice(-2), [[9876, 'SIGTERM'], [9876, 'SIGKILL']])
     assert.equal(await daemon.getPid(), null)
+  })
+
+  it('fails explicitly when stop cannot remove the pid file', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'chovy-daemon-pid-cleanup-'))
+    const pidFile = join(dir, 'agent.pid')
+    const daemon = new Daemon({
+      pidFile,
+      logFile: join(dir, 'agent.log'),
+      stopGraceMs: 0,
+      killImpl: (_pid, signal) => {
+        if (signal === 'SIGTERM') {
+          rmSync(pidFile, { force: true })
+          mkdirSync(pidFile)
+        }
+        return true
+      },
+    })
+    await atomicWriteFile(pidFile, '1357', 'utf-8')
+
+    await assert.rejects(
+      () => daemon.stop(),
+      err => {
+        assert.match(err.message, /Failed to remove pid daemon file/)
+        assert.equal(err.path, pidFile)
+        assert.ok(err.cause)
+        assert.notEqual(err.code, 'ENOENT')
+        return true
+      }
+    )
   })
 })

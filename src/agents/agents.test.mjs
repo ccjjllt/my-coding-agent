@@ -197,6 +197,13 @@ describe('AgentLoader', () => {
     assert.throws(() => fromJSON('', {}))
   })
 
+  it('rejects unsafe configured agent names', () => {
+    assert.throws(
+      () => fromJSON('../escape', { description: 'Bad agent' }),
+      /Agent name contains invalid characters/
+    )
+  })
+
   it('应从 Markdown 创建代理', () => {
     const agent = fromMarkdown('review', `---
 description: Code review agent
@@ -273,6 +280,13 @@ Review the code.`)
     const agents = await loader._loadFromDirectory(agentDir)
     assert.strictEqual(agents.length, 1)
     assert.strictEqual(agents[0].name, 'review')
+  })
+
+  it('rejects unsafe markdown agent filenames', async () => {
+    assert.throws(
+      () => fromMarkdown('bad/name', 'Prompt'),
+      /Agent name contains invalid characters/
+    )
   })
   it('keeps missing agent directories compatible', async () => {
     assert.deepStrictEqual(await loader.load(), [])
@@ -379,6 +393,16 @@ maxTurns: nope
 ---
 Prompt`, 'bad-turns.md'),
       /invalid maxTurns/
+    )
+  })
+
+  it('rejects unsafe Claude-compatible agent types', () => {
+    assert.throws(
+      () => parseAgentFromMarkdown(`---
+agentType: ../escape
+---
+Prompt`, 'escape.md'),
+      /Agent type in escape\.md contains invalid characters/
     )
   })
 })

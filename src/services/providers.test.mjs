@@ -5,6 +5,7 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert'
 import { findConfiguredProvider, resolveProvider, streamWithProvider } from './providers.mjs'
+import { toolsToAPISchema, streamQuery } from './api-client.mjs'
 
 describe('Provider resolution', () => {
   it('resolves provider/model references and applies provider options', () => {
@@ -94,6 +95,188 @@ describe('Provider resolution', () => {
 
     assert.strictEqual(resolved.providerKey, 'anthropic')
     assert.strictEqual(resolved.provider.options.apiKey, 'anthropic-key')
+  })
+
+  it('rejects unsafe tool names in legacy Anthropic API schema conversion', () => {
+    assert.throws(
+      () => toolsToAPISchema([{ name: 'bad/name', description: 'Bad', inputSchema: { type: 'object' } }]),
+      /Tool name contains invalid characters/
+    )
+  })
+
+  it('rejects unsafe legacy Anthropic tool-use history before API calls', async () => {
+    let called = false
+    const client = { messages: { stream: () => { called = true; throw new Error('should not call API') } } }
+
+    await assert.rejects(async () => {
+      for await (const _event of streamQuery({
+        client,
+        messages: [{ role: 'assistant', content: [{ type: 'tool_use', id: 'bad', name: 'bad/name', input: {} }] }],
+        systemPrompt: 'test',
+        tools: [],
+      })) {}
+    }, /Tool use history name contains invalid characters/)
+    assert.strictEqual(called, false)
+  })
+
+  it('rejects unsafe legacy Anthropic tool-use ids before API calls', async () => {
+    let called = false
+    const client = { messages: { stream: () => { called = true; throw new Error('should not call API') } } }
+
+    await assert.rejects(async () => {
+      for await (const _event of streamQuery({
+        client,
+        messages: [{ role: 'assistant', content: [{ type: 'tool_use', id: 'bad/id', name: 'FileRead', input: {} }] }],
+        systemPrompt: 'test',
+        tools: [],
+      })) {}
+    }, /Tool use history id contains invalid characters/)
+    assert.strictEqual(called, false)
+  })
+
+  it('rejects unsafe legacy Anthropic tool-result ids before API calls', async () => {
+    let called = false
+    const client = { messages: { stream: () => { called = true; throw new Error('should not call API') } } }
+
+    await assert.rejects(async () => {
+      for await (const _event of streamQuery({
+        client,
+        messages: [{ role: 'user', content: [{ type: 'tool_result', tool_use_id: 'bad/id', content: 'x' }] }],
+        systemPrompt: 'test',
+        tools: [],
+      })) {}
+    }, /Tool result history id contains invalid characters/)
+    assert.strictEqual(called, false)
+  })
+
+  it('rejects unsafe OpenAI-compatible tool schema names before provider requests', async () => {
+    let called = false
+    const provider = {
+      name: 'Mock OpenAI',
+      baseUrl: 'https://example.test/v1',
+      apiKeyEnv: 'MOCK_OPENAI_KEY',
+      protocol: 'openai',
+      defaultModel: 'mock-model',
+      options: {
+        apiKey: 'mock-key',
+        fetch: async () => { called = true; throw new Error('should not call provider') },
+      },
+    }
+
+    await assert.rejects(async () => {
+      for await (const _event of streamWithProvider({
+        providerKey: 'mock',
+        provider,
+        model: 'mock-model',
+        messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }],
+        systemPrompt: 'test',
+        tools: [{ name: 'bad/name', description: 'Bad', inputSchema: { type: 'object' } }],
+      })) {}
+    }, /Tool name contains invalid characters/)
+    assert.strictEqual(called, false)
+  })
+
+  it('rejects unsafe provider tool-use history before replaying requests', async () => {
+    let called = false
+    const provider = {
+      name: 'Mock OpenAI',
+      baseUrl: 'https://example.test/v1',
+      apiKeyEnv: 'MOCK_OPENAI_KEY',
+      protocol: 'openai',
+      defaultModel: 'mock-model',
+      options: {
+        apiKey: 'mock-key',
+        fetch: async () => { called = true; throw new Error('should not call provider') },
+      },
+    }
+
+    await assert.rejects(async () => {
+      for await (const _event of streamWithProvider({
+        providerKey: 'mock',
+        provider,
+        model: 'mock-model',
+        messages: [{ role: 'assistant', content: [{ type: 'tool_use', id: 'bad', name: 'bad/name', input: {} }] }],
+        systemPrompt: 'test',
+        tools: [],
+      })) {}
+    }, /Tool use history name contains invalid characters/)
+    assert.strictEqual(called, false)
+  })
+
+  it('rejects unsafe provider tool-use ids before replaying requests', async () => {
+    let called = false
+    const provider = {
+      name: 'Mock OpenAI',
+      baseUrl: 'https://example.test/v1',
+      apiKeyEnv: 'MOCK_OPENAI_KEY',
+      protocol: 'openai',
+      defaultModel: 'mock-model',
+      options: {
+        apiKey: 'mock-key',
+        fetch: async () => { called = true; throw new Error('should not call provider') },
+      },
+    }
+
+    await assert.rejects(async () => {
+      for await (const _event of streamWithProvider({
+        providerKey: 'mock',
+        provider,
+        model: 'mock-model',
+        messages: [{ role: 'assistant', content: [{ type: 'tool_use', id: 'bad/id', name: 'FileRead', input: {} }] }],
+        systemPrompt: 'test',
+        tools: [],
+      })) {}
+    }, /Tool use history id contains invalid characters/)
+    assert.strictEqual(called, false)
+  })
+
+  it('rejects unsafe provider tool-result ids before replaying requests', async () => {
+    let called = false
+    const provider = {
+      name: 'Mock OpenAI',
+      baseUrl: 'https://example.test/v1',
+      apiKeyEnv: 'MOCK_OPENAI_KEY',
+      protocol: 'openai',
+      defaultModel: 'mock-model',
+      options: {
+        apiKey: 'mock-key',
+        fetch: async () => { called = true; throw new Error('should not call provider') },
+      },
+    }
+
+    await assert.rejects(async () => {
+      for await (const _event of streamWithProvider({
+        providerKey: 'mock',
+        provider,
+        model: 'mock-model',
+        messages: [{ role: 'user', content: [{ type: 'tool_result', tool_use_id: 'bad/id', content: 'x' }] }],
+        systemPrompt: 'test',
+        tools: [],
+      })) {}
+    }, /Tool result history id contains invalid characters/)
+    assert.strictEqual(called, false)
+  })
+
+  it('rejects unsafe Anthropic-compatible tool schema names before provider requests', async () => {
+    const provider = {
+      name: 'Mock Anthropic',
+      baseUrl: 'https://example.test',
+      apiKeyEnv: 'MOCK_ANTHROPIC_KEY',
+      protocol: 'anthropic',
+      defaultModel: 'mock-model',
+      options: { apiKey: 'mock-key' },
+    }
+
+    await assert.rejects(async () => {
+      for await (const _event of streamWithProvider({
+        providerKey: 'mock',
+        provider,
+        model: 'mock-model',
+        messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }],
+        systemPrompt: 'test',
+        tools: [{ name: 'bad/name', description: 'Bad', inputSchema: { type: 'object' } }],
+      })) {}
+    }, /Tool name contains invalid characters/)
   })
 
   it('auto-selects the validated MiMo Anthropic-compatible endpoint when MIMO_API_KEY is set', () => {
@@ -354,6 +537,96 @@ describe('Provider resolution', () => {
         maxTokens: 16,
       })) {}
     }, /Invalid JSON arguments for OpenAI-compatible tool "FileRead" \(call_bad\)/)
+  })
+
+  it('rejects unsafe OpenAI-compatible streamed tool ids before recording tool calls', async () => {
+    const chunks = [
+      {
+        id: 'chatcmpl-bad-id',
+        object: 'chat.completion.chunk',
+        choices: [{
+          index: 0,
+          delta: {
+            tool_calls: [
+              { index: 0, id: 'bad/id', type: 'function', function: { name: 'FileRead', arguments: '{}' } },
+            ],
+          },
+          finish_reason: null,
+        }],
+      },
+    ]
+    const body = chunks.map(c => `data: ${JSON.stringify(c)}\n\n`).join('') + 'data: [DONE]\n\n'
+    const provider = {
+      name: 'Mock OpenAI',
+      baseUrl: 'https://example.test/v1',
+      apiKeyEnv: 'MOCK_OPENAI_KEY',
+      protocol: 'openai',
+      defaultModel: 'mock-model',
+      options: {
+        apiKey: 'mock-key',
+        fetch: async () => new Response(body, {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        }),
+      },
+    }
+
+    await assert.rejects(async () => {
+      for await (const _event of streamWithProvider({
+        providerKey: 'mock',
+        provider,
+        model: 'mock-model',
+        messages: [{ role: 'user', content: [{ type: 'text', text: 'Inspect files' }] }],
+        systemPrompt: 'test',
+        tools: [{ name: 'FileRead', description: 'read', inputSchema: { type: 'object' } }],
+        maxTokens: 16,
+      })) {}
+    }, /Provider tool use id contains invalid characters/)
+  })
+
+  it('rejects unsafe OpenAI-compatible streamed tool names before recording tool calls', async () => {
+    const chunks = [
+      {
+        id: 'chatcmpl-bad-name',
+        object: 'chat.completion.chunk',
+        choices: [{
+          index: 0,
+          delta: {
+            tool_calls: [
+              { index: 0, id: 'call_bad', type: 'function', function: { name: 'bad/name', arguments: '{}' } },
+            ],
+          },
+          finish_reason: null,
+        }],
+      },
+    ]
+    const body = chunks.map(c => `data: ${JSON.stringify(c)}\n\n`).join('') + 'data: [DONE]\n\n'
+    const provider = {
+      name: 'Mock OpenAI',
+      baseUrl: 'https://example.test/v1',
+      apiKeyEnv: 'MOCK_OPENAI_KEY',
+      protocol: 'openai',
+      defaultModel: 'mock-model',
+      options: {
+        apiKey: 'mock-key',
+        fetch: async () => new Response(body, {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        }),
+      },
+    }
+
+    await assert.rejects(async () => {
+      for await (const _event of streamWithProvider({
+        providerKey: 'mock',
+        provider,
+        model: 'mock-model',
+        messages: [{ role: 'user', content: [{ type: 'text', text: 'Inspect files' }] }],
+        systemPrompt: 'test',
+        tools: [{ name: 'FileRead', description: 'read', inputSchema: { type: 'object' } }],
+        maxTokens: 16,
+      })) {}
+    }, /Provider tool use name contains invalid characters/)
   })
 
   it('sends prior tool uses to OpenAI-compatible providers as tool_calls', async () => {

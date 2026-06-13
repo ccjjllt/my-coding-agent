@@ -15,6 +15,7 @@
 import { streamWithProvider } from '../services/providers.mjs'
 import { estimateMessagesTokens } from './tokenCounter.mjs'
 import { createAssistantMessage } from './messageUtils.mjs'
+import { assertSafeToolName, assertSafeToolUseId } from '../utils/extensionNames.mjs'
 
 export function textFromFinalMessage(message) {
   if (!Array.isArray(message?.content)) return ''
@@ -26,8 +27,15 @@ export function textFromFinalMessage(message) {
 
 function parseToolInput(rawInput, toolName, toolId) {
   try {
-    return JSON.parse(rawInput || '{}')
+    const parsed = JSON.parse(rawInput || '{}')
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      const label = toolName ? ` "${toolName}"` : ''
+      const id = toolId ? ` (${toolId})` : ''
+      throw new Error(`Tool input must be an object for tool${label}${id}`)
+    }
+    return parsed
   } catch (err) {
+    if (err.message?.startsWith('Tool input must be an object')) throw err
     const label = toolName ? ` "${toolName}"` : ''
     const id = toolId ? ` (${toolId})` : ''
     throw new Error(`Invalid JSON arguments for tool${label}${id}: ${err.message}`)
@@ -85,6 +93,8 @@ export async function* query({ messages, systemPrompt, tools, providerKey, model
         break
 
       case 'tool_use_start':
+        assertSafeToolUseId(event.data.id, 'Query tool use id')
+        assertSafeToolName(event.data.name, 'Query tool use name')
         toolUseById.set(event.data.id, { id: event.data.id, name: event.data.name, input: '', completed: false })
         toolUseOrder.push(event.data.id)
         yield { type: 'tool_use_start', data: event.data }

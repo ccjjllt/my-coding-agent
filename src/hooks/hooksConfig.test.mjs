@@ -1,6 +1,6 @@
 import { describe, it, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, mkdir, writeFile, readFile } from 'node:fs/promises'
+import { mkdtemp, rm, mkdir, writeFile, readFile, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import {
@@ -65,6 +65,19 @@ describe('hooks config diagnostics', () => {
     const saved = JSON.parse(await readFile(settingsPath, 'utf-8'))
     assert.equal(saved.theme, 'dark')
     assert.deepEqual(saved.hooks, { SessionStart: [] })
+  })
+
+  it('saves hooks settings atomically without temporary file leftovers', async () => {
+    const cwd = await tempProject()
+    const settingsDir = join(cwd, '.chovy-code')
+    const settingsPath = join(settingsDir, 'settings.json')
+
+    saveHooksConfig('projectSettings', { SessionStart: [] }, cwd)
+    saveHooksConfig('projectSettings', { SessionEnd: [] }, cwd)
+
+    const saved = JSON.parse(await readFile(settingsPath, 'utf-8'))
+    assert.deepEqual(saved.hooks, { SessionEnd: [] })
+    assert.deepEqual((await readdir(settingsDir)).sort(), ['settings.json'])
   })
 
   it('does not overwrite malformed existing settings when saving hooks', async () => {

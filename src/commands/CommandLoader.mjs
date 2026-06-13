@@ -2,6 +2,7 @@ import { readdir, readFile, stat } from 'fs/promises'
 import { basename, extname, join } from 'path'
 import { homedir } from 'os'
 import { fromJSON, fromMarkdown } from './CommandDefinition.mjs'
+import { assertSafeExtensionName } from '../utils/extensionNames.mjs'
 
 const BUILTIN_COMMANDS = {
   init: {
@@ -119,6 +120,7 @@ export class CommandLoader {
   }
 
   register(name, definition) {
+    assertSafeExtensionName(name, 'Command name')
     this.commands.set(name, {
       name,
       ...definition,

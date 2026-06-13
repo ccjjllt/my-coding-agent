@@ -1,4 +1,5 @@
 import { mkdir, open, rename, rm } from 'fs/promises'
+import { closeSync, fsyncSync, mkdirSync, openSync, renameSync, rmSync, writeFileSync } from 'fs'
 import { basename, dirname, extname, join } from 'path'
 import { randomUUID } from 'crypto'
 
@@ -42,6 +43,30 @@ export async function atomicWriteWithTempFile(filePath, writer) {
   }
 }
 
+export function atomicWriteFileSync(filePath, content, encoding = 'utf-8') {
+  const dir = dirname(filePath)
+  mkdirSync(dir, { recursive: true })
+
+  const tempPath = join(dir, `.${Date.now()}-${randomUUID()}.tmp`)
+  let fd
+  try {
+    fd = openSync(tempPath, 'w')
+    writeFileSync(fd, content, encoding)
+    fsyncSync(fd)
+    closeSync(fd)
+    fd = undefined
+
+    renameSync(tempPath, filePath)
+    syncDirectorySync(dir)
+  } catch (err) {
+    if (fd !== undefined) {
+      try { closeSync(fd) } catch {}
+    }
+    try { rmSync(tempPath, { force: true }) } catch {}
+    throw err
+  }
+}
+
 async function syncFile(filePath) {
   let handle
   try {
@@ -61,5 +86,19 @@ async function syncDirectory(dir) {
     // Some platforms/filesystems do not support opening directories for fsync.
   } finally {
     await handle?.close().catch(() => {})
+  }
+}
+
+function syncDirectorySync(dir) {
+  let fd
+  try {
+    fd = openSync(dir, 'r')
+    fsyncSync(fd)
+  } catch {
+    // Some platforms/filesystems do not support opening directories for fsync.
+  } finally {
+    if (fd !== undefined) {
+      try { closeSync(fd) } catch {}
+    }
   }
 }

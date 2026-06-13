@@ -6,6 +6,7 @@
 import Anthropic from '@anthropic-ai/sdk'
 import OpenAI from 'openai'
 import { withRetry } from './retry.mjs'
+import { assertSafeToolName, assertSafeToolUseId } from '../utils/extensionNames.mjs'
 
 export const DEFAULT_PROVIDER_CONNECT_RETRIES = 2
 
@@ -401,10 +402,50 @@ function createProviderFetch(provider) {
   }
 }
 
+function toolsToAnthropicSchema(tools) {
+  return tools.map(tool => {
+    assertSafeToolName(tool?.name, 'Tool name')
+    return {
+      name: tool.name,
+      description: tool.description,
+      input_schema: tool.inputSchema,
+    }
+  })
+}
+
+function toolsToOpenAISchema(tools) {
+  return tools.map(tool => {
+    assertSafeToolName(tool?.name, 'Tool name')
+    return {
+      type: 'function',
+      function: {
+        name: tool.name,
+        description: tool.description,
+        parameters: tool.inputSchema,
+      },
+    }
+  })
+}
+
+function assertSafeToolUseHistory(messages) {
+  for (const msg of messages || []) {
+    for (const block of msg.content || []) {
+      if (block?.type === 'tool_use') {
+        assertSafeToolUseId(block.id, 'Tool use history id')
+        assertSafeToolName(block.name, 'Tool use history name')
+      } else if (block?.type === 'tool_result') {
+        assertSafeToolUseId(block.tool_use_id, 'Tool result history id')
+      }
+    }
+  }
+}
+
 /**
  * 创建 Anthropic 协议客户端
  */
 function createAnthropicStream(provider, model, messages, systemPrompt, tools, maxTokens, signal) {
+  assertSafeToolUseHistory(messages)
+
   const client = new Anthropic({
     apiKey: getApiKey(provider),
     baseURL: provider.baseUrl,
@@ -412,11 +453,7 @@ function createAnthropicStream(provider, model, messages, systemPrompt, tools, m
     maxRetries: 0,
   })
 
-  const apiTools = tools.map(tool => ({
-    name: tool.name,
-    description: tool.description,
-    input_schema: tool.inputSchema,
-  }))
+  const apiTools = toolsToAnthropicSchema(tools)
 
   return client.messages.stream({
     model,
@@ -431,6 +468,8 @@ function createAnthropicStream(provider, model, messages, systemPrompt, tools, m
  * 创建 OpenAI 协议客户端
  */
 async function createOpenAIStream(provider, model, messages, systemPrompt, tools, maxTokens, signal) {
+  assertSafeToolUseHistory(messages)
+
   const client = new OpenAI({
     apiKey: getApiKey(provider),
     baseURL: provider.baseUrl,
@@ -485,14 +524,7 @@ async function createOpenAIStream(provider, model, messages, systemPrompt, tools
   }
 
   // 转换工具定义
-  const openaiTools = tools.map(tool => ({
-    type: 'function',
-    function: {
-      name: tool.name,
-      description: tool.description,
-      parameters: tool.inputSchema,
-    },
-  }))
+  const openaiTools = toolsToOpenAISchema(tools)
 
   const stream = await client.chat.completions.create({
     model,
@@ -566,6 +598,8 @@ async function* streamAnthropicProtocol(provider, model, messages, systemPrompt,
         if (event.content_block.type === 'text') {
           yield { type: 'text_start', data: { text: '' } }
         } else if (event.content_block.type === 'tool_use') {
+          assertSafeToolUseId(event.content_block.id, 'Provider tool use id')
+          assertSafeToolName(event.content_block.name, 'Provider tool use name')
           yield { type: 'tool_use_start', data: { id: event.content_block.id, name: event.content_block.name, input: {} } }
         }
         break
@@ -631,11 +665,15 @@ async function* streamOpenAIProtocol(provider, model, messages, systemPrompt, to
     const key = tc.index ?? toolOrder.length
     if (!toolCalls.has(key)) {
       const id = tc.id || `call_${Date.now()}_${key}`
+      assertSafeToolUseId(id, 'Provider tool use id')
       toolCalls.set(key, { id, name: '', arguments: '', started: false })
       toolOrder.push(key)
     }
     const call = toolCalls.get(key)
-    if (tc.id) call.id = tc.id
+    if (tc.id) {
+      assertSafeToolUseId(tc.id, 'Provider tool use id')
+      call.id = tc.id
+    }
     return call
   }
 
@@ -658,6 +696,7 @@ async function* streamOpenAIProtocol(provider, model, messages, systemPrompt, to
       for (const tc of delta.tool_calls) {
         const call = getToolCall(tc)
         if (tc.function?.name) {
+          assertSafeToolName(tc.function.name, 'Provider tool use name')
           call.name = tc.function.name
           if (!call.started) {
             call.started = true

@@ -3,6 +3,7 @@ import { join } from 'path'
 import { estimateTokens } from './TokenEstimator.mjs'
 import { TaskRegistry } from '../task/TaskRegistry.mjs'
 import { projectHash } from '../memory/projectHash.mjs'
+import { checkpointPath, notesPath, progressPath, tasksDir } from '../memory/memoryPaths.mjs'
 
 function isMissingFile(err) {
   return err?.code === 'ENOENT' || err?.code === 'ENOTDIR'
@@ -18,7 +19,7 @@ export class ContextRebuilder {
     const sections = []
     const tokenBudget = this._getTokenBudget(model)
 
-    const checkpoint = await this._readFile(join(this.memoryRoot, 'sessions', sessionId, 'checkpoint.md'))
+    const checkpoint = await this._readFile(checkpointPath(this.memoryRoot, sessionId))
     if (checkpoint) sections.push({ name: 'Session checkpoint', content: checkpoint, priority: 1 })
 
     const projectMemory = await this._readProjectMemory()
@@ -30,7 +31,7 @@ export class ContextRebuilder {
     const taskList = await this.loadTaskProgress(sessionId, tokenBudget * 0.2)
     if (taskList) sections.push({ name: 'Task list', content: taskList, priority: 4 })
 
-    const notes = await this._readFile(join(this.memoryRoot, 'sessions', sessionId, 'notes.md'))
+    const notes = await this._readFile(notesPath(this.memoryRoot, sessionId))
     if (notes) sections.push({ name: 'Session notes', content: notes, priority: 5 })
 
     const globalMemory = await this._readFile(join(this.memoryRoot, 'global', 'MEMORY.md'))
@@ -64,10 +65,10 @@ export class ContextRebuilder {
   }
 
   async _readTaskProgress(sessionId) {
-    const tasksDir = join(this.memoryRoot, 'sessions', sessionId, 'tasks')
+    const sessionTasksDir = tasksDir(this.memoryRoot, sessionId)
     let entries
     try {
-      entries = await readdir(tasksDir, { withFileTypes: true })
+      entries = await readdir(sessionTasksDir, { withFileTypes: true })
     } catch (err) {
       if (isMissingFile(err)) return undefined
       throw new Error(`Failed to list task progress files for session ${sessionId}: ${err.message}`, { cause: err })
@@ -76,7 +77,7 @@ export class ContextRebuilder {
     const contents = []
     for (const entry of entries) {
       if (!entry.isDirectory()) continue
-      const file = join(tasksDir, entry.name, 'progress.md')
+      const file = progressPath(this.memoryRoot, sessionId, entry.name)
       const content = await this._readFile(file)
       if (content) contents.push(content)
     }
@@ -86,6 +87,7 @@ export class ContextRebuilder {
   async loadTaskProgress(sessionId, budget) {
     let registry
     try {
+      tasksDir(this.memoryRoot, sessionId)
       registry = new TaskRegistry(join(this.memoryRoot, 'tasks'))
       const tasks = await registry.list({ sessionId })
       if (tasks.length === 0) return null

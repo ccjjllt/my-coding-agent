@@ -6,7 +6,7 @@
 
 import { readFile, mkdir, readdir, unlink, stat } from 'fs/promises'
 import { atomicWriteFile } from '../memory/atomicWrite.mjs'
-import { join, basename, dirname, extname } from 'path'
+import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'path'
 import { existsSync } from 'fs'
 import { createHash } from 'crypto'
 
@@ -220,19 +220,17 @@ export class FileSnapshot {
   // ================================================================
 
   _sanitizePath(filePath) {
-    return filePath
-      .replace(/^[A-Z]:\\/i, '')
-      .replace(/[\/\\]/g, '_')
-      .replace(/[^a-zA-Z0-9_\-.]/g, '_')
-      .substring(0, 100)
+    return sanitizeSnapshotPath(filePath)
   }
 
   async _saveMetadata(backupDir, snapshot) {
+   assertSafeSnapshotId(snapshot.id)
    const metaPath = join(backupDir, `${snapshot.id}.meta.json`)
     await atomicWriteFile(metaPath, JSON.stringify(snapshot, null, 2), 'utf-8')
   }
 
   async _findSnapshot(snapshotId) {
+    assertSafeSnapshotId(snapshotId)
     const allSnapshots = await this._findAllSnapshots()
     return allSnapshots.find(s => s.id === snapshotId) || null
   }
@@ -279,10 +277,8 @@ export class FileSnapshot {
 
       const toDelete = snapshots.slice(0, snapshots.length - this.maxSnapshots)
       for (const snap of toDelete) {
-        try {
-          await unlink(snap.backupPath)
-          await unlink(join(backupDir, `${snap.id}.meta.json`))
-        } catch {}
+        await unlinkSnapshotCleanup(snap.backupPath, snap.id, 'backup', { missingOk: true })
+        await unlinkSnapshotCleanup(join(backupDir, `${snap.id}.meta.json`), snap.id, 'metadata')
       }
     } catch (err) {
       if (err.code !== 'ENOENT') throw err
@@ -332,17 +328,75 @@ async function readSnapshotMetadata(metaPath) {
   if (typeof metadata.id !== 'string' || metadata.id.trim() === '') {
     throw new Error(`Snapshot metadata is missing id: ${metaPath}`)
   }
+  assertSafeSnapshotId(metadata.id)
+  if (basename(metaPath) !== `${metadata.id}.meta.json`) {
+    throw new Error(`Snapshot metadata id must match its file name: ${metaPath}`)
+  }
   if (typeof metadata.filePath !== 'string' || metadata.filePath.trim() === '') {
     throw new Error(`Snapshot metadata is missing filePath: ${metaPath}`)
   }
+  if (basename(dirname(metaPath)) !== sanitizeSnapshotPath(metadata.filePath)) {
+    throw new Error(`Snapshot metadata filePath must match its metadata directory: ${metaPath}`)
+  }
   if (!metadata.isEmpty && (typeof metadata.backupPath !== 'string' || metadata.backupPath.trim() === '')) {
     throw new Error(`Snapshot metadata is missing backupPath: ${metaPath}`)
+  }
+  if (!metadata.isEmpty) {
+    const backupPath = resolveInside(dirname(metaPath), metadata.backupPath, 'Snapshot backupPath')
+    if (!basename(backupPath).startsWith(`${metadata.id}.`)) {
+      throw new Error(`Snapshot metadata backupPath must match its id: ${metaPath}`)
+    }
+    metadata.backupPath = backupPath
   }
   if (!Number.isFinite(metadata.timestamp)) {
     throw new Error(`Snapshot metadata is missing timestamp: ${metaPath}`)
   }
 
   return metadata
+}
+
+function assertSafeSnapshotId(snapshotId) {
+  if (typeof snapshotId !== 'string' || snapshotId.trim() === '') {
+    throw new Error('Snapshot id must be a non-empty string')
+  }
+  if (!/^[A-Za-z0-9_-]+$/.test(snapshotId)) {
+    throw new Error(`Snapshot id contains unsafe characters: ${snapshotId}`)
+  }
+}
+
+function sanitizeSnapshotPath(filePath) {
+  return filePath
+    .replace(/^[A-Z]:\\/i, '')
+    .replace(/[\/\\]/g, '_')
+    .replace(/[^a-zA-Z0-9_\-.]/g, '_')
+    .substring(0, 100)
+}
+
+function resolveInside(baseDir, requestedPath, label) {
+  if (typeof requestedPath !== 'string' || requestedPath.trim() === '' || requestedPath.includes('\0')) {
+    throw new Error(`${label} must be a non-empty safe path`)
+  }
+  const base = resolve(baseDir)
+  const fullPath = isAbsolute(requestedPath) ? resolve(requestedPath) : resolve(base, requestedPath)
+  const rel = relative(base, fullPath)
+  if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) {
+    throw new Error(`${label} escapes snapshot directory: ${requestedPath}`)
+  }
+  return fullPath
+}
+
+async function unlinkSnapshotCleanup(filePath, snapshotId, label, options = {}) {
+  try {
+    await unlink(filePath)
+  } catch (err) {
+    if (options.missingOk && err?.code === 'ENOENT') return
+    const wrapped = new Error(`Failed to cleanup snapshot ${label} for ${snapshotId} at ${filePath}: ${err.message}`)
+    wrapped.cause = err
+    wrapped.path = filePath
+    wrapped.snapshotId = snapshotId
+    if (err?.code) wrapped.code = err.code
+    throw wrapped
+  }
 }
 
 // ============================================================

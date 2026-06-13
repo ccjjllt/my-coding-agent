@@ -4,7 +4,7 @@
 
 import { spawn } from 'child_process'
 import { createWriteStream } from 'fs'
-import { readFile, mkdir, unlink } from 'fs/promises'
+import { readFile, mkdir, unlink, open, stat } from 'fs/promises'
 import { dirname, join } from 'path'
 import { homedir } from 'os'
 
@@ -29,6 +29,32 @@ function validPid(pid) {
   return Number.isInteger(pid) && pid > 0
 }
 
+async function assertAppendableFile(filePath, label) {
+  let handle
+  try {
+    const existing = await stat(filePath).catch(err => {
+      if (err?.code === 'ENOENT') return null
+      throw err
+    })
+    if (existing?.isDirectory()) {
+      throw new Error('target is a directory')
+    }
+    handle = await open(filePath, 'a')
+  } catch (err) {
+    throw new Error(`${label} is not appendable: ${err.message}`, { cause: err })
+  } finally {
+    if (handle) await handle.close().catch(() => {})
+  }
+}
+
+function wrapDaemonFileError(operation, err, filePath) {
+  const wrapped = new Error(`Failed to ${operation} daemon file ${filePath}: ${err.message}`)
+  wrapped.cause = err
+  wrapped.path = filePath
+  if (err?.code) wrapped.code = err.code
+  return wrapped
+}
+
 export class Daemon {
   constructor(options = {}) {
     this.name = options.name || 'cc-agent'
@@ -49,6 +75,7 @@ export class Daemon {
 
     await mkdir(dirname(this.pidFile), { recursive: true })
     await mkdir(dirname(this.logFile), { recursive: true })
+    await assertAppendableFile(this.logFile, 'Daemon log file')
 
     let child
     try {
@@ -88,7 +115,11 @@ export class Daemon {
       try { this.killImpl(pid, 'SIGKILL') } catch {}
     } catch {}
 
-    try { await unlink(this.pidFile) } catch {}
+    try {
+      await unlink(this.pidFile)
+    } catch (err) {
+      if (err?.code !== 'ENOENT') throw wrapDaemonFileError('remove pid', err, this.pidFile)
+    }
     return { stopped: true }
   }
 

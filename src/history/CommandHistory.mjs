@@ -13,6 +13,7 @@ export class CommandHistory {
     this.maxSize = options.maxSize || 10000
     this.entries = []
     this._loaded = false
+    this._loadFailed = null
   }
 
   async load() {
@@ -21,15 +22,20 @@ export class CommandHistory {
       const content = await readFile(this.filePath, 'utf-8')
       const entries = JSON.parse(content)
       if (!Array.isArray(entries)) {
-        throw new Error(`Command history file must contain an array: ${this.filePath}`)
+        this._loadFailed = new Error(`Command history file must contain an array: ${this.filePath}`)
+        throw this._loadFailed
       }
       this.entries = entries
+      this._loadFailed = null
     } catch (err) {
       if (err.code === 'ENOENT') {
         this.entries = []
+        this._loadFailed = null
       } else if (err instanceof SyntaxError) {
-        throw new Error(`Failed to parse command history file at ${this.filePath}: ${err.message}`)
+        this._loadFailed = new Error(`Failed to parse command history file at ${this.filePath}: ${err.message}`)
+        throw this._loadFailed
       } else {
+        this._loadFailed = err
         throw err
       }
     }
@@ -37,6 +43,9 @@ export class CommandHistory {
   }
 
   async save() {
+    if (this._loadFailed) {
+      throw new Error(`Refusing to overwrite command history after failed load at ${this.filePath}: ${this._loadFailed.message}`)
+    }
     await mkdir(dirname(this.filePath), { recursive: true })
     await atomicWriteFile(this.filePath, JSON.stringify(this.entries.slice(-this.maxSize), null, 2), 'utf-8')
   }
@@ -87,6 +96,7 @@ export class CommandHistory {
 
   async clear() {
     this.entries = []
+    this._loadFailed = null
     await this.save()
   }
 }

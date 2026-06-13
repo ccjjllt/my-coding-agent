@@ -80,4 +80,24 @@ describe('DistillManager (real)', () => {
     assert.equal(out.success, false)
     assert.match(out.error, /valid shortlist JSON/)
   })
+
+  it('reports conversation signal collection failures instead of treating them as empty input', async () => {
+    const failure = new Error('conversation store cannot be read')
+    failure.code = 'EIO'
+    failure.path = join(dir, 'blocked-conversations')
+    const mgr = new DistillManager({
+      skillsDir: join(dir, 'signal-failure'),
+      conversationStore: {
+        load: async () => { throw failure },
+        list: () => [],
+      },
+    })
+
+    const out = await mgr.run(dir)
+
+    assert.equal(out.success, false)
+    assert.match(out.error, /Failed to collect distill conversation signals/)
+    assert.match(out.error, /conversation store cannot be read/)
+    assert.equal(mgr.getStatus().running, false)
+  })
 })

@@ -1,6 +1,6 @@
 import { describe, it, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, existsSync, readFileSync, readdirSync } from 'fs'
+import { mkdtempSync, rmSync, existsSync, readFileSync, readdirSync, mkdirSync } from 'fs'
 import { join } from 'path'
 import { tmpdir } from 'os'
 import { ComposeRun } from '../Compose.mjs'
@@ -62,5 +62,28 @@ describe('Compose', () => {
     let err
     try { await run.run('x') } catch (e) { err = e }
     assert.ok(err, 'should throw when SPEC JSON is missing')
+  })
+
+  it('keeps missing compose artifacts compatible with null', async () => {
+    const content = await ComposeRun.loadArtifact(join(dir, 'compose-missing'), 'run-1', 'spec.md')
+
+    assert.equal(content, null)
+  })
+
+  it('fails explicitly when an existing compose artifact cannot be read as a file', async () => {
+    const baseDir = join(dir, 'compose-load-failure')
+    const artifactPath = join(baseDir, 'run-1', 'spec.md')
+    mkdirSync(artifactPath, { recursive: true })
+
+    await assert.rejects(
+      () => ComposeRun.loadArtifact(baseDir, 'run-1', 'spec.md'),
+      err => {
+        assert.match(err.message, /Failed to read compose artifact/)
+        assert.match(err.message, /spec\.md/)
+        assert.equal(err.path, artifactPath)
+        assert.ok(err.cause)
+        return true
+      },
+    )
   })
 })
