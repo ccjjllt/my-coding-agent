@@ -38,7 +38,8 @@ export function truncateVisible(text, maxWidth) {
   if (maxWidth <= 0) return ''
   if (visibleLength(raw) <= maxWidth) return raw
   const plain = stripAnsi(raw)
-  return plain.slice(0, Math.max(0, maxWidth - 1)) + '…'
+  if (maxWidth <= 3) return '.'.repeat(maxWidth)
+  return plain.slice(0, Math.max(0, maxWidth - 3)) + '...'
 }
 
 export function padVisible(text, width) {

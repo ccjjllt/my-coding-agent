@@ -2,7 +2,7 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { relative, resolve } from 'node:path'
@@ -140,6 +140,56 @@ describe('TUI full-screen failure rendering', () => {
     assert.match(output, /\[error\]/)
     assert.match(output, /Error: Provider failed/)
   })
+
+  it('renders slash command suggestions in the compact input area', async () => {
+    const app = new TUIApp({ mascot: { imageEnabled: false } })
+
+    app.input.setText('/mo')
+    await app.updateSuggestions('/mo')
+
+    const output = stripAnsi(app.layout.render({ width: 100, height: 30 }))
+    assert.equal(app.suggestions.type, 'command')
+    assert.match(output, /Commands/)
+    assert.match(output, /\/model/)
+    assert.match(output, /Tab accept/)
+  })
+
+  it('keeps full-screen render output within common terminal heights', async () => {
+    for (const [width, height] of [[80, 24], [100, 24], [120, 30], [140, 40]]) {
+      const app = new TUIApp({ mascot: { imageEnabled: false } })
+
+      app.input.setText('/mo')
+      await app.updateSuggestions('/mo')
+
+      const lineCount = stripAnsi(app.layout.render({ width, height })).split('\n').length
+      assert.equal(lineCount, height, `${width}x${height} should render exactly ${height} lines`)
+    }
+  })
+
+  it('renders and accepts file reference suggestions', async () => {
+    const rootDir = await mkdtemp(join(tmpdir(), 'chovy-tui-suggest-'))
+    const cwd = join(rootDir, 'workspace')
+    await mkdir(join(cwd, 'src'), { recursive: true })
+    await writeFile(join(cwd, 'src', 'agent.mjs'), 'export const ok = true\n', 'utf-8')
+
+    try {
+      const app = new TUIApp({ cwd, mascot: { imageEnabled: false } })
+
+      app.input.setText('read @src/ag')
+      await app.updateSuggestions(app.input.getText())
+      const output = stripAnsi(app.layout.render({ width: 100, height: 30 }))
+
+      assert.equal(app.suggestions.type, 'file')
+      assert.match(output, /Files/)
+      assert.match(output, /src/)
+
+      app._acceptSuggestion()
+      assert.equal(app.input.getText().replaceAll('\\', '/'), 'read @src/agent.mjs')
+      assert.equal(app.suggestions.visible, false)
+    } finally {
+      await rm(rootDir, { recursive: true, force: true })
+    }
+  })
 })
 
 describe('TUI command handler', () => {
@@ -155,9 +205,37 @@ describe('TUI command handler', () => {
   it('implements every catalog command without falling through', async () => {
     const runtime = makeRuntimeStub()
     const handler = new TUICommandHandler(runtime)
-    for (const command of ['copy', 'branch', 'rewind', 'redo', 'review', 'init', 'config', 'theme', 'vim']) {
+    for (const command of ['copy', 'branch', 'rewind', 'redo', 'review', 'init', 'config', 'theme', 'vim', 'tools']) {
       assert.equal(typeof handler[command], 'function', `${command} should be implemented`)
     }
+  })
+
+  it('lists active TUI tools for the current runtime mode', () => {
+    const app = makeAppStub()
+    const handler = new TUICommandHandler(makeRuntimeStub({
+      app,
+      getEngine: () => ({
+        tools: [
+          { name: 'FileRead', category: 'file', searchHint: 'read file', isReadOnly: () => true },
+          { name: 'FileEdit', category: 'file', searchHint: 'edit file', isReadOnly: () => false },
+        ],
+      }),
+    }))
+
+    handler.tools()
+
+    assert.deepEqual(app.messages.at(-1), {
+      role: 'assistant',
+      kind: 'tools',
+      content: [
+        'Active tools: 2',
+        'mode: build',
+        'permission: default',
+        '',
+        'FileEdit           file    write - edit file',
+        'FileRead           file    read - read file',
+      ].join('\n'),
+    })
   })
 
   it('exports session JSON after awaiting the session bridge', async () => {

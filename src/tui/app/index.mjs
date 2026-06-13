@@ -10,6 +10,7 @@ import { InputBox } from '../InputBox.mjs'
 import { SlashCommands } from '../SlashCommands.mjs'
 import { KeybindManager } from '../KeybindManager.mjs'
 import { MascotManager } from '../MascotManager.mjs'
+import { FileReference } from '../FileReference.mjs'
 import { TUILayoutRenderer } from './TUILayoutRenderer.mjs'
 
 export const AppState = {
@@ -34,7 +35,7 @@ export class TUIApp extends EventEmitter {
     this.input = new InputBox({
       placeholder: 'Ask Chovy to build, inspect, edit, run, or /help',
       onSubmit: (text) => this._handleSubmit(text),
-      onChange: () => this._render(),
+      onChange: (text) => { void this.updateSuggestions(text) },
       maxHeight: 5,
     })
     this.logo = new Logo()
@@ -47,6 +48,7 @@ export class TUIApp extends EventEmitter {
     this.slash = new SlashCommands()
     this.keybinds = new KeybindManager(options.keybinds || {})
     this.mascot = new MascotManager(options.mascot || {})
+    this.fileRef = new FileReference(this.cwd)
     this.layout = new TUILayoutRenderer(this)
 
     this.state = AppState.IDLE
@@ -54,6 +56,14 @@ export class TUIApp extends EventEmitter {
     this.maxMessages = options.maxMessages || 220
     this.scrollOffset = 0
     this.liveAssistant = ''
+    this.suggestions = {
+      visible: false,
+      type: null,
+      items: [],
+      selectedIndex: 0,
+      trigger: null,
+    }
+    this.suggestionSeq = 0
     this.metrics = {
       tokens: 0,
       contextPercent: 0,
@@ -114,6 +124,43 @@ export class TUIApp extends EventEmitter {
     this.liveAssistant += text || ''
     this.metrics.lastEvent = 'Streaming response'
     this.mascot.setScene('thinking')
+    this._render()
+  }
+
+  async updateSuggestions(text = this.input.getText()) {
+    const seq = ++this.suggestionSeq
+    const cursorPos = this._cursorOffset()
+    const fileTrigger = this.fileRef.detect(text, cursorPos)
+    if (fileTrigger) {
+      const items = await this.fileRef.search(fileTrigger.query)
+      if (seq !== this.suggestionSeq) return
+      this.suggestions = {
+        visible: items.length > 0,
+        type: 'file',
+        items: items.slice(0, 6),
+        selectedIndex: 0,
+        trigger: fileTrigger,
+      }
+      this._render()
+      return
+    }
+
+    const commandTrigger = this._detectCommandTrigger(text, cursorPos)
+    if (commandTrigger) {
+      const items = this.slash.getSuggestions(commandTrigger.query).slice(0, 6)
+      if (seq !== this.suggestionSeq) return
+      this.suggestions = {
+        visible: items.length > 0,
+        type: 'command',
+        items,
+        selectedIndex: 0,
+        trigger: commandTrigger,
+      }
+      this._render()
+      return
+    }
+
+    this._clearSuggestions()
     this._render()
   }
 
@@ -245,6 +292,8 @@ export class TUIApp extends EventEmitter {
       return
     }
 
+    if (this.suggestions.visible && this._handleSuggestionKey(key)) return
+
     const action = this.keybinds.handleKey(key)
     if (action && this._handleAction(action)) return
 
@@ -334,12 +383,76 @@ export class TUIApp extends EventEmitter {
     if (!raw.trim()) return
     if (raw.trimStart().startsWith('/')) {
       this.input.clear()
+      this._clearSuggestions()
       this._handleSlashCommand(raw.trim())
       return
     }
     this.addMessage('user', raw)
     this.input.clear()
+    this._clearSuggestions()
     this.emit('submit', { text: raw, model: this.model })
+  }
+
+  _handleSuggestionKey(key) {
+    if (key.name === 'up') {
+      this.suggestions.selectedIndex = Math.max(0, this.suggestions.selectedIndex - 1)
+      this._render()
+      return true
+    }
+    if (key.name === 'down') {
+      this.suggestions.selectedIndex = Math.min(this.suggestions.items.length - 1, this.suggestions.selectedIndex + 1)
+      this._render()
+      return true
+    }
+    if (key.name === 'tab') {
+      this._acceptSuggestion()
+      return true
+    }
+    if (key.name === 'return' && this.suggestions.type === 'command') {
+      this._acceptSuggestion()
+      return true
+    }
+    if (key.name === 'escape') {
+      this._clearSuggestions()
+      this._render()
+      return true
+    }
+    return false
+  }
+
+  _acceptSuggestion() {
+    const selected = this.suggestions.items[this.suggestions.selectedIndex]
+    const trigger = this.suggestions.trigger
+    if (!selected || !trigger) return
+
+    const text = this.input.getText()
+    const value = this.suggestions.type === 'file'
+      ? `@${selected.displayPath || selected.relativePath}`
+      : `/${selected.name}`
+    const suffix = this.suggestions.type === 'command' ? ' ' : ''
+    this.input.setText(text.slice(0, trigger.start) + value + suffix + text.slice(trigger.end))
+    this._clearSuggestions()
+    this._render()
+  }
+
+  _clearSuggestions() {
+    this.suggestionSeq++
+    this.suggestions = { visible: false, type: null, items: [], selectedIndex: 0, trigger: null }
+  }
+
+  _cursorOffset() {
+    let offset = 0
+    for (let i = 0; i < this.input.cursorRow; i++) offset += this.input.lines[i].length + 1
+    return offset + this.input.cursorCol
+  }
+
+  _detectCommandTrigger(text, cursorPos) {
+    const before = text.slice(0, cursorPos)
+    const lineStart = Math.max(before.lastIndexOf('\n') + 1, 0)
+    const line = before.slice(lineStart)
+    if (!line.startsWith('/')) return null
+    if (/\s/.test(line)) return null
+    return { query: line.slice(1), start: lineStart, end: cursorPos }
   }
 
   _handleSlashCommand(text) {

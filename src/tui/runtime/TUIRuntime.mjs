@@ -326,6 +326,9 @@ export class TUIRuntime {
 
   _handleEngineEvent(event) {
     switch (event.type) {
+      case 'user_message':
+        this.app.updateMetrics({ lastEvent: 'Prompt accepted' })
+        break
       case 'text_delta':
         this.app.appendAssistantDelta(event.data.text)
         break
@@ -358,6 +361,15 @@ export class TUIRuntime {
         break
       case 'compact_end':
         this.app.updateMetrics({ compactCount: event.data.compactCount, lastEvent: `Compacted, freed ${event.data.freed} tokens` })
+        break
+      case 'compact_failed':
+        this.app.updateMetrics({ lastEvent: 'Compaction failed, continuing' })
+        break
+      case 'goal_continue':
+        this.app.showThinking(`Goal continuing: ${event.data.reason}`)
+        break
+      case 'turn_complete':
+        this.app.updateMetrics({ lastEvent: `Turn step complete: ${event.data.reason}` })
         break
       case 'context_blocked':
         this.app.markError(event.data.message)

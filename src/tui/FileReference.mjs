@@ -49,9 +49,9 @@ export class FileReference {
     const files = await this._getFiles()
     if (!query) return files.slice(0, 10)
 
-    const lower = query.toLowerCase()
+    const lower = query.toLowerCase().replaceAll('\\', '/')
     return files
-      .filter(f => f.relativePath.toLowerCase().includes(lower) || f.name.toLowerCase().includes(lower))
+      .filter(f => f.displayPath.toLowerCase().includes(lower) || f.name.toLowerCase().includes(lower))
       .slice(0, 10)
   }
 
@@ -109,6 +109,7 @@ export class FileReference {
             name: entry.name,
             path: fullPath,
             relativePath,
+            displayPath: relativePath.replaceAll('\\', '/'),
             ext: entry.name.includes('.') ? entry.name.split('.').pop() : '',
           })
         }

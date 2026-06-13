@@ -521,6 +521,21 @@ export class REPL {
     console.log()
   }
 
+  cmdTools() {
+    const tools = [...(this.engine.tools || [])].sort((a, b) => String(a.category || '').localeCompare(String(b.category || '')) || a.name.localeCompare(b.name))
+    console.log(c.yellow(`\nActive tools: ${tools.length}`))
+    console.log(`  ${c.gray('Mode:')}       ${this.currentMode}`)
+    console.log(`  ${c.gray('Permission:')} ${this.engine.permissionCtx?.mode || 'default'}`)
+    console.log()
+    for (const tool of tools) {
+      const readonly = tool.isReadOnly?.({}) ? 'read' : 'write'
+      const category = tool.category || 'other'
+      const hint = tool.searchHint ? c.gray(' - ' + tool.searchHint) : ''
+      console.log(`  ${c.cyan(tool.name.padEnd(18))} ${c.gray(category.padEnd(7))} ${readonly}${hint}`)
+    }
+    console.log()
+  }
+
   cmdContext() {
     const u = this.engine.getTokenUsage()
     const w = 40

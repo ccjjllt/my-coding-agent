@@ -20,7 +20,7 @@ import { atomicWriteFile } from '../../memory/atomicWrite.mjs'
 export const TUI_HANDLED_COMMANDS = new Set([
   'clear', 'reset', 'new', 'restart', 'sessions', 'resume', 'continue', 'save', 'rename', 'export',
   'model', 'models', 'providers', 'provider', 'mode', 'permissions', 'permission',
-  'status', 'context', 'cost', 'stats', 'usage', 'compact', 'think', 'thinking',
+  'status', 'tools', 'context', 'cost', 'stats', 'usage', 'compact', 'think', 'thinking',
   'summarize', 'plan', 'memory', 'recall', 'dream', 'distill', 'compose', 'diff', 'copy',
   'branch', 'rewind', 'undo', 'redo', 'review', 'init', 'config', 'theme',
   'themes', 'vim', 'history', 'delete', 'help', 'exit', 'quit', 'q',
@@ -72,6 +72,7 @@ export class TUICommandHandler {
         case 'permissions':
         case 'permission': return this.permissions(argText)
         case 'status': return this.status()
+        case 'tools': return this.tools()
         case 'context': return this.context()
         case 'cost':
         case 'stats':
@@ -220,6 +221,24 @@ export class TUICommandHandler {
       context: qe.getContextStatus(),
       goal: qe.getGoal(),
     }, null, 2), { kind: 'status' })
+  }
+
+  tools() {
+    const qe = this.runtime.getEngine()
+    const tools = [...qe.tools].sort((a, b) => String(a.category || '').localeCompare(String(b.category || '')) || a.name.localeCompare(b.name))
+    const rows = tools.map(tool => {
+      const readonly = tool.isReadOnly?.({}) ? 'read' : 'write'
+      const category = tool.category || 'other'
+      const hint = tool.searchHint ? ` - ${tool.searchHint}` : ''
+      return `${tool.name.padEnd(18)} ${category.padEnd(7)} ${readonly}${hint}`
+    })
+    this.app.addMessage('assistant', [
+      `Active tools: ${tools.length}`,
+      `mode: ${this.runtime.currentMode}`,
+      `permission: ${this.runtime.permissionMode}`,
+      '',
+      ...rows,
+    ].join('\n'), { kind: 'tools' })
   }
 
   context() {

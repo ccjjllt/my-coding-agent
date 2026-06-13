@@ -24,6 +24,7 @@ export const BUILTIN_COMMANDS = [
   { name: 'models', description: 'List available models and providers', aliases: ['providers'], category: COMMAND_CATEGORIES.MODEL, method: 'cmdProviders' },
   { name: 'provider', description: 'Show current provider', category: COMMAND_CATEGORIES.MODEL, method: 'cmdProvider' },
   { name: 'status', description: 'Show session status', category: COMMAND_CATEGORIES.MODEL, method: 'cmdStatus', keybind: '<leader>s' },
+  { name: 'tools', description: 'List active tools for the current mode', category: COMMAND_CATEGORIES.MODEL, method: 'cmdTools' },
 
   { name: 'context', description: 'Show context usage', category: COMMAND_CATEGORIES.TOKENS, method: 'cmdContext' },
   { name: 'cost', description: 'Show token usage', aliases: ['stats', 'usage'], category: COMMAND_CATEGORIES.TOKENS, method: 'cmdCost' },
