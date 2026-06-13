@@ -145,7 +145,7 @@ export async function* runAgent({
   // BUGFIX: use the actually-resolved tool list, not an undefined variable.
   const systemPrompt = buildAgentSystemPrompt(agentDef, { cwd, agentId, tools: agentTools })
 
-  const permissionMode = agentDef.permissionMode || 'bypass'
+  const permissionMode = agentDef.permissionMode || 'bypassPermissions'
   const permissionCtx = new PermissionContext(permissionMode)
 
   const engine = new QueryEngine({

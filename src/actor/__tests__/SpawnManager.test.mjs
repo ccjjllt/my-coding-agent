@@ -1,7 +1,7 @@
 import { describe, it, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { SpawnManager } from '../SpawnManager.mjs'
-import { mkdtempSync, rmSync, mkdirSync } from 'fs'
+import { existsSync, mkdtempSync, readdirSync, rmSync, mkdirSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { tmpdir } from 'os'
 
@@ -54,6 +54,9 @@ describe('SpawnManager', () => {
     assert.equal(result.status, 'completed')
     const actor = await manager.getStatus(result.sessionId, result.actorId)
     assert.equal(actor.status, 'completed')
+    const transcriptDir = join(tempDir, 'actors-transcripts', result.sessionId, result.actorId)
+    assert.equal(existsSync(join(transcriptDir, 'transcript.md')), true)
+    assert.deepEqual(readdirSync(transcriptDir).filter(file => file.startsWith('.') && file.endsWith('.tmp')), [])
   })
 
   it('fails explicitly instead of pretending to run when no provider is configured', async () => {
@@ -91,6 +94,37 @@ describe('SpawnManager', () => {
         if (value === undefined) delete process.env[key]
         else process.env[key] = value
       }
+    }
+  })
+
+  it('fails explicitly when the actor transcript cannot be initialized', async () => {
+    const badTranscriptDir = tempDir + '-bad-transcripts'
+    writeFileSync(badTranscriptDir, 'not a directory')
+    const broken = new SpawnManager(tempDir + '-broken-transcript-manager', {
+      actorRoot: badTranscriptDir,
+      runAgent: fastRunAgent,
+      forceRun: true,
+    })
+
+    try {
+      const result = await broken.spawn({
+        sessionId: 'ses_bad_transcript',
+        agentType: 'Explore',
+        task: 'Should not silently lose transcript',
+        description: 'Bad transcript path',
+        contextMode: 'full',
+        background: false,
+      })
+
+      assert.equal(result.status, 'failed')
+      assert.match(result.error, /transcript initialization failed/)
+      const actor = await broken.getStatus(result.sessionId, result.actorId)
+      assert.equal(actor.status, 'failed')
+      assert.match(actor.result, /transcript initialization failed/)
+    } finally {
+      broken.close()
+      rmSync(badTranscriptDir, { force: true })
+      rmSync(tempDir + '-broken-transcript-manager', { recursive: true, force: true })
     }
   })
 

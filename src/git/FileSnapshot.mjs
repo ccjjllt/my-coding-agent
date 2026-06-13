@@ -122,10 +122,7 @@ export class FileSnapshot {
 
     for (const file of files) {
       if (file.endsWith('.meta.json')) {
-        try {
-          const content = await readFile(join(backupDir, file), 'utf-8')
-          snapshots.push(JSON.parse(content))
-        } catch {}
+        snapshots.push(await readSnapshotMetadata(join(backupDir, file)))
       }
     }
 
@@ -137,12 +134,7 @@ export class FileSnapshot {
   async getContent(snapshotId) {
     const metadata = await this._findSnapshot(snapshotId)
     if (!metadata) return null
-
-    try {
-      return await readFile(metadata.backupPath, 'utf-8')
-    } catch {
-      return null
-    }
+    return await readFile(metadata.backupPath, 'utf-8')
   }
 
   /**
@@ -151,34 +143,30 @@ export class FileSnapshot {
     const metadata = await this._findSnapshot(snapshotId)
     if (!metadata) return null
 
-    try {
-      const currentContent = await readFile(metadata.filePath, 'utf-8')
-      const snapshotContent = await readFile(metadata.backupPath, 'utf-8')
+    const currentContent = await readFile(metadata.filePath, 'utf-8')
+    const snapshotContent = await readFile(metadata.backupPath, 'utf-8')
 
-      if (currentContent === snapshotContent) {
-        return { identical: true, changes: [] }
-      }
+    if (currentContent === snapshotContent) {
+      return { identical: true, changes: [] }
+    }
 
       // 简单行�?diff
-      const currentLines = currentContent.split('\n')
-      const snapshotLines = snapshotContent.split('\n')
-      const changes = []
+    const currentLines = currentContent.split('\n')
+    const snapshotLines = snapshotContent.split('\n')
+    const changes = []
 
-      const maxLen = Math.max(currentLines.length, snapshotLines.length)
-      for (let i = 0; i < maxLen; i++) {
-        if (currentLines[i] !== snapshotLines[i]) {
-          changes.push({
-            line: i + 1,
-            old: snapshotLines[i] || null,
-            new: currentLines[i] || null,
-          })
-        }
+    const maxLen = Math.max(currentLines.length, snapshotLines.length)
+    for (let i = 0; i < maxLen; i++) {
+      if (currentLines[i] !== snapshotLines[i]) {
+        changes.push({
+          line: i + 1,
+          old: snapshotLines[i] || null,
+          new: currentLines[i] || null,
+        })
       }
-
-      return { identical: false, changes }
-    } catch {
-      return null
     }
+
+    return { identical: false, changes }
   }
 
   /**
@@ -261,15 +249,15 @@ export class FileSnapshot {
           const files = await readdir(entryPath)
           for (const file of files) {
             if (file.endsWith('.meta.json')) {
-              try {
-                const content = await readFile(join(entryPath, file), 'utf-8')
-                snapshots.push(JSON.parse(content))
-              } catch {}
+              snapshots.push(await readSnapshotMetadata(join(entryPath, file)))
             }
           }
         }
       }
-    } catch {}
+    } catch (err) {
+      if (err.code === 'ENOENT') return []
+      throw err
+    }
 
     return snapshots
   }
@@ -284,10 +272,7 @@ export class FileSnapshot {
       // 按时间排序，删除最旧的
       const snapshots = []
       for (const file of metaFiles) {
-        try {
-          const content = await readFile(join(backupDir, file), 'utf-8')
-          snapshots.push(JSON.parse(content))
-        } catch {}
+        snapshots.push(await readSnapshotMetadata(join(backupDir, file)))
       }
 
       snapshots.sort((a, b) => a.timestamp - b.timestamp)
@@ -299,7 +284,9 @@ export class FileSnapshot {
           await unlink(join(backupDir, `${snap.id}.meta.json`))
         } catch {}
       }
-    } catch {}
+    } catch (err) {
+      if (err.code !== 'ENOENT') throw err
+    }
   }
 
   _createEmptySnapshot(filePath, reason) {
@@ -329,6 +316,33 @@ export class FileSnapshot {
     const { rmdir } = await import('fs/promises')
     await rmdir(dir)
   }
+}
+
+async function readSnapshotMetadata(metaPath) {
+  let metadata
+  try {
+    metadata = JSON.parse(await readFile(metaPath, 'utf-8'))
+  } catch (err) {
+    throw new Error(`Failed to parse snapshot metadata at ${metaPath}: ${err.message}`)
+  }
+
+  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) {
+    throw new Error(`Snapshot metadata must be an object: ${metaPath}`)
+  }
+  if (typeof metadata.id !== 'string' || metadata.id.trim() === '') {
+    throw new Error(`Snapshot metadata is missing id: ${metaPath}`)
+  }
+  if (typeof metadata.filePath !== 'string' || metadata.filePath.trim() === '') {
+    throw new Error(`Snapshot metadata is missing filePath: ${metaPath}`)
+  }
+  if (!metadata.isEmpty && (typeof metadata.backupPath !== 'string' || metadata.backupPath.trim() === '')) {
+    throw new Error(`Snapshot metadata is missing backupPath: ${metaPath}`)
+  }
+  if (!Number.isFinite(metadata.timestamp)) {
+    throw new Error(`Snapshot metadata is missing timestamp: ${metaPath}`)
+  }
+
+  return metadata
 }
 
 // ============================================================

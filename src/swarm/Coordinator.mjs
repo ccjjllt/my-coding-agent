@@ -8,7 +8,7 @@
 // emitted back to the parent as a <task-notification> XML message.
 // ============================================================
 
-import { mkdir, writeFile, appendFile } from 'fs/promises'
+import { mkdir, appendFile } from 'fs/promises'
 import { join } from 'path'
 
 import { ActorRegistry } from '../actor/ActorRegistry.mjs'
@@ -17,6 +17,7 @@ import { getAgentDefinition } from '../agents/loadAgentsDir.mjs'
 import { AgentLoader } from '../agents/AgentLoader.mjs'
 import { runAgent } from '../agents/runAgent.mjs'
 import { getEventBus } from '../bus/index.mjs'
+import { atomicWriteFile } from '../memory/atomicWrite.mjs'
 
 const DEFAULT_AGENT_TYPE = 'general-purpose'
 const DEFAULT_MAX_WORKERS = 100
@@ -170,7 +171,7 @@ export class Coordinator {
     const transcriptDir = join(this.actorsDir, actor.actorId)
     await mkdir(transcriptDir, { recursive: true })
     const transcriptPath = join(transcriptDir, 'transcript.md')
-    await writeFile(transcriptPath, `# Actor ${actor.actorId} (${agentType})\n\nTask: ${task.description || ''}\n\n## Prompt\n\n${task.prompt}\n\n## Transcript\n\n`, 'utf-8')
+    await atomicWriteFile(transcriptPath, `# Actor ${actor.actorId} (${agentType})\n\nTask: ${task.description || ''}\n\n## Prompt\n\n${task.prompt}\n\n## Transcript\n\n`, 'utf-8')
 
     let output = ''
     let toolCalls = 0
@@ -290,7 +291,7 @@ export class Coordinator {
       apiKey: agent.apiKey,
       baseURL: agent.baseURL,
       maxTurns: agent.maxTurns || agent.steps || 12,
-      permissionMode: agent.permissionMode || agent.permission || 'bypass',
+      permissionMode: agent.permissionMode || agent.permission || 'bypassPermissions',
       color: agent.color,
       hasPrompt: !!agent.prompt,
       getSystemPrompt: () => agent.prompt || '',

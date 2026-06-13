@@ -3,7 +3,6 @@
 // ============================================================
 
 import { readFile, mkdir } from 'fs/promises'
-import { existsSync } from 'fs'
 import { join, dirname } from 'path'
 import { atomicWriteFile } from '../memory/atomicWrite.mjs'
 
@@ -28,6 +27,7 @@ export class TUIConfig {
   constructor(options = {}) {
     this.config = { ...DEFAULT_CONFIG }
     this.configPath = options.configPath || null
+    this._loadFailed = null
   }
 
   /**
@@ -37,15 +37,30 @@ export class TUIConfig {
     this.configPath = configPath || this.configPath
     if (!this.configPath) return this.config
 
+    let content
     try {
-      if (existsSync(this.configPath)) {
-        const content = await readFile(this.configPath, 'utf-8')
-        const loaded = JSON.parse(content)
-        this.config = { ...DEFAULT_CONFIG, ...loaded }
-      }
+      content = await readFile(this.configPath, 'utf-8')
     } catch (err) {
-      console.error(`Failed to load config: ${err.message}`)
+      if (err.code === 'ENOENT') {
+        this._loadFailed = null
+        return this.config
+      }
+      this._loadFailed = err
+      throw err
     }
+    let loaded
+    try {
+      loaded = JSON.parse(content)
+    } catch (err) {
+      this._loadFailed = new Error(`Failed to parse TUI config at ${this.configPath}: ${err.message}`)
+      throw this._loadFailed
+    }
+    if (!loaded || typeof loaded !== 'object' || Array.isArray(loaded)) {
+      this._loadFailed = new Error(`TUI config must be an object: ${this.configPath}`)
+      throw this._loadFailed
+    }
+    this.config = { ...DEFAULT_CONFIG, ...loaded }
+    this._loadFailed = null
 
     return this.config
   }
@@ -56,13 +71,12 @@ export class TUIConfig {
   async save(configPath) {
     const path = configPath || this.configPath
     if (!path) return
-
-    try {
-      await mkdir(dirname(path), { recursive: true })
-      await atomicWriteFile(path, JSON.stringify(this.config, null, 2), 'utf-8')
-    } catch (err) {
-      console.error(`Failed to save config: ${err.message}`)
+    if (this._loadFailed && path === this.configPath) {
+      throw new Error(`Refusing to overwrite TUI config after failed load at ${path}: ${this._loadFailed.message}`)
     }
+
+    await mkdir(dirname(path), { recursive: true })
+    await atomicWriteFile(path, JSON.stringify(this.config, null, 2), 'utf-8')
   }
 
   /**
@@ -113,6 +127,7 @@ export class TUIConfig {
    */
   reset() {
     this.config = { ...DEFAULT_CONFIG }
+    this._loadFailed = null
     return this
   }
 }

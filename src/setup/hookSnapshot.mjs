@@ -12,6 +12,37 @@ import { existsSync, readFileSync } from 'fs'
  */
 let snapshot = null
 
+function readJsonObject(filePath) {
+  let content
+  try {
+    content = readFileSync(filePath, 'utf-8')
+  } catch (err) {
+    throw new Error(`Failed to read hook snapshot source at ${filePath}: ${err.message}`)
+  }
+
+  let parsed
+  try {
+    parsed = JSON.parse(content)
+  } catch (err) {
+    throw new Error(`Malformed hook snapshot source at ${filePath}: ${err.message}`)
+  }
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error(`Invalid hook snapshot source at ${filePath}: expected a JSON object`)
+  }
+
+  return parsed
+}
+
+function hooksFromSnapshotSource(source) {
+  const parsed = readJsonObject(source.path)
+  if (parsed.hooks === undefined) return {}
+  if (!parsed.hooks || typeof parsed.hooks !== 'object' || Array.isArray(parsed.hooks)) {
+    throw new Error(`Invalid hook snapshot source at ${source.path}: hooks must be an object`)
+  }
+  return parsed.hooks
+}
+
 /**
  * 捕获 Hook 配置快照
  *
@@ -35,26 +66,18 @@ export function captureHooksConfigSnapshot(cwd) {
   for (const source of sources) {
     if (!existsSync(source.path)) continue
 
-    try {
-      const content = readFileSync(source.path, 'utf-8')
-      const parsed = JSON.parse(content)
+    const hooks = hooksFromSnapshotSource(source)
+    for (const [event, matchers] of Object.entries(hooks)) {
+      if (!config[event]) config[event] = []
 
-      if (parsed.hooks && typeof parsed.hooks === 'object') {
-        for (const [event, matchers] of Object.entries(parsed.hooks)) {
-          if (!config[event]) config[event] = []
-
-          if (Array.isArray(matchers)) {
-            for (const matcher of matchers) {
-              config[event].push({
-                ...matcher,
-                _source: source.name,
-              })
-            }
-          }
+      if (Array.isArray(matchers)) {
+        for (const matcher of matchers) {
+          config[event].push({
+            ...matcher,
+            _source: source.name,
+          })
         }
       }
-    } catch {
-      // 忽略解析错误
     }
   }
 

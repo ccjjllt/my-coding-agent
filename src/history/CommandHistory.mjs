@@ -19,9 +19,19 @@ export class CommandHistory {
     if (this._loaded) return
     try {
       const content = await readFile(this.filePath, 'utf-8')
-      this.entries = JSON.parse(content)
-    } catch {
-      this.entries = []
+      const entries = JSON.parse(content)
+      if (!Array.isArray(entries)) {
+        throw new Error(`Command history file must contain an array: ${this.filePath}`)
+      }
+      this.entries = entries
+    } catch (err) {
+      if (err.code === 'ENOENT') {
+        this.entries = []
+      } else if (err instanceof SyntaxError) {
+        throw new Error(`Failed to parse command history file at ${this.filePath}: ${err.message}`)
+      } else {
+        throw err
+      }
     }
     this._loaded = true
   }

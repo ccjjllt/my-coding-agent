@@ -13,11 +13,12 @@
 // inspect the design before code is touched.
 // ============================================================
 
-import { writeFile, mkdir, readFile } from 'fs/promises'
+import { mkdir, readFile } from 'fs/promises'
 import { join } from 'path'
 import { randomBytes } from 'crypto'
 
 import { createLLMClient } from '../services/llmClient.mjs'
+import { atomicWriteFile } from '../memory/atomicWrite.mjs'
 
 const SPEC_SYSTEM = `You are a senior software architect.
 You turn a user request into a precise SPEC.
@@ -69,7 +70,7 @@ function newRunId() {
 
 async function writeArtifact(dir, name, body) {
   await mkdir(dir, { recursive: true })
-  await writeFile(join(dir, name), body, 'utf-8')
+  await atomicWriteFile(join(dir, name), body, 'utf-8')
 }
 
 function renderSpec(spec) {

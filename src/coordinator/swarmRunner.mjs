@@ -96,7 +96,7 @@ export class InProcessBackend {
       providerKey: config.providerKey || 'anthropic',
       provider: config.provider,
       workMode,
-      permissionCtx: new PermissionContext(config.permissionMode || 'bypass'),
+      permissionCtx: new PermissionContext(config.permissionMode || 'bypassPermissions'),
       maxTurns: config.maxTurns || 30,
     })
 

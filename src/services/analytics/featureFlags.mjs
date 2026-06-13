@@ -2,8 +2,9 @@
 // Feature Flags — 特性门控系统
 // ============================================================
 
-import { join } from 'path'
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs'
+import { randomUUID } from 'crypto'
+import { dirname, join } from 'path'
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'fs'
 
 /**
  * Feature flag 定义
@@ -33,6 +34,64 @@ const flagValues = new Map()
  */
 let cachePath = null
 
+function parseFeatureFlagCache(filePath) {
+  let parsed
+  try {
+    parsed = JSON.parse(readFileSync(filePath, 'utf-8'))
+  } catch (err) {
+    throw new Error(`Failed to parse feature flag cache at ${filePath}: ${err.message}`)
+  }
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error(`Feature flag cache must contain an object: ${filePath}`)
+  }
+
+  for (const [name, value] of Object.entries(parsed)) {
+    if (!FEATURE_FLAGS[name]) continue
+    if (typeof value !== 'boolean') {
+      throw new Error(`Feature flag ${name} in ${filePath} must be a boolean`)
+    }
+  }
+
+  return parsed
+}
+
+function atomicWriteFileSync(filePath, content) {
+  const dir = dirname(filePath)
+  mkdirSync(dir, { recursive: true })
+  const tempPath = join(dir, `.${Date.now()}-${randomUUID()}.tmp`)
+  let fd
+  try {
+    fd = openSync(tempPath, 'w')
+    writeFileSync(fd, content, 'utf-8')
+    fsyncSync(fd)
+    closeSync(fd)
+    fd = undefined
+    renameSync(tempPath, filePath)
+    syncDirectory(dir)
+  } catch (err) {
+    if (fd !== undefined) {
+      try { closeSync(fd) } catch {}
+    }
+    try { rmSync(tempPath, { force: true }) } catch {}
+    throw err
+  }
+}
+
+function syncDirectory(dir) {
+  let fd
+  try {
+    fd = openSync(dir, 'r')
+    fsyncSync(fd)
+  } catch {
+    // Some platforms/filesystems do not support opening directories for fsync.
+  } finally {
+    if (fd !== undefined) {
+      try { closeSync(fd) } catch {}
+    }
+  }
+}
+
 /**
  * 初始化 Feature Flags
  * @param {string} [cwd] - 工作目录
@@ -52,6 +111,7 @@ export function initializeFeatureFlags(cwd) {
   }
 
   // 从磁盘缓存加载
+  cachePath = null
   if (cwd) {
     cachePath = join(cwd, '.chovy-code', 'feature-flags.json')
     loadFromCache()
@@ -64,16 +124,14 @@ export function initializeFeatureFlags(cwd) {
 function loadFromCache() {
   if (!cachePath) return
 
-  try {
-    if (existsSync(cachePath)) {
-      const cached = JSON.parse(readFileSync(cachePath, 'utf-8'))
-      for (const [name, value] of Object.entries(cached)) {
-        if (FEATURE_FLAGS[name]) {
-          flagValues.set(name, value)
-        }
+  if (existsSync(cachePath)) {
+    const cached = parseFeatureFlagCache(cachePath)
+    for (const [name, value] of Object.entries(cached)) {
+      if (FEATURE_FLAGS[name]) {
+        flagValues.set(name, value)
       }
     }
-  } catch {}
+  }
 }
 
 /**
@@ -83,10 +141,10 @@ function saveToCache() {
   if (!cachePath) return
 
   try {
-    const { dirname } = { dirname: (p) => p.split('/').slice(0, -1).join('/') }
-    mkdirSync(dirname(cachePath), { recursive: true })
-    writeFileSync(cachePath, JSON.stringify(Object.fromEntries(flagValues), null, 2), 'utf-8')
-  } catch {}
+    atomicWriteFileSync(cachePath, JSON.stringify(Object.fromEntries(flagValues), null, 2))
+  } catch (err) {
+    throw new Error(`Failed to save feature flag cache at ${cachePath}: ${err.message}`)
+  }
 }
 
 /**

@@ -4,7 +4,7 @@
 
 import { join } from 'path'
 import { homedir } from 'os'
-import { existsSync, readFileSync, readdirSync, statSync } from 'fs'
+import { existsSync, readFileSync, readdirSync } from 'fs'
 
 /**
  * 创建技能定义
@@ -41,9 +41,11 @@ export function defineSkill(def) {
  * @param {string} skillDir - 技能目录名
  * @returns {object|null}
  */
-export function parseSkillFromMarkdown(content, skillDir) {
+export function parseSkillFromMarkdown(content, skillDir, filePath = null) {
   const frontmatterMatch = content.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/)
-  if (!frontmatterMatch) return null
+  if (!frontmatterMatch) {
+    throw new Error(`Invalid skill file${filePath ? ` at ${filePath}` : ''}: missing frontmatter block`)
+  }
 
   const [, frontmatter, prompt] = frontmatterMatch
   const meta = {}
@@ -75,6 +77,9 @@ export function parseSkillFromMarkdown(content, skillDir) {
   }
 
   if (!meta.name) meta.name = skillDir
+  if (typeof meta.name !== 'string' || meta.name.trim() === '') {
+    throw new Error(`Invalid skill file${filePath ? ` at ${filePath}` : ''}: name must be a non-empty string`)
+  }
 
   return defineSkill({
     ...meta,
@@ -110,21 +115,28 @@ export function loadSkillsFromDir(cwd) {
 
     if (!existsSync(dirPath)) continue
 
+    let entries
     try {
-      const entries = readdirSync(dirPath)
-      for (const entry of entries) {
-        const skillMdPath = join(dirPath, entry, 'SKILL.md')
-        if (!existsSync(skillMdPath)) continue
+      entries = readdirSync(dirPath, { withFileTypes: true })
+    } catch (err) {
+      throw new Error(`Failed to list skill directory at ${dirPath}: ${err.message}`, { cause: err })
+    }
 
-        try {
-          const content = readFileSync(skillMdPath, 'utf-8')
-          const skill = parseSkillFromMarkdown(content, entry)
-          if (skill) {
-            skills.set(skill.name, { ...skill, source: source.name })
-          }
-        } catch {}
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue
+      const skillMdPath = join(dirPath, entry.name, 'SKILL.md')
+      if (!existsSync(skillMdPath)) continue
+
+      let content
+      try {
+        content = readFileSync(skillMdPath, 'utf-8')
+      } catch (err) {
+        throw new Error(`Failed to read skill file at ${skillMdPath}: ${err.message}`, { cause: err })
       }
-    } catch {}
+
+      const skill = parseSkillFromMarkdown(content, entry.name, skillMdPath)
+      skills.set(skill.name, { ...skill, source: source.name })
+    }
   }
 
   return skills

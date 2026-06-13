@@ -93,7 +93,11 @@ describe('CommandLoader', () => {
 
   beforeEach(() => {
     tempDir = mkdtempSync(join(tmpdir(), 'cmd-test-'))
-    loader = new CommandLoader({ cwd: tempDir, globalDir: join(tempDir, 'global') })
+    loader = new CommandLoader({
+      cwd: tempDir,
+      globalDir: join(tempDir, 'global'),
+      legacyGlobalDir: join(tempDir, 'legacy-global'),
+    })
   })
 
   it('应加载内置命', async () => {
@@ -155,6 +159,39 @@ Deploy the app to $ARGUMENTS`)
     loader.register('temp', { template: 'Temp' })
     loader.unregister('temp')
     assert.ok(!loader.get('temp'))
+  })
+  it('keeps missing command directories compatible', async () => {
+    const commands = await loader.load()
+    assert.ok(commands.has('init'))
+    assert.ok(commands.has('review'))
+  })
+
+  it('fails explicitly when an existing command directory path is not a directory', async () => {
+    writeFileSync(join(tempDir, 'commands'), 'not a directory')
+
+    await assert.rejects(
+      () => loader.load(),
+      /Failed to inspect command directory .*commands.*not a directory/
+    )
+  })
+
+  it('fails explicitly when an existing command markdown file is malformed', async () => {
+    const cmdDir = join(tempDir, '.mimocode', 'commands')
+    const { mkdirSync } = await import('fs')
+    mkdirSync(cmdDir, { recursive: true })
+    writeFileSync(join(cmdDir, 'broken.md'), '')
+
+    await assert.rejects(
+      () => loader.load(),
+      /Failed to load command "broken" from .*broken\.md.*empty template/
+    )
+  })
+
+  it('fails explicitly when command config is malformed', async () => {
+    await assert.rejects(
+      () => loader.load({ command: { broken: { description: 'missing template' } } }),
+      /Failed to load command "broken" from config.*requires a template/
+    )
   })
 })
 

@@ -1,18 +1,39 @@
 // ============================================================
-// CustomInstructions �?自定义指令加载器
-// 从配置文件加载自定义指令，支持远�?URL
+// CustomInstructions - local, glob, and remote instruction loader
 // ============================================================
 
-import { readFile, stat } from 'fs/promises'
-import { join, resolve, isAbsolute } from 'path'
+import { readdir, readFile, stat } from 'fs/promises'
+import { basename, dirname, isAbsolute, join, resolve } from 'path'
 import { homedir } from 'os'
 
-/**
- * 自定义指令加载器
- * - 从配�?instructions 字段加载
- * - 支持本地文件和远�?URL
- * - 支持 glob 模式
- */
+function isMissing(err) {
+  return err?.code === 'ENOENT' || err?.code === 'ENOTDIR'
+}
+
+function isRemoteInstruction(instruction) {
+  return instruction.startsWith('http://') || instruction.startsWith('https://')
+}
+
+function hasGlobMagic(filepath) {
+  return filepath.includes('*') || filepath.includes('?')
+}
+
+function globSegmentToRegExp(segment) {
+  let source = ''
+  for (const char of segment) {
+    if (char === '*') {
+      source += '.*'
+    } else if (char === '?') {
+      source += '.'
+    } else if ('|\\{}()[]^$+.'.includes(char)) {
+      source += `\\${char}`
+    } else {
+      source += char
+    }
+  }
+  return new RegExp(`^${source}$`)
+}
+
 export class CustomInstructions {
   constructor(options = {}) {
     this.cwd = options.cwd || process.cwd()
@@ -20,11 +41,6 @@ export class CustomInstructions {
     this.timeout = options.timeout || 5000
   }
 
-  /**
-   * 加载所有自定义指令
-   * @param {string[]} instructions - 指令列表（路径或 URL
-   * @returns {Promise<{ content: string[], paths: string[] }>}
-   */
   async loadAll(instructions) {
     if (!instructions || !Array.isArray(instructions)) {
       return { content: [], paths: [] }
@@ -34,148 +50,113 @@ export class CustomInstructions {
     const paths = []
 
     for (const instruction of instructions) {
-      try {
-        if (instruction.startsWith('http://') || instruction.startsWith('https://')) {
-          // 远程 URL
-          const remoteContent = await this.loadRemote(instruction)
-          if (remoteContent) {
-            content.push(`Instructions from: ${instruction}\n${remoteContent}`)
-            paths.push(instruction)
-          }
-        } else {
-          // 本地文件
-          const localContent = await this.loadLocal(instruction)
-          if (localContent) {
-            content.push(localContent.content)
-            paths.push(localContent.path)
-          }
+      if (typeof instruction !== 'string' || !instruction.trim()) {
+        throw new Error(`Invalid custom instruction entry: ${JSON.stringify(instruction)}`)
+      }
+
+      if (isRemoteInstruction(instruction)) {
+        const remoteContent = await this.loadRemote(instruction)
+        if (remoteContent?.trim()) {
+          content.push(`Instructions from: ${instruction}\n${remoteContent}`)
+          paths.push(instruction)
         }
-      } catch (err) {
-        console.warn(`Failed to load instruction "${instruction}": ${err.message}`)
+        continue
+      }
+
+      const localContent = await this.loadLocal(instruction)
+      if (localContent) {
+        content.push(localContent.content)
+        paths.push(localContent.path)
       }
     }
 
     return { content, paths }
   }
 
-  /**
-   * 加载本地指令文件
-   * @param {string} instruction - 文件路径�?glob 模式
-   * @returns {Promise<{ content: string, path: string }|null>}
-   */
-  async loadLocal(instruction) {
-    // 处理 ~ 开头的路径
+  resolveLocalPath(instruction) {
     let resolvedInstruction = instruction
     if (instruction.startsWith('~/')) {
       resolvedInstruction = join(homedir(), instruction.slice(2))
     }
 
-    // 处理相对路径
     if (!isAbsolute(resolvedInstruction)) {
-      resolvedInstruction = join(this.cwd, resolvedInstruction)
+      resolvedInstruction = resolve(this.cwd, resolvedInstruction)
     }
 
-    // 检查是否是 glob 模式
-    if (resolvedInstruction.includes('*') || resolvedInstruction.includes('?')) {
+    return resolvedInstruction
+  }
+
+  async loadLocal(instruction) {
+    const resolvedInstruction = this.resolveLocalPath(instruction)
+    if (hasGlobMagic(resolvedInstruction)) {
       return this._loadGlob(resolvedInstruction)
     }
 
-    // 加载单个文件
     try {
-      await stat(resolvedInstruction)
+      const info = await stat(resolvedInstruction)
+      if (!info.isFile()) {
+        throw new Error(`Custom instruction path is not a file: ${resolvedInstruction}`)
+      }
       const content = await readFile(resolvedInstruction, 'utf-8')
       if (content.trim()) {
         return { content: `Instructions from: ${resolvedInstruction}\n${content}`, path: resolvedInstruction }
       }
-    } catch {
-      // 文件不存
-      }
-
-    return null
+      return null
+    } catch (err) {
+      if (isMissing(err)) return null
+      throw new Error(`Failed to load custom instruction ${resolvedInstruction}: ${err.message}`, { cause: err })
+    }
   }
 
-  /**
-   * 加载远程指令
-   * @param {string} url - URL
-   * @returns {Promise<string|null>}
-   */
   async loadRemote(url) {
+    const controller = new AbortController()
+    const timeoutId = setTimeout(() => controller.abort(), this.timeout)
+
     try {
-      const controller = new AbortController()
-      const timeoutId = setTimeout(() => controller.abort(), this.timeout)
-
       const response = await fetch(url, { signal: controller.signal })
-      clearTimeout(timeoutId)
-
       if (!response.ok) {
-        console.warn(`Failed to fetch remote instruction: ${response.status}`)
-        return null
+        throw new Error(`Remote instruction ${url} returned HTTP ${response.status}`)
       }
 
       return await response.text()
     } catch (err) {
-      if (err.name === 'AbortError') {
-        console.warn(`Timeout fetching remote instruction: ${url}`)
-      } else {
-        console.warn(`Failed to fetch remote instruction: ${err.message}`)
+      if (err?.name === 'AbortError') {
+        throw new Error(`Timed out fetching remote instruction ${url}`, { cause: err })
       }
-      return null
+      throw new Error(`Failed to fetch remote instruction ${url}: ${err.message}`, { cause: err })
+    } finally {
+      clearTimeout(timeoutId)
     }
   }
 
-  /**
-   * 加载 glob 模式匹配的文
-   * @private
-   */
   async _loadGlob(pattern) {
-    // 简化的 glob 实现
-    // 实际项目中应使用 glob �
     const dir = dirname(pattern)
     const filePattern = basename(pattern)
+    const matcher = globSegmentToRegExp(filePattern)
 
     try {
-      const files = await readdir(dir)
-      const matchingFiles = files.filter(file => {
-        if (filePattern === '*') return true
-        if (filePattern.includes('*')) {
-          const regex = new RegExp('^' + filePattern.replace(/\*/g, '.*') + '$')
-          return regex.test(file)
-        }
-        return file === filePattern
-      })
+      const entries = await readdir(dir, { withFileTypes: true })
+      const matchingFiles = entries
+        .filter(entry => entry.isFile() && matcher.test(entry.name))
+        .map(entry => entry.name)
+        .sort((a, b) => a.localeCompare(b))
 
       if (matchingFiles.length === 0) return null
 
-      // 加载第一个匹配的文件
       const filepath = join(dir, matchingFiles[0])
       const content = await readFile(filepath, 'utf-8')
+      if (!content.trim()) return null
       return { content: `Instructions from: ${filepath}\n${content}`, path: filepath }
-    } catch {
-      return null
+    } catch (err) {
+      if (isMissing(err)) return null
+      throw new Error(`Failed to load custom instruction glob ${pattern}: ${err.message}`, { cause: err })
     }
   }
 
-  /**
-   * 从配置加载指
-   * @param {object} config - 配置对象
-   * @returns {Promise<{ content: string[], paths: string[] }>}
-   */
   async loadFromConfig(config) {
     if (!config?.instructions) {
       return { content: [], paths: [] }
     }
     return this.loadAll(config.instructions)
   }
-}
-
-// 辅助函数
-function basename(path) {
-  const parts = path.split('/')
-  return parts[parts.length - 1]
-}
-
-function dirname(path) {
-  const parts = path.split('/')
-  parts.pop()
-  return parts.join('/') || '.'
 }

@@ -2,6 +2,7 @@
 import PptxGenJS from 'pptxgenjs'
 import { join } from 'path'
 import { cwd } from 'process'
+import { atomicWriteWithTempFile } from '../memory/atomicWrite.mjs'
 
 const THEMES = {
   blue: { primary: '1B3A5C', accent: '4A9BD9', bg: 'FFFFFF', text: '1A1A1A', lightBg: 'E8F0FE' },
@@ -102,7 +103,7 @@ export async function renderPptx(outline, outputPath, options = {}) {
   sEnd.addText('欢迎提问与交流', { x: 0, y: 3.5, w: '100%', h: 0.8, fontSize: 18, fontFace: 'Microsoft YaHei', color: theme.accent, align: 'center' })
 
   const finalPath = outputPath || join(cwd(), (outline.topic.replace(/[^a-zA-Z0-9\u4e00-\u9fff]/g, '_').slice(0, 50) + '.pptx'))
-  await pptx.writeFile({ fileName: finalPath })
+  await atomicWriteWithTempFile(finalPath, tempPath => pptx.writeFile({ fileName: tempPath }))
   return finalPath
 }
 

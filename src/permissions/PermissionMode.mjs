@@ -21,6 +21,17 @@ export const PERMISSION_MODES = [
   'dontAsk',
 ]
 
+const PERMISSION_MODE_ALIASES = {
+  bypass: 'bypassPermissions',
+  'bypass-permissions': 'bypassPermissions',
+  bypasspermissions: 'bypassPermissions',
+  accept: 'acceptEdits',
+  'accept-edits': 'acceptEdits',
+  acceptedits: 'acceptEdits',
+  dontask: 'dontAsk',
+  'dont-ask': 'dontAsk',
+}
+
 /**
  * 外部可用的权限模式（不含 auto 和 bypassPermissions）
  */
@@ -79,6 +90,10 @@ const MODE_CONFIG = {
  */
 export function permissionModeFromString(str) {
   if (PERMISSION_MODES.includes(str)) return str
+  const normalized = String(str || '').trim()
+  if (PERMISSION_MODES.includes(normalized)) return normalized
+  const alias = PERMISSION_MODE_ALIASES[normalized.toLowerCase()]
+  if (alias) return alias
   return 'default'
 }
 

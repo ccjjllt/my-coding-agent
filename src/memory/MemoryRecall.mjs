@@ -76,13 +76,27 @@ async function readHead(filePath, maxLines = FRONTMATTER_MAX_LINES) {
   return buf.split(/\r?\n/, maxLines + 1).slice(0, maxLines).join('\n')
 }
 
-async function walkMarkdown(dir) {
+function isMissingPathError(err) {
+  return err && err.code === 'ENOENT'
+}
+
+function withPathError(message, filePath, err) {
+  const detail = err && err.message ? `: ${err.message}` : ''
+  const wrapped = new Error(`${message} ${filePath}${detail}`)
+  wrapped.cause = err
+  wrapped.path = filePath
+  if (err && err.code) wrapped.code = err.code
+  return wrapped
+}
+
+async function walkMarkdown(dir, { missingRootOk = false } = {}) {
   const out = []
   let entries
   try {
     entries = await readdir(dir, { withFileTypes: true })
-  } catch {
-    return out
+  } catch (err) {
+    if (missingRootOk && isMissingPathError(err)) return out
+    throw withPathError('Failed to list memory directory', dir, err)
   }
   for (const e of entries) {
     const full = join(dir, e.name)
@@ -102,12 +116,7 @@ async function walkMarkdown(dir) {
  * @returns {Promise<MemoryHeader[]>}
  */
 export async function scanMemoryFiles(memoryDir) {
-  let files = []
-  try {
-    files = await walkMarkdown(memoryDir)
-  } catch {
-    return []
-  }
+  const files = await walkMarkdown(memoryDir, { missingRootOk: true })
 
   const headers = []
   for (const filePath of files) {
@@ -124,8 +133,8 @@ export async function scanMemoryFiles(memoryDir) {
         description: fm.description,
         type: fm.type,
       })
-    } catch {
-      // skip unreadable
+    } catch (err) {
+      throw withPathError('Failed to read memory header', filePath, err)
     }
   }
 
@@ -207,7 +216,9 @@ export async function llmSelectMemories(query, memories, llmClient, { limit = 5 
   } catch {
     return []
   }
-  if (!parsed || !Array.isArray(parsed.selected)) return []
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !Array.isArray(parsed.selected)) {
+    throw new Error('Memory selector returned invalid JSON shape')
+  }
   const valid = new Set(memories.map(m => m.filename))
   return parsed.selected
     .filter(name => valid.has(name))
@@ -239,7 +250,9 @@ export async function recallMemories(query, memoryDir, { llmClient = null, limit
       const buf = await readFile(h.filePath, 'utf-8')
       const slice = buf.length > maxBytes ? buf.slice(0, maxBytes) + '\n\n[... truncated]' : buf
       results.push({ header: h, content: memoryFreshnessNote(h.mtimeMs) + slice })
-    } catch {}
+    } catch (err) {
+      throw withPathError('Failed to read memory content', h.filePath, err)
+    }
   }
   return results
 }

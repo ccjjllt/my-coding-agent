@@ -342,22 +342,26 @@ export class ConfigLoader {
     // {env:VAR} - 环境变量
     const envMatch = str.match(/^\{env:(\w+)\}$/)
     if (envMatch) {
-      return process.env[envMatch[1]] || ''
+      const varName = envMatch[1]
+      if (process.env[varName] === undefined) {
+        throw new Error(`Missing environment variable reference ${varName} in config file ${filepath}`)
+      }
+      return process.env[varName]
     }
 
     // {file:path} - 文件内容
     const fileMatch = str.match(/^\{file:(.+)\}$/)
     if (fileMatch) {
+      let filePath = fileMatch[1]
+      if (filePath.startsWith('~')) {
+        filePath = join(homedir(), filePath.slice(1))
+      } else if (!isAbsolute(filePath)) {
+        filePath = join(dirname(filepath), filePath)
+      }
       try {
-        let filePath = fileMatch[1]
-        if (filePath.startsWith('~')) {
-          filePath = join(homedir(), filePath.slice(1))
-        } else if (!isAbsolute(filePath)) {
-          filePath = join(dirname(filepath), filePath)
-        }
         return readFileSync(filePath, 'utf-8').trim()
-      } catch {
-        return ''
+      } catch (err) {
+        throw new Error(`Failed to read config file reference ${fileMatch[1]} resolved to ${filePath}: ${err.message}`)
       }
     }
 

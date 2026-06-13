@@ -14,6 +14,18 @@ const CATEGORY_PRIORITY = {
   note: 4,
 }
 
+function isMissingFileError(err) {
+  return err?.code === 'ENOENT'
+}
+
+function wrapMemoryReadError(err, filePath) {
+  const wrapped = new Error(`Failed to read memory file ${filePath}: ${err.message}`)
+  wrapped.cause = err
+  wrapped.path = filePath
+  if (err?.code) wrapped.code = err.code
+  return wrapped
+}
+
 function compareMemoryForContext(a, b) {
   const accessDelta = (b.accessCount || 0) - (a.accessCount || 0)
   if (accessDelta !== 0) return accessDelta
@@ -81,8 +93,8 @@ export class MemoryManager {
     }
 
     // Read global markdown file
+    const globalMdPath = join(this.baseDir, 'global', 'MEMORY.md')
     try {
-      const globalMdPath = join(this.baseDir, 'global', 'MEMORY.md')
       const globalMd = await readFile(globalMdPath, 'utf-8')
       if (globalMd.trim()) {
         if (parts.length === 0) {
@@ -90,7 +102,9 @@ export class MemoryManager {
         }
         parts.push(globalMd)
       }
-    } catch {}
+    } catch (err) {
+      if (!isMissingFileError(err)) throw wrapMemoryReadError(err, globalMdPath)
+    }
 
     // Project memories
     if (projectPath) {
@@ -121,7 +135,9 @@ export class MemoryManager {
             }
             parts.push(md)
           }
-        } catch {}
+        } catch (err) {
+          if (!isMissingFileError(err)) throw wrapMemoryReadError(err, mdPath)
+        }
       }
     }
 
@@ -140,7 +156,11 @@ export class MemoryManager {
     await mkdir(dir, { recursive: true })
 
     let existing = ''
-    try { existing = await readFile(filePath, 'utf-8') } catch {}
+    try {
+      existing = await readFile(filePath, 'utf-8')
+    } catch (err) {
+      if (!isMissingFileError(err)) throw wrapMemoryReadError(err, filePath)
+    }
 
     const timestamp = new Date().toISOString().split('T')[0]
     const entry = `${existing ? '\n' : ''}- ${line} (${timestamp})`

@@ -1,6 +1,6 @@
 import { describe, it, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'fs'
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync, chmodSync } from 'fs'
 import { join } from 'path'
 import { tmpdir } from 'os'
 import { scanMemoryFiles, keywordRank, llmSelectMemories, recallMemories, memoryAgeDays } from '../MemoryRecall.mjs'
@@ -26,6 +26,37 @@ describe('MemoryRecall', () => {
     assert.equal(a.type, 'rule')
   })
 
+  it('treats a missing memory directory as empty', async () => {
+    const headers = await scanMemoryFiles(join(dir, 'missing-memory-dir'))
+    assert.deepEqual(headers, [])
+  })
+
+  it('fails loudly when the memory root exists but is not a directory', async () => {
+    const filePath = join(dir, 'not-a-dir')
+    writeFileSync(filePath, 'not a directory')
+
+    await assert.rejects(
+      () => scanMemoryFiles(filePath),
+      err => err.message.includes('Failed to list memory directory') && err.message.includes(filePath),
+    )
+  })
+
+  it('fails loudly when an existing memory file cannot be read', async (t) => {
+    if (process.platform === 'win32') {
+      t.skip('Windows chmod does not reliably make files unreadable for the current user')
+      return
+    }
+    const unreadable = join(dir, 'unreadable.md')
+    writeFileSync(unreadable, '---\ndescription: unreadable\n---\nbody')
+    chmodSync(unreadable, 0o000)
+    t.after(() => chmodSync(unreadable, 0o600))
+
+    await assert.rejects(
+      () => scanMemoryFiles(dir),
+      err => err.message.includes('Failed to read memory header') && err.message.includes(unreadable),
+    )
+  })
+
   it('keywordRank picks topics that overlap', async () => {
     const headers = await scanMemoryFiles(dir)
     const ranked = keywordRank('docker compose', headers, { limit: 3 })
@@ -48,6 +79,24 @@ describe('MemoryRecall', () => {
     assert.equal(out.length, 0)
   })
 
+  it('llmSelectMemories returns empty so callers can fall back when the selector throws', async () => {
+    const headers = await scanMemoryFiles(dir)
+    const out = await llmSelectMemories('docker', headers, {
+      generateJson: async () => { throw new Error('temporary provider failure') },
+    })
+    assert.equal(out.length, 0)
+  })
+
+  it('llmSelectMemories rejects invalid selector JSON shape', async () => {
+    const headers = await scanMemoryFiles(dir)
+    await assert.rejects(
+      () => llmSelectMemories('docker', headers, {
+        generateJson: async () => ({ choices: ['a.md'] }),
+      }),
+      /Memory selector returned invalid JSON shape/,
+    )
+  })
+
   it('recallMemories injects content using fallback when no LLM', async () => {
     const matches = await recallMemories('docker', dir, { llmClient: null, limit: 2 })
     assert.ok(matches.length >= 1)
@@ -61,5 +110,14 @@ describe('MemoryRecall', () => {
     })
     assert.equal(matches.length, 1)
     assert.equal(matches[0].header.filename, 'a.md')
+  })
+
+  it('recallMemories falls back to keyword ranking when selector execution fails', async () => {
+    const matches = await recallMemories('docker', dir, {
+      llmClient: { generateJson: async () => { throw new Error('selector down') } },
+      limit: 2,
+    })
+    assert.ok(matches.length >= 1)
+    assert.equal(matches[0].header.filename, 'b.md')
   })
 })

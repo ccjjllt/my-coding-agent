@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, readdirSync, readFileSync } from 'fs'
+import { mkdirSync, mkdtempSync, rmSync, readdirSync, readFileSync } from 'fs'
 import { join } from 'path'
 import { tmpdir } from 'os'
 
@@ -28,6 +28,16 @@ describe('TodoWriteTool', () => {
     const text = readFileSync(join(cwd, 'TODO.md'), 'utf-8')
     assert.match(text, /- \[ \] first/)
     assert.match(text, /- \[ \] second/)
+    assert.deepEqual(readdirSync(cwd).sort(), ['TODO.md'])
+  }))
+
+  it('fails instead of overwriting an unreadable existing TODO.md target', async () => withTempDir(async (cwd) => {
+    mkdirSync(join(cwd, 'TODO.md'))
+
+    const result = await TodoWriteTool.call({ items: ['do not overwrite'], append: true }, { cwd })
+
+    assert.equal(result.isError, true)
+    assert.match(result.output, /Failed to read existing TODO file/)
     assert.deepEqual(readdirSync(cwd).sort(), ['TODO.md'])
   }))
 })

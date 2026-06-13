@@ -208,7 +208,7 @@ async function getConfiguredAgent(agentType, context) {
     apiKey: agent.apiKey,
     baseURL: agent.baseURL,
     maxTurns: agent.maxTurns || agent.steps || 12,
-    permissionMode: agent.permissionMode || agent.permission || 'bypass',
+    permissionMode: agent.permissionMode || agent.permission || 'bypassPermissions',
     color: agent.color,
     hasPrompt: !!agent.prompt,
     getSystemPrompt: () => agent.prompt || '',

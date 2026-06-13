@@ -88,8 +88,8 @@ export const PROVIDERS = {
     baseUrl: 'https://api.minimax.chat/v1',
     apiKeyEnv: 'MINIMAX_API_KEY',
     protocol: 'openai',
-    models: ['MiniMax-Text-01', 'abab6.5s-chat'],
-    defaultModel: 'MiniMax-Text-01',
+    models: ['MiniMax-M2.7', 'MiniMax-M2.7-highspeed', 'MiniMax-M3', 'MiniMax-Text-01', 'abab6.5s-chat'],
+    defaultModel: 'MiniMax-M2.7',
     contextWindow: 256_000,
   },
 
@@ -157,6 +157,79 @@ function splitModelRef(input) {
   const idx = input.indexOf('/')
   if (idx <= 0) return null
   return { providerKey: input.slice(0, idx), model: input.slice(idx + 1) }
+}
+
+function tagSuffixLength(text, tag) {
+  const lower = text.toLowerCase()
+  for (let len = Math.min(tag.length - 1, lower.length); len > 0; len -= 1) {
+    if (tag.startsWith(lower.slice(-len))) return len
+  }
+  return 0
+}
+
+function createThinkTagFilter() {
+  return { inThink: false, pending: '', justClosedThink: false }
+}
+
+function pushVisibleText(visible, text, state) {
+  const next = state.justClosedThink ? text.replace(/^\s+/, '') : text
+  state.justClosedThink = false
+  if (next) visible.push(next)
+}
+
+function visibleTextFromThinkTags(text, state) {
+  const startTag = '<think>'
+  const endTag = '</think>'
+  const visible = []
+  const input = state.pending + text
+  state.pending = ''
+  let index = 0
+
+  while (index < input.length) {
+    const lower = input.toLowerCase()
+
+    if (state.inThink) {
+      const end = lower.indexOf(endTag, index)
+      if (end === -1) {
+        const rest = input.slice(index)
+        const keep = tagSuffixLength(rest, endTag)
+        state.pending = keep ? rest.slice(-keep) : ''
+        return visible
+      }
+      state.inThink = false
+      state.justClosedThink = true
+      index = end + endTag.length
+      continue
+    }
+
+    const start = lower.indexOf(startTag, index)
+    if (start !== -1) {
+      const plain = input.slice(index, start)
+      pushVisibleText(visible, plain, state)
+      state.inThink = true
+      index = start + startTag.length
+      continue
+    }
+
+    const rest = input.slice(index)
+    const keep = tagSuffixLength(rest, startTag)
+    const plain = keep ? rest.slice(0, -keep) : rest
+    pushVisibleText(visible, plain, state)
+    state.pending = keep ? rest.slice(-keep) : ''
+    return visible
+  }
+
+  return visible
+}
+
+function flushVisibleTextFilter(state) {
+  if (state.inThink) {
+    state.pending = ''
+    return []
+  }
+  const text = state.pending
+  state.pending = ''
+  return text ? [text] : []
 }
 
 /**
@@ -541,6 +614,19 @@ async function* streamOpenAIProtocol(provider, model, messages, systemPrompt, to
   let fullContent = []
   let textStarted = false
 
+  const thinkFilter = createThinkTagFilter()
+  function* emitVisibleText(textParts) {
+    for (const text of textParts) {
+      if (!text) continue
+      if (!textStarted) {
+        textStarted = true
+        yield { type: 'text_start', data: { text: '' } }
+      }
+      yield { type: 'text_delta', data: { text } }
+      fullContent.push({ type: 'text', text })
+    }
+  }
+
   const getToolCall = (tc) => {
     const key = tc.index ?? toolOrder.length
     if (!toolCalls.has(key)) {
@@ -564,12 +650,7 @@ async function* streamOpenAIProtocol(provider, model, messages, systemPrompt, to
 
     // 文本内容
     if (delta.content) {
-      if (!textStarted) {
-        textStarted = true
-        yield { type: 'text_start', data: { text: '' } }
-      }
-      yield { type: 'text_delta', data: { text: delta.content } }
-      fullContent.push({ type: 'text', text: delta.content })
+      yield* emitVisibleText(visibleTextFromThinkTags(delta.content, thinkFilter))
     }
 
     // 工具调用
@@ -592,22 +673,30 @@ async function* streamOpenAIProtocol(provider, model, messages, systemPrompt, to
 
     // 完成原因
     if (chunk.choices[0]?.finish_reason === 'tool_calls') {
+      yield* emitVisibleText(flushVisibleTextFilter(thinkFilter))
       for (const key of toolOrder) {
         const call = toolCalls.get(key)
         if (!call || !call.name) continue
         let parsedArgs = {}
-        try { parsedArgs = JSON.parse(call.arguments || '{}') } catch {}
+        try {
+          parsedArgs = JSON.parse(call.arguments || '{}')
+        } catch (err) {
+          throw new Error(`Invalid JSON arguments for OpenAI-compatible tool "${call.name}" (${call.id}): ${err.message}`)
+        }
         fullContent.push({ type: 'tool_use', id: call.id, name: call.name, input: parsedArgs })
         yield { type: 'content_block_stop', data: null }
       }
       yield { type: 'stop', data: { reason: 'tool_use' } }
     } else if (chunk.choices[0]?.finish_reason === 'stop') {
+      yield* emitVisibleText(flushVisibleTextFilter(thinkFilter))
       if (textStarted) yield { type: 'content_block_stop', data: null }
       yield { type: 'stop', data: { reason: 'end_turn' } }
     }
   }
 
   // 构造等价的 Anthropic finalMessage 格式
+  yield* emitVisibleText(flushVisibleTextFilter(thinkFilter))
+
   yield {
     type: 'message_complete',
     data: {

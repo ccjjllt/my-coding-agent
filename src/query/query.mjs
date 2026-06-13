@@ -24,6 +24,16 @@ export function textFromFinalMessage(message) {
     .join('')
 }
 
+function parseToolInput(rawInput, toolName, toolId) {
+  try {
+    return JSON.parse(rawInput || '{}')
+  } catch (err) {
+    const label = toolName ? ` "${toolName}"` : ''
+    const id = toolId ? ` (${toolId})` : ''
+    throw new Error(`Invalid JSON arguments for tool${label}${id}: ${err.message}`)
+  }
+}
+
 /**
  * 核心查询函数
  *
@@ -93,11 +103,7 @@ export async function* query({ messages, systemPrompt, tools, providerKey, model
         for (const id of toolUseOrder) {
           const currentToolUse = toolUseById.get(id)
           if (!currentToolUse || currentToolUse.completed) continue
-          try {
-            currentToolUse.input = JSON.parse(currentToolUse.input || '{}')
-          } catch {
-            currentToolUse.input = {}
-          }
+          currentToolUse.input = parseToolInput(currentToolUse.input, currentToolUse.name, currentToolUse.id)
           toolUseBlocks.push({ id: currentToolUse.id, name: currentToolUse.name, input: currentToolUse.input })
           currentToolUse.completed = true
           break

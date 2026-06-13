@@ -133,10 +133,13 @@ export class Worktree {
       const metaPath = join(this.baseDir, entry, 'worktree.json')
       try {
         const content = await readFile(metaPath, 'utf-8')
-        const info = JSON.parse(content)
+        const info = parseWorktreeMetadata(content, metaPath)
         info.exists = existsSync(info.path)
         worktrees.push(info)
-      } catch {}
+      } catch (err) {
+        if (err.code === 'ENOENT') continue
+        throw new Error(`Failed to load worktree metadata at ${metaPath}: ${err.message}`)
+      }
     }
 
     return worktrees.sort((a, b) => b.createdAt - a.createdAt)
@@ -149,8 +152,11 @@ export class Worktree {
     const metaPath = join(this.baseDir, id, 'worktree.json')
     try {
       const content = await readFile(metaPath, 'utf-8')
-      return JSON.parse(content)
-    } catch {
+      return parseWorktreeMetadata(content, metaPath)
+    } catch (err) {
+      if (err.code !== 'ENOENT') {
+        throw new Error(`Failed to load worktree metadata at ${metaPath}: ${err.message}`)
+      }
       return null
     }
   }
@@ -333,6 +339,19 @@ export class Worktree {
     const { rmdir } = await import('fs/promises')
     await rmdir(dir)
   }
+}
+
+function parseWorktreeMetadata(content, metaPath) {
+  let info
+  try {
+    info = JSON.parse(content)
+  } catch (err) {
+    throw new Error(`Failed to parse worktree metadata at ${metaPath}: ${err.message}`)
+  }
+  if (!info || typeof info !== 'object' || Array.isArray(info)) {
+    throw new Error(`Worktree metadata must be an object: ${metaPath}`)
+  }
+  return info
 }
 
 // ============================================================

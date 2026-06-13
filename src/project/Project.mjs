@@ -31,15 +31,13 @@ export class ProjectManager {
     // 检�?package.json
     const pkgPath = join(this.cwd, 'package.json')
     if (existsSync(pkgPath)) {
-      try {
-        const pkg = JSON.parse(await readFile(pkgPath, 'utf-8'))
-        info.name = pkg.name
-        info.type = 'node'
-        info.dependencies = pkg.dependencies || {}
-        info.scripts = pkg.scripts || {}
-        info.hasTests = !!pkg.scripts?.test
-        info.hasLint = !!pkg.scripts?.lint
-      } catch {}
+      const pkg = await readPackageJSON(pkgPath)
+      info.name = pkg.name
+      info.type = 'node'
+      info.dependencies = pkg.dependencies || {}
+      info.scripts = pkg.scripts || {}
+      info.hasTests = !!pkg.scripts?.test
+      info.hasLint = !!pkg.scripts?.lint
     }
 
     // 检�?TypeScript
@@ -88,11 +86,17 @@ export class ProjectManager {
   async getConfig() {
     const configPath = join(this.cwd, '.cc', 'config.json')
     if (!existsSync(configPath)) return {}
+    const raw = await readFile(configPath, 'utf-8')
+    let config
     try {
-      return JSON.parse(await readFile(configPath, 'utf-8'))
-    } catch {
-      return {}
+      config = JSON.parse(raw)
+    } catch (err) {
+      throw new Error(`Invalid project config JSON at ${configPath}: ${err.message}`)
     }
+    if (!config || typeof config !== 'object' || Array.isArray(config)) {
+      throw new Error(`Invalid project config at ${configPath}: expected an object`)
+    }
+    return config
   }
 
   async listFiles(options = {}) {
@@ -118,8 +122,32 @@ export class ProjectManager {
           }
         }
       }
-    } catch {}
+    } catch (err) {
+      throw new Error(`Failed to list project directory at ${dir}: ${err.message}`, { cause: err })
+    }
   }
+}
+
+async function readPackageJSON(pkgPath) {
+  let raw
+  try {
+    raw = await readFile(pkgPath, 'utf-8')
+  } catch (err) {
+    throw new Error(`Failed to read package.json at ${pkgPath}: ${err.message}`, { cause: err })
+  }
+
+  let pkg
+  try {
+    pkg = JSON.parse(raw)
+  } catch (err) {
+    throw new Error(`Failed to parse package.json at ${pkgPath}: ${err.message}`, { cause: err })
+  }
+
+  if (!pkg || typeof pkg !== 'object' || Array.isArray(pkg)) {
+    throw new Error(`Invalid package.json at ${pkgPath}: expected an object`)
+  }
+
+  return pkg
 }
 
 export function getProjectManager(cwd) {

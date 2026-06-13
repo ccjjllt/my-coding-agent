@@ -47,7 +47,9 @@ export async function setup({
   model,
   providerKey,
   enableWatcher = true,
+  watcherOptions = {},
   sessionId,
+  gitRunner,
 } = {}) {
   const warnings = []
   const errors = []
@@ -72,7 +74,10 @@ export async function setup({
   // ─────────────────────────────────────────
   // 3. 获取 Git 信息
   // ─────────────────────────────────────────
-  const gitInfo = getGitInfo(cwd)
+  const gitInfo = getGitInfo(cwd, gitRunner ? { runGitSync: gitRunner } : {})
+  if (gitInfo.error) {
+    warnings.push(`Git metadata unavailable: ${gitInfo.command ? `${gitInfo.command}: ` : ''}${gitInfo.error}`)
+  }
 
   // ─────────────────────────────────────────
   // 4. 预获取 API Key
@@ -122,12 +127,18 @@ export async function setup({
   if (enableWatcher) {
     try {
       watcher = startFileWatcher(cwd, {
+        ...watcherOptions,
+        onError: (event) => {
+          warnings.push(`File watcher ${event.kind} failed for ${event.file || event.pattern}: ${event.message}`)
+        },
         onChange: (event) => {
           // 配置文件变更时重新捕获快照
           if (event.file.includes('settings.json')) {
             try {
               captureHooksConfigSnapshot(cwd)
-            } catch {}
+            } catch (err) {
+              warnings.push(`Hook snapshot refresh failed: ${err.message}`)
+            }
           }
         },
       })

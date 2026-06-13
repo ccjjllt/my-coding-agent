@@ -1,6 +1,6 @@
 import { describe, it, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, existsSync, readFileSync } from 'fs'
+import { mkdtempSync, rmSync, existsSync, readFileSync, readdirSync } from 'fs'
 import { join } from 'path'
 import { tmpdir } from 'os'
 import { ComposeRun } from '../Compose.mjs'
@@ -48,6 +48,7 @@ describe('Compose', () => {
     const transcript = readFileSync(join(r.dir, 'transcript.md'), 'utf-8')
     assert.ok(transcript.includes('did s1'))
     assert.ok(transcript.includes('did s2'))
+    assert.deepEqual(readdirSync(r.dir).filter(file => file.startsWith('.') && file.endsWith('.tmp')), [])
   })
 
   it('handles unmet dependencies gracefully', async () => {

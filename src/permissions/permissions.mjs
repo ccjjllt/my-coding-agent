@@ -10,6 +10,7 @@ import { findMatchingRule } from './shellRuleMatching.mjs'
 import { createDenialTrackingState, recordDenial, recordSuccess, shouldFallbackToPrompting } from './denialTracking.mjs'
 import { fromConfig, PermissionAction } from './PermissionRules.mjs'
 import { checkPermission as evaluateConfiguredPermission, checkExternalDirectory } from './PermissionEvaluator.mjs'
+import { permissionModeFromString } from './PermissionMode.mjs'
 
 /**
  * @typedef {Object} PermissionContextConfig
@@ -30,7 +31,7 @@ export class PermissionContext {
    * @param {object} [options] - 配置选项
    */
   constructor(mode = 'default', options = {}) {
-    this.mode = mode
+    this.mode = permissionModeFromString(mode)
     this.options = options
 
     /** @type {Array} 允许规则 */
@@ -415,7 +416,7 @@ export class PermissionContext {
    * @param {string} newMode
    */
   setMode(newMode) {
-    this.mode = newMode
+    this.mode = permissionModeFromString(newMode)
   }
 
   /**

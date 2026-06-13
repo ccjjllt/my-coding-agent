@@ -46,7 +46,7 @@ This command must pass locally. It covers:
 - Synchronous executable-detection regressions for argv-safe formatter/LSP availability checks, argv-safe Git executable discovery, and argv-safe swarm tmux detection.
 - CommandTemplate shell-injection regressions for read-only output injection, default blocking of unknown/write-like commands, unsafe compound command blocking, and command count/length limits.
 - Generic Shell execution-boundary regressions for safe executable lookup, argv-based synchronous shell startup, output truncation, and process tracking cleanup.
-- MCP local process regressions for command/env config validation, request and stdout buffer limits, pending-request cleanup, and MiMo compatibility config normalization.
+- MCP local process regressions for command/env config validation, request and stdout buffer limits, pending-request cleanup, explicit remote-transport rejection, and MiMo compatibility config normalization.
 - Hook executor resource-boundary regressions for command/HTTP input limits, command output limits, HTTP response limits, truncation metadata, and header interpolation tolerance.
 - ProactiveAgent background-task regressions for resolved-shell execution, child-process cancellation, timeout handling, output limits, and invalid command rejection.
 - TUI shell command regressions for argv-based resolved-shell execution, output limits, timeout handling, interrupt handling, invalid command rejection, and visible truncation formatting.
@@ -70,6 +70,7 @@ Run this before a market release when API keys and network access are available:
 CHOVY_LIVE_PROVIDER_SMOKE=1 npm run smoke:providers
 node scripts/provider-smoke.mjs --live --model anthropic/claude-sonnet-4-20250514
 node scripts/provider-smoke.mjs --live --model mimo_anthropic/mimo-v2.5-pro
+node scripts/provider-smoke.mjs --live --model minimax/MiniMax-M2.7
 node scripts/provider-smoke.mjs --live --model deepseek/deepseek-chat
 npm run smoke:providers:matrix
 node scripts/provider-smoke.mjs --matrix --strict
@@ -94,7 +95,24 @@ The package must include `README.md`, `AGENTS.md`, `LICENSE`, `package.json`, an
 
 ## Runtime Configuration
 
-Use `.env` or config provider options for keys. Command-line flags have highest priority: explicit `--model` and `--mode` must override project config and environment defaults. Recommended model values use `provider/model` form:
+Use `.env` or config provider options for keys. Command-line flags have highest priority: explicit `--model` and `--mode` must override project config and environment defaults. Recommended model values use `provider/model` form.
+
+For MiniMax 2.7, set `MINIMAX_API_KEY` in `.env` and use the official model id `minimax/MiniMax-M2.7`:
+
+```json
+{
+  "model": "minimax/MiniMax-M2.7"
+}
+```
+
+Run it explicitly with:
+
+```bash
+node bin/agent.mjs run "hello" -m minimax/MiniMax-M2.7
+node scripts/provider-smoke.mjs --live --model minimax/MiniMax-M2.7 --attempts 5
+```
+
+MiMo Anthropic-compatible remains available when that provider is the intended release target:
 
 ```json
 {
@@ -121,4 +139,4 @@ SDK, TUI, and `chovy run --format json` consumers should treat `docs/event-contr
 ## Known Remaining Maturity Work
 
 - Rerun the requested 10 external model audits after a valid DeepSeek key is available, or with an explicitly approved available provider.
-- Run the live provider matrix in strict mode for every provider intended for release support. Current strict evidence is 1 pass (`MIMO_API_KEY` through `mimo_anthropic/mimo-v2.5-pro`) and 5 release blockers caused by missing `ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`, `GLM_API_KEY`, `KIMI_API_KEY`, and `MINIMAX_API_KEY`.
+- Run the live provider matrix in strict mode for every provider intended for release support. Current live evidence covers `minimax/MiniMax-M2.7`; MiMo Anthropic-compatible must be rerun after quota is restored, and strict full-matrix release sign-off still needs valid `ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`, `GLM_API_KEY`, and `KIMI_API_KEY`.

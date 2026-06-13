@@ -4,7 +4,7 @@
 
 import { describe, it, before, after } from 'node:test'
 import assert from 'node:assert'
-import { mkdtempSync, rmSync } from 'fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { tmpdir } from 'os'
 import { SessionStore } from './SessionStore.mjs'
@@ -138,6 +138,103 @@ describe('SessionStore', () => {
     const messages = store.listMessages(session.id)
     assert.strictEqual(messages.length, 2)
   })
+  it('reports corrupt session JSON columns with table, column, row, and database path', () => {
+    const session = store.createSession({ permission: { mode: 'default' }, metadata: { ok: true } })
+    store.db.prepare('UPDATE session SET metadata = ? WHERE id = ?').run('{bad json', session.id)
+
+    assert.throws(
+      () => store.getSession(session.id),
+      new RegExp(`Failed to parse session\\.metadata JSON for row ${session.id} in .*test\\.db`)
+    )
+  })
+
+  it('reports corrupt message JSON columns with table, column, row, and database path', () => {
+    const session = store.createSession()
+    const message = store.addMessage({ sessionId: session.id, role: 'assistant', error: { message: 'boom' } })
+    store.db.prepare('UPDATE message SET error = ? WHERE id = ?').run('{bad json', message.id)
+
+    assert.throws(
+      () => store.getMessage(message.id),
+      new RegExp(`Failed to parse message\\.error JSON for row ${message.id} in .*test\\.db`)
+    )
+  })
+
+  it('preserves existing message JSON columns when updating only usage fields', () => {
+    const session = store.createSession()
+    const message = store.addMessage({
+      sessionId: session.id,
+      role: 'assistant',
+      error: { message: 'boom' },
+      metadata: { retryable: false },
+    })
+
+    const updated = store.updateMessage(message.id, { tokens: { input: 12 } })
+
+    assert.strictEqual(updated.tokens.input, 12)
+    assert.deepStrictEqual(updated.error, { message: 'boom' })
+    assert.deepStrictEqual(updated.metadata, { retryable: false })
+  })
+
+  it('reports corrupt message part JSON columns with table, column, row, and database path', () => {
+    const session = store.createSession()
+    const message = store.addMessage({ sessionId: session.id, role: 'assistant' })
+    const part = store.addPart({ messageId: message.id, sessionId: session.id, type: 'text', data: { text: 'ok' } })
+    store.db.prepare('UPDATE message_part SET data = ? WHERE id = ?').run('{bad json', part.id)
+
+    assert.throws(
+      () => store.getPart(part.id),
+      new RegExp(`Failed to parse message_part\\.data JSON for row ${part.id} in .*test\\.db`)
+    )
+  })
+
+  it('returns structured file history and worktree metadata', () => {
+    const session = store.createSession()
+    const fileHistory = store.addFileHistory(session.id, {
+      filePath: '/tmp/demo.txt',
+      action: 'edit',
+      contentHash: 'abc123',
+      size: 42,
+      metadata: { tool: 'FileEdit' },
+    })
+    const worktree = store.addWorktree(session.id, {
+      path: '/tmp/worktree',
+      branch: 'feature/session-json',
+      metadata: { source: 'test' },
+    })
+
+    const history = store.getFileHistory(session.id)
+    const worktrees = store.getWorktrees(session.id)
+
+    assert.deepStrictEqual(history.find(item => item.id === fileHistory.id).metadata, { tool: 'FileEdit' })
+    assert.deepStrictEqual(worktrees.find(item => item.id === worktree.id).metadata, { source: 'test' })
+  })
+
+  it('reports corrupt file history and worktree JSON columns with diagnostics', () => {
+    const session = store.createSession()
+    const fileHistory = store.addFileHistory(session.id, {
+      filePath: '/tmp/bad.txt',
+      action: 'edit',
+      metadata: { ok: true },
+    })
+    const worktree = store.addWorktree(session.id, {
+      path: '/tmp/bad-worktree',
+      branch: 'feature/bad',
+      metadata: { ok: true },
+    })
+
+    store.db.prepare('UPDATE file_history SET metadata = ? WHERE id = ?').run('{bad json', fileHistory.id)
+    assert.throws(
+      () => store.getFileHistory(session.id),
+      new RegExp(`Failed to parse file_history\\.metadata JSON for row ${fileHistory.id} in .*test\\.db`)
+    )
+
+    store.db.prepare('UPDATE file_history SET metadata = ? WHERE id = ?').run(JSON.stringify({ ok: true }), fileHistory.id)
+    store.db.prepare('UPDATE worktree SET metadata = ? WHERE id = ?').run('{bad json', worktree.id)
+    assert.throws(
+      () => store.getWorktrees(session.id),
+      new RegExp(`Failed to parse worktree\\.metadata JSON for row ${worktree.id} in .*test\\.db`)
+    )
+  })
 })
 
 describe('SessionManager', () => {
@@ -250,6 +347,54 @@ describe('SessionManager', () => {
 
     const messages = manager.getMessages(imported.id)
     assert.strictEqual(messages.length, 1)
+  })
+
+  it('rejects malformed session import JSON with a diagnostic', async () => {
+    await assert.rejects(
+      () => manager.importSession('{bad json'),
+      /Failed to parse session import JSON at <string>/
+    )
+  })
+
+  it('rejects invalid session imports before creating a session', async () => {
+    const before = manager.listSessions({ limit: 1000 }).length
+
+    await assert.rejects(
+      () => manager.importSession({ session: { title: 'Broken' }, messages: [{ role: 'user' }] }),
+      /Session import message 0\.parts must be an array/
+    )
+
+    assert.strictEqual(manager.listSessions({ limit: 1000 }).length, before)
+  })
+
+  it('rolls back session imports when persistence fails inside the transaction', async () => {
+    const before = manager.listSessions({ limit: 1000 }).length
+    const circular = {}
+    circular.self = circular
+
+    await assert.rejects(
+      () => manager.importSession({
+        session: { id: 'source-session', title: 'Rollback Source' },
+        messages: [{
+          id: 'source-message',
+          role: 'user',
+          parts: [{ type: 'text', data: circular }],
+        }],
+      }),
+      /circular structure/i
+    )
+
+    assert.strictEqual(manager.listSessions({ limit: 1000 }).length, before)
+  })
+
+  it('reports malformed session import files with the file path', async () => {
+    const filePath = join(tempDir, 'bad-import.json')
+    writeFileSync(filePath, '{bad json')
+
+    await assert.rejects(
+      () => manager.importFromFile(filePath),
+      /Failed to parse session import JSON at .*bad-import\.json/
+    )
   })
 })
 

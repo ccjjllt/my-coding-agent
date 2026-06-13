@@ -102,16 +102,31 @@ export function loadMCPConfig(cwd) {
   const configPath = join(cwd, '.chovy-code', 'mcp.json')
   if (!existsSync(configPath)) return {}
 
+  const raw = readFileSync(configPath, 'utf-8')
+  let config
   try {
-    return JSON.parse(readFileSync(configPath, 'utf-8'))
-  } catch {
-    return {}
+    config = JSON.parse(raw)
+  } catch (err) {
+    throw new Error(`Invalid MCP config JSON at ${configPath}: ${err.message}`)
   }
+
+  if (!config || typeof config !== 'object' || Array.isArray(config)) {
+    throw new Error(`Invalid MCP config at ${configPath}: expected an object of server definitions`)
+  }
+
+  return config
 }
 
 export function createClientsFromConfig(config) {
+  if (!config || typeof config !== 'object' || Array.isArray(config)) {
+    throw new Error('MCP config must be an object of server definitions')
+  }
+
   const clients = []
-  for (const [name, serverConfig] of Object.entries(config || {})) {
+  for (const [name, serverConfig] of Object.entries(config)) {
+    if (!serverConfig || typeof serverConfig !== 'object' || Array.isArray(serverConfig)) {
+      throw new Error(`MCP server "${name}" config must be an object`)
+    }
     let transport = 'stdio'
     if (serverConfig.url) transport = serverConfig.url.startsWith('ws') ? 'ws' : 'sse'
     clients.push(new MCPClient({ name, transport, serverConfig }))

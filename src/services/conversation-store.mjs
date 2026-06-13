@@ -1,36 +1,46 @@
-// ============================================================
-// 对话持久化 + 删除功能
-// ============================================================
-
 import { readFile, mkdir, readdir, unlink } from 'fs/promises'
-import { join, resolve } from 'path'
+import { join } from 'path'
 import { homedir } from 'os'
 import { existsSync } from 'fs'
 import { atomicWriteFile } from '../memory/atomicWrite.mjs'
 
 const STORE_DIR = join(homedir(), '.chovy-code', 'conversations')
 
-/**
- * 确保存储目录存在
- */
+function parseConversationJSON(content, filePath) {
+  let conv
+  try {
+    conv = JSON.parse(content)
+  } catch (err) {
+    const wrapped = new Error(`Failed to parse conversation JSON at ${filePath}: ${err.message}`)
+    wrapped.cause = err
+    throw wrapped
+  }
+
+  if (!conv || typeof conv !== 'object' || Array.isArray(conv)) {
+    throw new Error(`Conversation file ${filePath} must contain an object`)
+  }
+  if (typeof conv.id !== 'string' || conv.id.trim() === '') {
+    throw new Error(`Conversation file ${filePath} must contain a non-empty string id`)
+  }
+  if (!Array.isArray(conv.messages)) {
+    throw new Error(`Conversation file ${filePath} messages must be an array`)
+  }
+
+  return conv
+}
+
 async function ensureStoreDir(storeDir = STORE_DIR) {
   if (!existsSync(storeDir)) {
     await mkdir(storeDir, { recursive: true })
   }
 }
 
-/**
- * 对话存储管理
- */
 export class ConversationStore {
   constructor(options = {}) {
     this.storeDir = options.storeDir || STORE_DIR
-    this.conversations = new Map() // id → { id, title, messages, createdAt, updatedAt }
+    this.conversations = new Map()
   }
 
-  /**
-   * 创建新对话
-   */
   create(title = 'New Conversation') {
     const id = `conv_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
     const conversation = {
@@ -44,24 +54,15 @@ export class ConversationStore {
     return conversation
   }
 
-  /**
-   * 获取对话
-   */
   get(id) {
     return this.conversations.get(id)
   }
 
-  /**
-   * 列出所有对话
-   */
   list() {
     return Array.from(this.conversations.values())
       .sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt))
   }
 
-  /**
-   * 更新对话消息
-   */
   updateMessages(id, messages) {
     const conv = this.conversations.get(id)
     if (!conv) return false
@@ -70,9 +71,6 @@ export class ConversationStore {
     return true
   }
 
-  /**
-   * 更新对话标题
-   */
   updateTitle(id, title) {
     const conv = this.conversations.get(id)
     if (!conv) return false
@@ -81,16 +79,10 @@ export class ConversationStore {
     return true
   }
 
-  /**
-   * 删除对话
-   */
   delete(id) {
     return this.conversations.delete(id)
   }
 
-  /**
-   * 批量删除对话
-   */
   deleteMultiple(ids) {
     let deleted = 0
     for (const id of ids) {
@@ -99,9 +91,6 @@ export class ConversationStore {
     return deleted
   }
 
-  /**
-   * 删除对话中的指定消息
-   */
   deleteMessage(convId, messageIndex) {
     const conv = this.conversations.get(convId)
     if (!conv) return false
@@ -111,9 +100,6 @@ export class ConversationStore {
     return true
   }
 
-  /**
-   * 删除对话中的多条消息
-   */
   deleteMessages(convId, indices) {
     const conv = this.conversations.get(convId)
     if (!conv) return 0
@@ -129,9 +115,6 @@ export class ConversationStore {
     return deleted
   }
 
-  /**
-   * 持久化到磁盘
-   */
   async save() {
     await ensureStoreDir(this.storeDir)
     for (const [id, conv] of this.conversations) {
@@ -140,31 +123,18 @@ export class ConversationStore {
     }
   }
 
-  /**
-   * 从磁盘加载
-   */
   async load() {
     await ensureStoreDir(this.storeDir)
-    try {
-      const files = await readdir(this.storeDir)
-      for (const file of files) {
-        if (!file.endsWith('.json')) continue
-        try {
-          const content = await readFile(join(this.storeDir, file), 'utf-8')
-          const conv = JSON.parse(content)
-          this.conversations.set(conv.id, conv)
-        } catch {
-          // 跳过损坏的文件
-        }
-      }
-    } catch {
-      // 目录不存在或为空
+    const files = await readdir(this.storeDir)
+    for (const file of files) {
+      if (!file.endsWith('.json')) continue
+      const filePath = join(this.storeDir, file)
+      const content = await readFile(filePath, 'utf-8')
+      const conv = parseConversationJSON(content, filePath)
+      this.conversations.set(conv.id, conv)
     }
   }
 
-  /**
-   * 从磁盘删除对话文件
-   */
   async deleteFromDisk(id) {
     await ensureStoreDir(this.storeDir)
     const filePath = join(this.storeDir, `${id}.json`)

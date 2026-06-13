@@ -145,7 +145,7 @@ export class MCPClient {
   async _connectRemote() {
     // 简化的 HTTP 连接实现
     // 实际实现需要使�?MCP SDK �?StreamableHTTPClientTransport
-    throw new Error('Remote MCP server connection not implemented in this version')
+    throw new Error('Remote MCP server connection is not supported; configure a local stdio MCP server instead')
   }
 
   /**

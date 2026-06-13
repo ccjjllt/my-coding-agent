@@ -36,6 +36,7 @@ export {
   onFileChange,
   stopAllWatchers,
   getWatcherStatus,
+  resetWatcherDiagnostics,
 } from './fileWatcher.mjs'
 
 // setup 主函数

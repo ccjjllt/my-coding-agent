@@ -183,6 +183,34 @@ describe('ConfigLoader', () => {
     const config = await loader.load()
     assert.strictEqual(config.model, 'project/model')
   })
+
+  it('resolves relative file references from config files', async () => {
+    writeFileSync(join(tempDir, 'api-key.txt'), 'secret-key\n')
+    writeFileSync(join(tempDir, 'mimocode.json'), JSON.stringify({ apiKey: '{file:api-key.txt}' }))
+
+    const config = await loader.loadProject()
+
+    assert.strictEqual(config.apiKey, 'secret-key')
+  })
+
+  it('fails explicitly when config file references cannot be read', async () => {
+    writeFileSync(join(tempDir, 'mimocode.json'), JSON.stringify({ apiKey: '{file:missing-key.txt}' }))
+
+    await assert.rejects(
+      () => loader.loadProject(),
+      /Failed to read config file reference missing-key\.txt/
+    )
+  })
+
+  it('fails explicitly when config environment references are missing', async () => {
+    delete process.env.MISSING_CHOVY_CONFIG_SECRET
+    writeFileSync(join(tempDir, 'mimocode.json'), JSON.stringify({ apiKey: '{env:MISSING_CHOVY_CONFIG_SECRET}' }))
+
+    await assert.rejects(
+      () => loader.loadProject(),
+      /Missing environment variable reference MISSING_CHOVY_CONFIG_SECRET/
+    )
+  })
 })
 
 describe('ConfigMerger', () => {

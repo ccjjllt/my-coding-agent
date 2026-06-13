@@ -1,7 +1,7 @@
 import { describe, it, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { readBudgeted, readBudgetedSectionAware } from '../BudgetedReader.mjs'
-import { mkdtempSync, rmSync } from 'fs'
+import { mkdirSync, mkdtempSync, rmSync } from 'fs'
 import { writeFile } from 'fs/promises'
 import { join } from 'path'
 import { tmpdir } from 'os'
@@ -40,6 +40,16 @@ describe('BudgetedReader', () => {
     assert.equal(result, undefined)
   })
 
+  it('fails explicitly when the context path exists but is not readable as a file', async () => {
+    const filePath = join(tempDir, 'directory-backed-context.md')
+    mkdirSync(filePath)
+
+    await assert.rejects(
+      () => readBudgeted(filePath, 100),
+      /Failed to read context file/
+    )
+  })
+
   it('reads markdown sections within budget', async () => {
     const filePath = join(tempDir, 'sections.md')
     await writeFile(filePath, `# Title
@@ -53,5 +63,15 @@ Content 2
     
     const result = await readBudgetedSectionAware(filePath, 100)
     assert.ok(result.text.includes('Section 1'))
+  })
+
+  it('fails explicitly for section-aware reads when the path is not a file', async () => {
+    const filePath = join(tempDir, 'directory-backed-sections.md')
+    mkdirSync(filePath)
+
+    await assert.rejects(
+      () => readBudgetedSectionAware(filePath, 100),
+      /Failed to read context file/
+    )
   })
 })

@@ -1,32 +1,51 @@
 // ============================================================
-// RulesLoader �?规则文件加载�?// 加载 AGENTS.md、全局规则、Claude Code 兼容�?// ============================================================
+// RulesLoader - project, global, and Claude-compatible rules
+// ============================================================
 
-import { readFile, stat, access } from 'fs/promises'
-import { join, resolve, dirname } from 'path'
+import { access, readFile, stat } from 'fs/promises'
+import { constants } from 'fs'
+import { dirname, join, parse, resolve } from 'path'
 import { homedir } from 'os'
 import { atomicWriteFile } from '../memory/atomicWrite.mjs'
 
-/**
- * 规则文件名优先级
- */
 const RULES_FILES = ['AGENTS.md', 'CLAUDE.md']
 
-/**
- * 全局规则目录
- */
 const GLOBAL_CONFIG_DIR = join(homedir(), '.config', 'mimocode')
 const LEGACY_GLOBAL_CONFIG_DIR = join(homedir(), '.config', 'cc')
-
-/**
- * Claude Code 兼容目录
- */
 const CLAUDE_DIR = join(homedir(), '.claude')
 
-/**
- * 规则加载
-   * - 从项目目录加载规
-   * - 从全局目录加载规则
- * - 支持 Claude Code 兼容�? */
+async function fileExists(filepath) {
+  try {
+    await access(filepath, constants.F_OK)
+    return true
+  } catch (err) {
+    if (err?.code === 'ENOENT') return false
+    throw new Error(`Failed to inspect rules file ${filepath}: ${err.message}`, { cause: err })
+  }
+}
+
+async function optionalDirectoryExists(dir) {
+  try {
+    const info = await stat(dir)
+    if (!info.isDirectory()) {
+      throw new Error(`Rules directory is not a directory: ${dir}`)
+    }
+    return true
+  } catch (err) {
+    if (err?.code === 'ENOENT') return false
+    if (err?.message?.startsWith('Rules directory is not a directory:')) throw err
+    throw new Error(`Failed to inspect rules directory ${dir}: ${err.message}`, { cause: err })
+  }
+}
+
+async function readExistingRulesFile(filepath) {
+  try {
+    return await readFile(filepath, 'utf-8')
+  } catch (err) {
+    throw new Error(`Failed to read rules file ${filepath}: ${err.message}`, { cause: err })
+  }
+}
+
 export class RulesLoader {
   constructor(options = {}) {
     this.cwd = options.cwd || process.cwd()
@@ -37,16 +56,11 @@ export class RulesLoader {
     this.disableClaudePrompt = options.disableClaudePrompt || process.env.MIMOCODE_DISABLE_CLAUDE_CODE_PROMPT === '1'
   }
 
-  /**
-   * 加载所有规
-   * @returns {Promise<{ projectRules: string, globalRules: string, allRules: string }>}
-   */
   async loadAll() {
     const projectRules = await this.loadProjectRules()
     const globalRules = await this.loadGlobalRules()
     const claudeRules = this.disableClaudeCode || this.disableClaudePrompt ? '' : await this.loadClaudeRules()
 
-    // 合并规则（项�?> 全局 > Claude Code�
     const allRules = [projectRules, globalRules, claudeRules]
       .filter(Boolean)
       .join('\n\n---\n\n')
@@ -54,27 +68,17 @@ export class RulesLoader {
     return { projectRules, globalRules, allRules }
   }
 
-  /**
-   * 加载项目级规
-   * 从当前目录向上查�?AGENTS.md �?CLAUDE.md
-   * @returns {Promise<string>}
-   */
   async loadProjectRules() {
-    let dir = this.cwd
-    const root = resolve('/')
+    let dir = resolve(this.cwd)
+    const root = parse(dir).root
 
     while (dir !== root) {
       for (const file of RULES_FILES) {
         const filepath = join(dir, file)
-        try {
-          await access(filepath)
-          const content = await readFile(filepath, 'utf-8')
-          if (content.trim()) {
-            return content
-          }
-        } catch {
-          // 文件不存在，继续
-        }
+        if (!await fileExists(filepath)) continue
+
+        const content = await readExistingRulesFile(filepath)
+        if (content.trim()) return content
       }
 
       const parent = dirname(dir)
@@ -85,88 +89,48 @@ export class RulesLoader {
     return ''
   }
 
-  /**
-   * 加载全局规则
-   * @returns {Promise<string>}
-   */
   async loadGlobalRules() {
-    // 优先加载 MiMo Code 全局规则
     for (const dir of [this.globalDir, this.legacyGlobalDir]) {
+      if (!await optionalDirectoryExists(dir)) continue
       const rulesPath = join(dir, 'AGENTS.md')
-      try {
-        await access(rulesPath)
-        return await readFile(rulesPath, 'utf-8')
-      } catch {
-        // 文件不存
+      if (await fileExists(rulesPath)) {
+        return readExistingRulesFile(rulesPath)
       }
     }
 
-    // 回退�?Claude Code 全局规则
     if (!this.disableClaudeCode && !this.disableClaudePrompt) {
+      if (!await optionalDirectoryExists(this.claudeDir)) return ''
       const claudePath = join(this.claudeDir, 'CLAUDE.md')
-      try {
-        await access(claudePath)
-        return await readFile(claudePath, 'utf-8')
-      } catch {
-        // 文件不存
-        }
+      if (await fileExists(claudePath)) {
+        return readExistingRulesFile(claudePath)
+      }
     }
 
     return ''
   }
 
-  /**
-   * 加载 Claude Code 规则
-   * @returns {Promise<string>}
-   */
   async loadClaudeRules() {
     if (this.disableClaudeCode || this.disableClaudePrompt) return ''
 
+    if (!await optionalDirectoryExists(this.claudeDir)) return ''
     const claudePath = join(this.claudeDir, 'CLAUDE.md')
-    try {
-      await access(claudePath)
-      return await readFile(claudePath, 'utf-8')
-    } catch {
-      return ''
-    }
+    if (!await fileExists(claudePath)) return ''
+    return readExistingRulesFile(claudePath)
   }
 
-  /**
-   * 查找规则文件
-   * @param {string} dir - 目录路径
-   * @returns {Promise<string|null>} 规则文件路径
-   */
   async findRulesFile(dir) {
     for (const file of RULES_FILES) {
       const filepath = join(dir, file)
-      try {
-        await access(filepath)
-        return filepath
-      } catch {
-        // 文件不存
-        }
+      if (await fileExists(filepath)) return filepath
     }
     return null
   }
 
-  /**
-   * 加载指定路径的规则文
-   * @param {string} filepath - 文件路径
-   * @returns {Promise<string>}
-   */
   async loadFile(filepath) {
-    try {
-      await access(filepath)
-      return await readFile(filepath, 'utf-8')
-    } catch {
-      return ''
-    }
+    if (!await fileExists(filepath)) return ''
+    return readExistingRulesFile(filepath)
   }
 
-  /**
-   * 创建默认 AGENTS.md
-   * @param {string} dir - 目录路径
-   * @returns {Promise<string>} 创建的文件路�?   */
   async createDefault(dir) {
     const filepath = join(dir, 'AGENTS.md')
     const content = `# Project Rules
@@ -187,5 +151,3 @@ export class RulesLoader {
     return filepath
   }
 }
-
-// 辅助函数

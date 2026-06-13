@@ -35,6 +35,36 @@ describe('ActorStore', () => {
     assert.equal(actor.agent, 'Explore')
   })
 
+  it('persists and restores structured tool metadata', () => {
+    const actor = store.register({
+      sessionId: 'ses_tools',
+      actorId: 'explore-tools',
+      mode: 'subagent',
+      agent: 'Explore',
+      tools: [{ name: 'FileRead' }, { name: 'Grep' }],
+    })
+
+    assert.deepEqual(actor.tools, [{ name: 'FileRead' }, { name: 'Grep' }])
+  })
+
+  it('reports corrupt actor tool JSON with actor, session, and database path', () => {
+    store.register({
+      sessionId: 'ses_bad_tools',
+      actorId: 'explore-bad-tools',
+      mode: 'subagent',
+      agent: 'Explore',
+      tools: ['FileRead'],
+    })
+    store.updateStatus('ses_bad_tools', 'explore-bad-tools', 'completed')
+    store.db.prepare('UPDATE actors SET tools = ? WHERE session_id = ? AND actor_id = ?')
+      .run('{bad json', 'ses_bad_tools', 'explore-bad-tools')
+
+    assert.throws(
+      () => store.get('ses_bad_tools', 'explore-bad-tools'),
+      /Failed to parse actors\.tools JSON for actor explore-bad-tools in session ses_bad_tools at .*test\.db/
+    )
+  })
+
   it('updates actor status', () => {
     store.updateStatus('ses_1', 'explore-1', 'running')
     const actor = store.get('ses_1', 'explore-1')

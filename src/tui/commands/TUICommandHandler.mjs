@@ -198,7 +198,7 @@ export class TUICommandHandler {
 
   permissions(mode) {
     if (!mode) {
-      this.app.addMessage('assistant', `Permission mode: ${this.runtime.permissionMode}\nAvailable: default, auto, acceptEdits, dontAsk, bypass`, { kind: 'settings' })
+      this.app.addMessage('assistant', `Permission mode: ${this.runtime.permissionMode}\nAvailable: default, auto, acceptEdits, dontAsk, bypassPermissions`, { kind: 'settings' })
       return
     }
     this.runtime.setPermissionMode(mode)

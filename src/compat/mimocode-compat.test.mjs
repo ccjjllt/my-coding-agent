@@ -78,6 +78,48 @@ mimo`)
       rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  it('skips skill directories without SKILL.md', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mimo-skills-missing-'))
+    try {
+      mkdirSync(join(dir, '.mimocode', 'skills', 'empty'), { recursive: true })
+
+      const skills = loadSkillsFromDir(dir)
+      assert.strictEqual(skills.has('empty'), false)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('fails explicitly on invalid skill markdown', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mimo-skills-invalid-'))
+    try {
+      mkdirSync(join(dir, '.mimocode', 'skills', 'broken'), { recursive: true })
+      writeFileSync(join(dir, '.mimocode', 'skills', 'broken', 'SKILL.md'), 'missing frontmatter')
+
+      assert.throws(
+        () => loadSkillsFromDir(dir),
+        /Invalid skill file.*SKILL\.md.*missing frontmatter block/
+      )
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('fails explicitly when a skill source path cannot be listed', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mimo-skills-list-error-'))
+    try {
+      mkdirSync(join(dir, '.mimocode'), { recursive: true })
+      writeFileSync(join(dir, '.mimocode', 'skills'), 'not a directory')
+
+      assert.throws(
+        () => loadSkillsFromDir(dir),
+        /Failed to list skill directory.*\.mimocode.*skills/
+      )
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })
 
 describe('MiMo custom tools', () => {

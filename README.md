@@ -54,6 +54,7 @@ Use `-m` or config `model` values in `provider/model` form:
 node bin/agent.mjs run "hello" -m anthropic/claude-sonnet-4-20250514
 node bin/agent.mjs run "hello" -m mimo_anthropic/mimo-v2.5-pro
 node bin/agent.mjs run "hello" -m deepseek/deepseek-chat
+node bin/agent.mjs run "hello" -m minimax/MiniMax-M2.7
 ```
 
 Supported built-in providers:
@@ -102,6 +103,7 @@ The default provider smoke path is offline and deterministic. The live path is o
 - `src/tools/`: built-in tools such as Bash, FileRead, FileWrite, FileEdit, Glob, Grep, Agent, and Compose.
 - `src/agents/`: built-in and custom sub-agent loading/runtime.
 - `src/session/`: persisted session bridge and stores.
+- `src/mcp/`: local stdio MCP runtime support. Remote MCP config is parsed for compatibility, but HTTP/SSE transports fail explicitly until a real remote transport is implemented.
 
 ## Safety Notes
 

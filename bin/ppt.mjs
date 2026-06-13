@@ -3,6 +3,7 @@ import { Command } from 'commander'
 import { resolve } from 'path'
 import PptxGenJS from 'pptxgenjs'
 import { PRODUCT_VERSION } from '../src/version.mjs'
+import { atomicWriteWithTempFile } from '../src/memory/atomicWrite.mjs'
 
 const THEMES = {
   blue: { primary: '1B3A5C', accent: '4A9BD9', bg: 'FFFFFF', text: '1A1A1A', lightBg: 'E8F0FE' },
@@ -114,7 +115,7 @@ async function createPPT(topic, options) {
   const safeName = topic.replace(/[^a-zA-Z0-9\u4e00-\u9fff]/g, '_').slice(0, 50)
   const fileName = options.output || (safeName + '.pptx')
   const outputPath = resolve(process.cwd(), fileName)
-  await pptx.writeFile({ fileName: outputPath })
+  await atomicWriteWithTempFile(outputPath, tempPath => pptx.writeFile({ fileName: tempPath }))
   return outputPath
 }
 

@@ -11,3 +11,12 @@ export function getMemoryManager(baseDir) {
   }
   return sharedManager
 }
+
+export function closeMemoryManager(baseDir = null) {
+  if (!sharedManager) return false
+  if (baseDir && sharedBaseDir !== baseDir) return false
+  sharedManager.close()
+  sharedManager = null
+  sharedBaseDir = null
+  return true
+}

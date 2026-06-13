@@ -2,6 +2,18 @@ import { readFile, unlink } from 'fs/promises'
 import { notesPath } from './memoryPaths.mjs'
 import { atomicWriteFile } from './atomicWrite.mjs'
 
+function isMissingFileError(err) {
+  return err?.code === 'ENOENT'
+}
+
+function wrapNotesError(operation, err, filePath) {
+  const wrapped = new Error(`Failed to ${operation} notes file ${filePath}: ${err.message}`)
+  wrapped.cause = err
+  wrapped.path = filePath
+  if (err?.code) wrapped.code = err.code
+  return wrapped
+}
+
 export class NotesManager {
   constructor(baseDir) {
     this.baseDir = baseDir
@@ -12,8 +24,8 @@ export class NotesManager {
     let existing = ''
     try {
       existing = await readFile(filePath, 'utf-8')
-    } catch {
-      // file doesn't exist yet
+    } catch (err) {
+      if (!isMissingFileError(err)) throw wrapNotesError('read', err, filePath)
     }
 
     const separator = existing ? '\n\n' : ''
@@ -24,7 +36,8 @@ export class NotesManager {
     const filePath = notesPath(this.baseDir, sessionId)
     try {
       return await readFile(filePath, 'utf-8')
-    } catch {
+    } catch (err) {
+      if (!isMissingFileError(err)) throw wrapNotesError('read', err, filePath)
       return ''
     }
   }
@@ -33,8 +46,8 @@ export class NotesManager {
     const filePath = notesPath(this.baseDir, sessionId)
     try {
       await unlink(filePath)
-    } catch {
-      // file doesn't exist, nothing to clear
+    } catch (err) {
+      if (!isMissingFileError(err)) throw wrapNotesError('clear', err, filePath)
     }
   }
 }

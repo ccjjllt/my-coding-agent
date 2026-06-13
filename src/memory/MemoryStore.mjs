@@ -156,6 +156,7 @@ export class MemoryStore {
   }
 
   close() {
+    if (!this.db?.open) return
     this.db.close()
   }
 }

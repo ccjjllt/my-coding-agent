@@ -9,6 +9,7 @@ import { join } from 'path'
 import { tmpdir } from 'os'
 import { AgentRegistry, AgentMode, resetAgentRegistry } from './AgentRegistry.mjs'
 import { AgentLoader, fromJSON, fromMarkdown } from './AgentLoader.mjs'
+import { loadCustomAgents, parseAgentFromMarkdown } from './loadAgentsDir.mjs'
 import { resolveAgentRuntime, runAgent } from './runAgent.mjs'
 import {
   buildAgent,
@@ -153,7 +154,11 @@ describe('AgentLoader', () => {
 
   beforeEach(() => {
     tempDir = mkdtempSync(join(tmpdir(), 'agent-test-'))
-    loader = new AgentLoader({ cwd: tempDir, globalDir: join(tempDir, 'global') })
+    loader = new AgentLoader({
+      cwd: tempDir,
+      globalDir: join(tempDir, 'global'),
+      legacyGlobalDir: join(tempDir, 'legacy-global'),
+    })
   })
 
   it('应从 JSON 配置创建代理', () => {
@@ -268,6 +273,113 @@ Review the code.`)
     const agents = await loader._loadFromDirectory(agentDir)
     assert.strictEqual(agents.length, 1)
     assert.strictEqual(agents[0].name, 'review')
+  })
+  it('keeps missing agent directories compatible', async () => {
+    assert.deepStrictEqual(await loader.load(), [])
+  })
+
+  it('fails explicitly when an existing agent directory path is not a directory', async () => {
+    writeFileSync(join(tempDir, 'agents'), 'not a directory')
+
+    await assert.rejects(
+      () => loader.load(),
+      /Failed to inspect agent directory .*agents.*not a directory/
+    )
+  })
+
+  it('fails explicitly when an existing agent markdown file cannot be read as a file', async () => {
+    const agentDir = join(tempDir, '.mimocode', 'agents')
+    mkdirSync(join(agentDir, 'broken.md'), { recursive: true })
+
+    await assert.rejects(
+      () => loader.load(),
+      /Failed to load agent "broken" from .*broken\.md/
+    )
+  })
+
+  it('fails explicitly when agent config is malformed', async () => {
+    await assert.rejects(
+      () => loader.load({ agent: { broken: null } }),
+      /Failed to load agent "broken" from config.*invalid agent config/
+    )
+  })
+})
+
+describe('Claude-compatible custom agent loader', () => {
+  it('loads .claude/agents markdown definitions', () => {
+    const tempDir = mkdtempSync(join(tmpdir(), 'claude-agent-test-'))
+    try {
+      const agentDir = join(tempDir, '.claude', 'agents')
+      mkdirSync(agentDir, { recursive: true })
+      writeFileSync(join(agentDir, 'review.md'), `---
+agentType: code-review
+whenToUse: When reviewing code
+model: inherit
+disallowedTools: Agent, FileWrite
+maxTurns: 2
+---
+Review with care.`)
+
+      const agents = loadCustomAgents(tempDir)
+      assert.strictEqual(agents.length, 1)
+      assert.strictEqual(agents[0].agentType, 'code-review')
+      assert.deepStrictEqual(agents[0].disallowedTools, ['Agent', 'FileWrite'])
+      assert.strictEqual(agents[0].maxTurns, 2)
+      assert.strictEqual(agents[0].getSystemPrompt(), 'Review with care.')
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true })
+    }
+  })
+
+  it('keeps missing .claude/agents directories compatible', () => {
+    const tempDir = mkdtempSync(join(tmpdir(), 'claude-agent-missing-'))
+    try {
+      assert.deepStrictEqual(loadCustomAgents(tempDir), [])
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true })
+    }
+  })
+
+  it('fails explicitly when an existing custom agent markdown file is malformed', () => {
+    const tempDir = mkdtempSync(join(tmpdir(), 'claude-agent-bad-'))
+    try {
+      const agentDir = join(tempDir, '.claude', 'agents')
+      mkdirSync(agentDir, { recursive: true })
+      writeFileSync(join(agentDir, 'broken.md'), 'missing frontmatter')
+
+      assert.throws(
+        () => loadCustomAgents(tempDir),
+        /Failed to parse custom agent file .*broken\.md.*frontmatter block/
+      )
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true })
+    }
+  })
+
+  it('fails explicitly when .claude/agents exists but is not a directory', () => {
+    const tempDir = mkdtempSync(join(tmpdir(), 'claude-agent-path-'))
+    try {
+      mkdirSync(join(tempDir, '.claude'), { recursive: true })
+      writeFileSync(join(tempDir, '.claude', 'agents'), 'not a directory')
+
+      assert.throws(
+        () => loadCustomAgents(tempDir),
+        /Failed to inspect custom agents directory .*\.claude.*agents.*not a directory/
+      )
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects invalid maxTurns in custom agent frontmatter', () => {
+    assert.throws(
+      () => parseAgentFromMarkdown(`---
+agentType: bad-turns
+maxTurns: nope
+---
+Prompt`, 'bad-turns.md'),
+      /invalid maxTurns/
+    )
   })
 })
 

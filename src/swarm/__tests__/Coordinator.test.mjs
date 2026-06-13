@@ -1,6 +1,6 @@
 import { describe, it, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, mkdirSync } from 'fs'
+import { existsSync, mkdtempSync, readdirSync, rmSync, mkdirSync } from 'fs'
 import { join } from 'path'
 import { tmpdir } from 'os'
 import { Coordinator } from '../Coordinator.mjs'
@@ -64,6 +64,9 @@ describe('Coordinator', () => {
       assert.ok(r.actorId)
       assert.ok(r.notification.includes('<task-notification'))
       assert.ok(r.notification.includes('mock-response'))
+      const transcriptDir = join(dir, '.claude', 'memory', 'actors', r.actorId)
+      assert.equal(existsSync(join(transcriptDir, 'transcript.md')), true)
+      assert.deepEqual(readdirSync(transcriptDir).filter(file => file.startsWith('.') && file.endsWith('.tmp')), [])
     }
   })
 

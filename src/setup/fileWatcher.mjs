@@ -1,20 +1,11 @@
-// ============================================================
-// 文件变更监听器 — 监听配置文件和项目文件变更
-// ============================================================
-
-import { watch } from 'fs'
+import { watch as fsWatch } from 'fs'
 import { join } from 'path'
-import { existsSync } from 'fs'
+import { existsSync as fsExistsSync } from 'fs'
 
-/**
- * 监听器管理
- */
 const watchers = new Map()
 const listeners = new Map()
+const errors = []
 
-/**
- * 监听的文件模式
- */
 const WATCH_PATTERNS = [
   '.chovy-code/settings.json',
   '.chovy-code/settings.local.json',
@@ -23,24 +14,43 @@ const WATCH_PATTERNS = [
   '.claude.md',
 ]
 
-/**
- * 启动文件监听器
- *
- * @param {string} cwd - 工作目录
- * @param {object} [options]
- * @param {Function} [options.onChange] - 变更回调
- * @returns {{stop: Function, watchers: Map}}
- */
+function errorRecord(kind, pattern, filePath, err) {
+  return {
+    kind,
+    pattern,
+    file: filePath,
+    message: err?.message || String(err),
+    error: err,
+    timestamp: Date.now(),
+  }
+}
+
+function recordError(record, onError) {
+  errors.push(record)
+  if (typeof onError === 'function') {
+    try {
+      onError(record)
+    } catch (err) {
+      errors.push(errorRecord('error-callback', record.pattern, record.file, err))
+    }
+  }
+}
+
 export function startFileWatcher(cwd, options = {}) {
-  const { onChange } = options
+  const {
+    onChange,
+    onError,
+    watchImpl = fsWatch,
+    existsImpl = fsExistsSync,
+  } = options
 
   for (const pattern of WATCH_PATTERNS) {
     const filePath = join(cwd, pattern)
 
-    if (!existsSync(filePath)) continue
+    if (!existsImpl(filePath)) continue
 
     try {
-      const watcher = watch(filePath, { persistent: false }, (eventType, filename) => {
+      const watcher = watchImpl(filePath, { persistent: false }, (eventType, filename) => {
         const event = {
           type: eventType,
           file: filePath,
@@ -48,63 +58,72 @@ export function startFileWatcher(cwd, options = {}) {
           timestamp: Date.now(),
         }
 
-        // 通知监听器
-        if (onChange) {
-          try { onChange(event) } catch {}
+        if (typeof onChange === 'function') {
+          try {
+            onChange(event)
+          } catch (err) {
+            recordError(errorRecord('change-callback', pattern, filePath, err), onError)
+          }
         }
 
-        // 通知注册的回调
         const callbacks = listeners.get(pattern) || []
         for (const cb of callbacks) {
-          try { cb(event) } catch {}
+          try {
+            cb(event)
+          } catch (err) {
+            recordError(errorRecord('listener-callback', pattern, filePath, err), onError)
+          }
         }
       })
 
+      if (watcher && typeof watcher.on === 'function') {
+        watcher.on('error', (err) => {
+          recordError(errorRecord('watcher-runtime', pattern, filePath, err), onError)
+        })
+      }
+
       watchers.set(pattern, watcher)
-    } catch {
-      // 文件可能不存在或无法监听
+    } catch (err) {
+      recordError(errorRecord('watch-start', pattern, filePath, err), onError)
     }
   }
 
   return {
-    stop: () => stopAllWatchers(),
+    stop: () => stopAllWatchers({ onError }),
     watchers,
+    errors,
   }
 }
 
-/**
- * 注册文件变更监听器
- *
- * @param {string} pattern - 文件模式
- * @param {Function} callback - 回调函数
- */
 export function onFileChange(pattern, callback) {
-  if (!listeners.has(pattern)) {
-    listeners.set(pattern, [])
+  if (typeof callback !== 'function') {
+    throw new TypeError('file watcher callback must be a function')
   }
+  if (!listeners.has(pattern)) listeners.set(pattern, [])
   listeners.get(pattern).push(callback)
 }
 
-/**
- * 停止所有监听器
- */
-export function stopAllWatchers() {
+export function stopAllWatchers(options = {}) {
+  const { onError } = options
   for (const [pattern, watcher] of watchers) {
     try {
-      watcher.close()
-    } catch {}
+      watcher?.close?.()
+    } catch (err) {
+      recordError(errorRecord('watch-stop', pattern, null, err), onError)
+    }
   }
   watchers.clear()
   listeners.clear()
 }
 
-/**
- * 获取监听器状态
- * @returns {object}
- */
 export function getWatcherStatus() {
   return {
     active: watchers.size,
     patterns: Array.from(watchers.keys()),
+    errors: errors.map(({ error, ...record }) => record),
   }
+}
+
+export function resetWatcherDiagnostics() {
+  errors.length = 0
 }

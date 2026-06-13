@@ -15,6 +15,10 @@ function generateId(prefix = 'id') {
   return `${prefix}_${timestamp}_${random}`
 }
 
+function rowIdForDiagnostic(row) {
+  return row?.id || row?.message_id || row?.session_id || '<unknown>'
+}
+
 /**
  * SQLite 会话存储
  * - 会话元数? * - 消息息历史
@@ -406,8 +410,8 @@ export class SessionStore {
       tokens?.cacheRead ?? msg.tokens.cacheRead,
       tokens?.cacheWrite ?? msg.tokens.cacheWrite,
       cost ?? msg.cost,
-      error !== undefined ? (error ? JSON.stringify(error) : null) : msg.error,
-      metadata !== undefined ? (metadata ? JSON.stringify(metadata) : null) : msg.metadata,
+      error !== undefined ? (error ? JSON.stringify(error) : null) : (msg.error ? JSON.stringify(msg.error) : null),
+      metadata !== undefined ? (metadata ? JSON.stringify(metadata) : null) : (msg.metadata ? JSON.stringify(msg.metadata) : null),
       id,
     )
     return this.getMessage(id)
@@ -504,13 +508,13 @@ export class SessionStore {
   /**
    * 获取会话的文件历?   */
   getFileHistory(sessionId) {
-    return this._stmts.getFileHistory.all(sessionId)
+    return this._stmts.getFileHistory.all(sessionId).map(r => this._rowToFileHistory(r))
   }
 
   /**
    * 获取文件的变更历?   */
   getFileHistoryByPath(sessionId, filePath) {
-    return this._stmts.getFileHistoryByPath.all(sessionId, filePath)
+    return this._stmts.getFileHistoryByPath.all(sessionId, filePath).map(r => this._rowToFileHistory(r))
   }
 
   // ================================================================
@@ -557,7 +561,7 @@ export class SessionStore {
    * 获取会话的工作树
    */
   getWorktrees(sessionId) {
-    return this._stmts.getWorktrees.all(sessionId)
+    return this._stmts.getWorktrees.all(sessionId).map(r => this._rowToWorktree(r))
   }
 
   // ================================================================
@@ -621,8 +625,8 @@ export class SessionStore {
         deletions: row.summary_deletions,
         files: row.summary_files,
       },
-      permission: row.permission ? JSON.parse(row.permission) : null,
-      metadata: row.metadata ? JSON.parse(row.metadata) : null,
+      permission: this._parseJSONColumn(row, 'session', 'permission'),
+      metadata: this._parseJSONColumn(row, 'session', 'metadata'),
     }
   }
 
@@ -642,8 +646,8 @@ export class SessionStore {
         cacheWrite: row.tokens_cache_write,
       },
       cost: row.cost,
-      error: row.error ? JSON.parse(row.error) : null,
-      metadata: row.metadata ? JSON.parse(row.metadata) : null,
+      error: this._parseJSONColumn(row, 'message', 'error'),
+      metadata: this._parseJSONColumn(row, 'message', 'metadata'),
       parts: [], // 由调用者填?
         }
   }
@@ -654,8 +658,48 @@ export class SessionStore {
       messageId: row.message_id,
       sessionId: row.session_id,
       type: row.type,
-      data: JSON.parse(row.data),
+      data: this._parseJSONColumn(row, 'message_part', 'data'),
       time: { created: row.time_created },
+    }
+  }
+
+  _rowToFileHistory(row) {
+    return {
+      id: row.id,
+      sessionId: row.session_id,
+      messageId: row.message_id,
+      filePath: row.file_path,
+      action: row.action,
+      contentHash: row.content_hash,
+      size: row.size,
+      timestamp: row.timestamp,
+      metadata: this._parseJSONColumn(row, 'file_history', 'metadata'),
+    }
+  }
+
+  _rowToWorktree(row) {
+    return {
+      id: row.id,
+      sessionId: row.session_id,
+      path: row.path,
+      branch: row.branch,
+      createdAt: row.created_at,
+      metadata: this._parseJSONColumn(row, 'worktree', 'metadata'),
+    }
+  }
+
+  _parseJSONColumn(row, table, column) {
+    const value = row[column]
+    if (value === null || value === undefined || value === '') return null
+
+    try {
+      return JSON.parse(value)
+    } catch (err) {
+      const wrapped = new Error(
+        `Failed to parse ${table}.${column} JSON for row ${rowIdForDiagnostic(row)} in ${this.dbPath}: ${err.message}`
+      )
+      wrapped.cause = err
+      throw wrapped
     }
   }
 }

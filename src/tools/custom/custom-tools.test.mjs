@@ -1,10 +1,6 @@
-// ============================================================
-// Custom Tools 系统测试
-// ============================================================
-
 import { describe, it, beforeEach } from 'node:test'
 import assert from 'node:assert'
-import { mkdtempSync, writeFileSync, rmSync } from 'fs'
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'fs'
 import { join } from 'path'
 import { tmpdir } from 'os'
 import { schema, validateToolInput } from './ToolSchema.mjs'
@@ -12,50 +8,50 @@ import { createTool, CustomToolLoader } from './CustomToolLoader.mjs'
 import { createToolContext, ToolExecutor } from './ToolContext.mjs'
 
 describe('ToolSchema', () => {
-  it('应验证字符串', () => {
+  it('validates strings', () => {
     const s = schema.string()
     assert.ok(s.validate('hello').valid)
     assert.ok(!s.validate(123).valid)
     assert.ok(!s.validate(null).valid)
   })
 
-  it('应验证数�', () => {
+  it('validates numbers', () => {
     const s = schema.number()
     assert.ok(s.validate(42).valid)
     assert.ok(!s.validate('hello').valid)
     assert.ok(s.validate(3.14).valid)
   })
 
-  it('应验证整�', () => {
+  it('validates integers', () => {
     const s = schema.number().int()
     assert.ok(s.validate(42).valid)
     assert.ok(!s.validate(3.14).valid)
   })
 
-  it('应验证布尔�', () => {
+  it('validates booleans', () => {
     const s = schema.boolean()
     assert.ok(s.validate(true).valid)
     assert.ok(s.validate(false).valid)
     assert.ok(!s.validate('true').valid)
   })
 
-  it('应验证数�', () => {
+  it('validates arrays', () => {
     const s = schema.array(schema.string())
     assert.ok(s.validate(['a', 'b']).valid)
     assert.ok(!s.validate([1, 2]).valid)
     assert.ok(!s.validate('not array').valid)
   })
 
-  it('应验证对�', () => {
+  it('validates objects', () => {
     const s = schema.object({
       name: schema.string(),
       age: schema.number(),
     }, { required: ['age'] })
     assert.ok(s.validate({ name: 'test', age: 25 }).valid)
-    assert.ok(!s.validate({ name: 'test' }).valid) // 缺少 age
+    assert.ok(!s.validate({ name: 'test' }).valid)
   })
 
-  it('应验证必填字�', () => {
+  it('validates required fields', () => {
     const s = schema.object({
       name: schema.string(),
     }, { required: ['name'] })
@@ -63,40 +59,40 @@ describe('ToolSchema', () => {
     assert.ok(!s.validate({}).valid)
   })
 
-  it('应验证字符串枚举', () => {
+  it('validates string enums', () => {
     const s = schema.string().enum(['a', 'b', 'c'])
     assert.ok(s.validate('a').valid)
     assert.ok(!s.validate('d').valid)
   })
 
-  it('应验证数字范�', () => {
+  it('validates number ranges', () => {
     const s = schema.number().min(0).max(100)
     assert.ok(s.validate(50).valid)
     assert.ok(!s.validate(-1).valid)
     assert.ok(!s.validate(101).valid)
   })
 
-  it('可选字段应允许 undefined', () => {
+  it('allows undefined for optional fields', () => {
     const s = schema.string().optional()
     assert.ok(s.validate(undefined).valid)
     assert.ok(s.validate('hello').valid)
   })
 
-  it('默认值应在未提供时使�', () => {
+  it('uses default values when input is absent', () => {
     const s = schema.string().default('default')
     const result = s.validate(undefined)
     assert.ok(result.valid)
     assert.strictEqual(result.value, 'default')
   })
 
-  it('应转换为 JSON Schema', () => {
+  it('converts to JSON Schema', () => {
     const s = schema.string().describe('A string')
     const json = s.toJSONSchema()
     assert.strictEqual(json.type, 'string')
     assert.strictEqual(json.description, 'A string')
   })
 
-  it('应验证工具输�', () => {
+  it('validates tool input', () => {
     const inputSchema = {
       name: schema.string(),
       count: schema.number().int(),
@@ -107,7 +103,7 @@ describe('ToolSchema', () => {
     assert.strictEqual(result.data.count, 5)
   })
 
-  it('工具输入验证应捕获错�', () => {
+  it('collects tool input validation errors', () => {
     const inputSchema = {
       name: schema.string(),
       count: schema.number(),
@@ -127,7 +123,7 @@ describe('CustomToolLoader', () => {
     loader = new CustomToolLoader({ cwd: tempDir, globalDir: join(tempDir, 'global') })
   })
 
-  it('应创建工�', () => {
+  it('creates tools from definitions', () => {
     const tool = createTool({
       name: 'test',
       description: 'Test tool',
@@ -138,26 +134,25 @@ describe('CustomToolLoader', () => {
     assert.strictEqual(tool.description, 'Test tool')
   })
 
-  it('缺少描述应抛出错�', () => {
+  it('rejects definitions without descriptions', () => {
     assert.throws(() => createTool({ execute: async () => {} }), /description/)
   })
 
-  it('缺少 execute 应抛出错�', () => {
+  it('rejects definitions without execute functions', () => {
     assert.throws(() => createTool({ description: 'test' }), /execute/)
   })
 
-  it('应从空目录加�', async () => {
-    const tools = await loader.loadFromDirectory(join(tempDir, 'empty'))
+  it('keeps missing custom tool directories compatible', async () => {
+    const tools = await loader.loadFromDirectory(join(tempDir, 'missing-tools'))
     assert.strictEqual(tools.size, 0)
   })
 
-  it('应从目录加载工具', async () => {
+  it('loads tools from an ESM directory', async () => {
     const toolsDir = join(tempDir, '.cc', 'tools')
-    const { mkdirSync } = await import('fs')
     mkdirSync(toolsDir, { recursive: true })
 
-    writeFileSync(join(toolsDir, 'test.js'), `
-      module.exports = {
+    writeFileSync(join(toolsDir, 'test.mjs'), `
+      export default {
         description: 'Test tool',
         execute: async (args) => 'Result: ' + args.input,
       }
@@ -167,7 +162,48 @@ describe('CustomToolLoader', () => {
     assert.ok(tools.has('test'))
   })
 
-  it('应验证工具输�', () => {
+  it('fails explicitly when a custom tool source path is not a directory', async () => {
+    const toolsPath = join(tempDir, 'tools-file')
+    writeFileSync(toolsPath, 'not a directory')
+
+    await assert.rejects(
+      () => loader.loadFromDirectory(toolsPath),
+      /Custom tool source is not a directory/
+    )
+  })
+
+  it('fails explicitly when a custom tool module is malformed', async () => {
+    const toolsDir = join(tempDir, '.cc', 'broken-tools')
+    mkdirSync(toolsDir, { recursive: true })
+    writeFileSync(join(toolsDir, 'broken.mjs'), 'export const nope =')
+
+    await assert.rejects(
+      () => loader.loadFromDirectory(toolsDir),
+      /Failed to load tool from .*broken\.mjs/
+    )
+  })
+
+  it('fails explicitly when a custom tool object lacks a handler', async () => {
+    const toolsDir = join(tempDir, '.cc', 'invalid-tools')
+    mkdirSync(toolsDir, { recursive: true })
+    writeFileSync(join(toolsDir, 'invalid.mjs'), `
+      export default { description: 'Missing handler' }
+    `)
+
+    await assert.rejects(
+      () => loader.loadFromDirectory(toolsDir),
+      /must export an execute or handler function/
+    )
+  })
+
+  it('rejects runtime custom tools without callable handlers', () => {
+    assert.throws(
+      () => loader.register('bad_runtime', null),
+      /handler must be a function/
+    )
+  })
+
+  it('validates tool input', () => {
     const tool = {
       name: 'test',
       inputSchema: { input: schema.string() },
@@ -179,7 +215,7 @@ describe('CustomToolLoader', () => {
     assert.ok(!invalid.valid)
   })
 
-  it('应执行工�', async () => {
+  it('executes tools', async () => {
     const tool = {
       name: 'test',
       inputSchema: { input: schema.string() },
@@ -190,7 +226,7 @@ describe('CustomToolLoader', () => {
     assert.strictEqual(result.isError, undefined)
   })
 
-  it('执行失败应返回错�', async () => {
+  it('returns errors from failed execution', async () => {
     const tool = {
       name: 'test',
       inputSchema: {},
@@ -201,7 +237,7 @@ describe('CustomToolLoader', () => {
     assert.ok(result.output.includes('Test error'))
   })
 
-  it('输入验证失败应返回错�', async () => {
+  it('returns validation errors from invalid input', async () => {
     const tool = {
       name: 'test',
       inputSchema: { input: schema.number() },
@@ -214,7 +250,7 @@ describe('CustomToolLoader', () => {
 })
 
 describe('ToolContext', () => {
-  it('应创建工具上下文', () => {
+  it('creates tool context', () => {
     const ctx = createToolContext({
       agent: 'build',
       sessionID: 'session123',
@@ -225,13 +261,13 @@ describe('ToolContext', () => {
     assert.strictEqual(ctx.directory, '/test')
   })
 
-  it('应使用默认�', () => {
+  it('uses defaults', () => {
     const ctx = createToolContext()
     assert.strictEqual(ctx.agent, 'build')
     assert.ok(ctx.directory)
   })
 
-  it('应获取上下文', () => {
+  it('gets context', () => {
     const executor = new ToolExecutor({
       context: { agent: 'test', sessionID: '123' },
     })
@@ -240,7 +276,7 @@ describe('ToolContext', () => {
     assert.strictEqual(ctx.sessionID, '123')
   })
 
-  it('应更新上下文', () => {
+  it('updates context', () => {
     const executor = new ToolExecutor({
       context: { agent: 'test' },
     })

@@ -4,9 +4,11 @@
 
 import { spawn } from 'child_process'
 import { createWriteStream } from 'fs'
-import { readFile, writeFile, mkdir, unlink } from 'fs/promises'
+import { readFile, mkdir, unlink } from 'fs/promises'
 import { dirname, join } from 'path'
 import { homedir } from 'os'
+
+import { atomicWriteFile } from '../memory/atomicWrite.mjs'
 
 function validateCommand(command) {
   if (typeof command !== 'string' || command.trim() === '' || command.includes('\0')) {
@@ -63,7 +65,7 @@ export class Daemon {
       throw new Error('Daemon process did not provide a valid pid')
     }
 
-    await writeFile(this.pidFile, String(child.pid), 'utf-8')
+    await atomicWriteFile(this.pidFile, String(child.pid), 'utf-8')
 
     const log = createWriteStream(this.logFile, { flags: 'a' })
     log.on('error', () => {})

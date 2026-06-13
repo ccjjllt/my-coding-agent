@@ -1,6 +1,6 @@
 import { describe, it, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs'
 import { readFile } from 'fs/promises'
 import { join } from 'path'
 import { tmpdir } from 'os'
@@ -8,6 +8,37 @@ import { tmpdir } from 'os'
 import { QueryEngine } from './QueryEngine.mjs'
 import { createUserMessage, createAssistantMessage } from './messageUtils.mjs'
 import { getEventBus } from '../bus/index.mjs'
+
+function openAIProviderForText(text) {
+  const chunks = [
+    {
+      id: 'chatcmpl-query-engine-goal',
+      object: 'chat.completion.chunk',
+      choices: [{ index: 0, delta: { content: text }, finish_reason: null }],
+    },
+    {
+      id: 'chatcmpl-query-engine-goal',
+      object: 'chat.completion.chunk',
+      choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+    },
+  ]
+  const body = chunks.map(c => `data: ${JSON.stringify(c)}\n\n`).join('') + 'data: [DONE]\n\n'
+  return {
+    name: 'Mock OpenAI',
+    baseUrl: 'https://example.test/v1',
+    apiKeyEnv: 'MOCK_OPENAI_KEY',
+    protocol: 'openai',
+    defaultModel: 'mock-model',
+    contextWindow: 120000,
+    options: {
+      apiKey: 'mock-key',
+      fetch: async () => new Response(body, {
+        status: 200,
+        headers: { 'content-type': 'text/event-stream' },
+      }),
+    },
+  }
+}
 
 describe('QueryEngine maintenance hooks', () => {
   let dir
@@ -24,15 +55,20 @@ describe('QueryEngine maintenance hooks', () => {
     bus.clearLog()
   })
 
-  it('saves a session-scoped checkpoint after a turn', async () => {
-    const engine = new QueryEngine({
+  function makeEngine(options = {}) {
+    return new QueryEngine({
       tools: [],
       cwd: dir,
       model: 'test-model',
       providerKey: 'test',
       provider: { name: 'test', contextWindow: 120000 },
-      sessionId: 'ses-maint',
+      sessionId: options.sessionId || 'ses-test',
+      ...options,
     })
+  }
+
+  it('saves a session-scoped checkpoint after a turn', async () => {
+    const engine = makeEngine({ sessionId: 'ses-maint' })
     engine.messages.push(createUserMessage('Implement durable context.'))
     engine.messages.push(createAssistantMessage([{ type: 'text', text: 'Durable context implemented.' }]))
     engine.stats.turnCount = 1
@@ -46,12 +82,7 @@ describe('QueryEngine maintenance hooks', () => {
   })
 
   it('schedules automatic Dream and Distill on configured turn intervals', () => {
-    const engine = new QueryEngine({
-      tools: [],
-      cwd: dir,
-      model: 'test-model',
-      providerKey: 'test',
-      provider: { name: 'test', contextWindow: 120000 },
+    const engine = makeEngine({
       sessionId: 'ses-evolve',
       autoDream: { enabled: true, everyTurns: 2 },
       autoDistill: { enabled: true, everyTurns: 4 },
@@ -63,5 +94,126 @@ describe('QueryEngine maintenance hooks', () => {
     assert.deepEqual(triggered, { dream: true, distill: true })
     assert.equal(bus.getEventLog('dream:auto:start').length, 1)
     assert.equal(bus.getEventLog('distill:auto:start').length, 1)
+  })
+
+  it('publishes memory recall errors without blocking prompt construction', async () => {
+    mkdirSync(join(dir, '.claude'), { recursive: true })
+    writeFileSync(join(dir, '.claude', 'memory'), 'not a directory')
+
+    const engine = makeEngine({ sessionId: 'ses-memory-error' })
+    engine.messages.push(createUserMessage('recall durable memory for this task'))
+
+    const prompt = await engine.buildSystemPrompt()
+
+    assert.equal(typeof prompt, 'string')
+    assert.ok(prompt.length > 0)
+    const events = bus.getEventLog('memory:recall:error')
+    const recallEvent = events.find(e => e.data.error.includes('Failed to list memory directory'))
+    assert.ok(recallEvent)
+    assert.equal(recallEvent.data.cwd, dir)
+    assert.equal(recallEvent.data.path, join(dir, '.claude', 'memory'))
+  })
+
+  it('publishes persistent memory context errors without blocking prompt construction', async () => {
+    mkdirSync(join(dir, '.claude'), { recursive: true })
+    writeFileSync(join(dir, '.claude', 'memory'), 'not a directory')
+
+    const engine = makeEngine({ sessionId: 'ses-persistent-memory-error' })
+    engine._sessionContext = null
+    engine._smartContext = null
+
+    const prompt = await engine.buildSystemPrompt()
+
+    assert.equal(typeof prompt, 'string')
+    assert.ok(prompt.length > 0)
+    const events = bus.getEventLog('memory:context:error')
+    const event = events.find(e => e.data.source === 'persistent-memory')
+    assert.ok(event)
+    assert.equal(event.data.cwd, dir)
+    assert.equal(event.data.code, 'EEXIST')
+    assert.equal(event.data.path, join(dir, '.claude', 'memory'))
+  })
+
+  it('publishes session context errors without blocking prompt construction', async () => {
+    const sessionId = 'ses-session-context-error'
+    const notesPath = join(dir, '.claude', 'memory', 'sessions', sessionId, 'notes.md')
+    mkdirSync(notesPath, { recursive: true })
+
+    const engine = makeEngine({ sessionId })
+    engine._memoryContext = null
+    engine._smartContext = null
+
+    const prompt = await engine.buildSystemPrompt()
+
+    assert.equal(typeof prompt, 'string')
+    assert.ok(prompt.length > 0)
+    const events = bus.getEventLog('memory:context:error')
+    const event = events.find(e => e.data.source === 'session-context')
+    assert.ok(event)
+    assert.equal(event.data.cwd, dir)
+    assert.equal(event.data.sessionId, sessionId)
+    assert.equal(event.data.code, 'EISDIR')
+    assert.equal(event.data.path, notesPath)
+  })
+
+  it('publishes smart context errors without blocking prompt construction', async () => {
+    mkdirSync(join(dir, '.claude', 'memory'), { recursive: true })
+    const tasksPath = join(dir, '.claude', 'memory', 'tasks')
+    writeFileSync(tasksPath, 'not a task directory')
+
+    const sessionId = 'ses-smart-context-error'
+    const engine = makeEngine({ sessionId })
+    engine._memoryContext = null
+    engine._sessionContext = null
+
+    const prompt = await engine.buildSystemPrompt()
+
+    assert.equal(typeof prompt, 'string')
+    assert.ok(prompt.length > 0)
+    const events = bus.getEventLog('memory:context:error')
+    const event = events.find(e => e.data.source === 'smart-context')
+    assert.ok(event)
+    assert.equal(event.data.cwd, dir)
+    assert.equal(event.data.sessionId, sessionId)
+    assert.equal(event.data.code, 'EEXIST')
+    assert.equal(event.data.path, tasksPath)
+  })
+
+  it('publishes goal judge errors without failing the completed turn', async () => {
+    const engine = makeEngine({
+      sessionId: 'ses-goal-judge-error',
+      provider: openAIProviderForText('Done for now.'),
+      model: 'mock-model',
+    })
+    try {
+      engine.setGoal('All release checks are proven', { maxReact: 2 })
+      engine._goalJudge = {
+        async evaluate() {
+          const err = new Error('judge provider unavailable')
+          err.code = 'EJUDGE'
+          throw err
+        },
+      }
+
+      const events = []
+      for await (const event of engine.submitMessage('continue goal')) {
+        events.push(event)
+      }
+
+      assert.equal(events.some(e => e.type === 'turn_complete'), true)
+      assert.equal(events.some(e => e.type === 'goal_continue'), false)
+
+      const judgeEvents = bus.getEventLog('goal:judge:error')
+      assert.equal(judgeEvents.length, 1)
+      assert.equal(judgeEvents[0].data.cwd, dir)
+      assert.equal(judgeEvents[0].data.sessionId, 'ses-goal-judge-error')
+      assert.equal(judgeEvents[0].data.condition, 'All release checks are proven')
+      assert.equal(judgeEvents[0].data.react, 1)
+      assert.equal(judgeEvents[0].data.maxReact, 2)
+      assert.equal(judgeEvents[0].data.error, 'judge provider unavailable')
+      assert.equal(judgeEvents[0].data.code, 'EJUDGE')
+    } finally {
+      await engine.close()
+    }
   })
 })

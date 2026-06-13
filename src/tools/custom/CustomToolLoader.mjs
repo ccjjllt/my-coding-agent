@@ -1,49 +1,43 @@
-// ============================================================
-// CustomToolLoader �?自定义工具加载器
-// �?.cc/tools/ 目录加载自定义工�?// ============================================================
-
-import { readdir, readFile, stat } from 'fs/promises'
-import { join, extname, basename, resolve } from 'path'
-import { pathToFileURL } from 'url'
+import { readdir, stat } from 'fs/promises'
+import { basename, extname, join, resolve } from 'path'
 import { homedir } from 'os'
-import { schema, fromJSONSchema, validateToolInput } from './ToolSchema.mjs'
+import { pathToFileURL } from 'url'
+import { validateToolInput } from './ToolSchema.mjs'
 
-/**
- * 自定义工具定
-   * @typedef {Object} CustomToolDef
- * @property {string} name - 工具名称
- * @property {string} description - 工具描述
- * @property {object} inputSchema - 输入 Schema
- * @property {Function} handler - 工具处理函数
- * @property {string} source - 来源路径
- * @property {string} [category] - 工具分类
- */
+function isMissingPath(err) {
+  return err?.code === 'ENOENT' || err?.code === 'ENOTDIR'
+}
 
-/**
- * 创建自定义工
-   * @param {object} def - 工具定义
- * @returns {CustomToolDef}
- */
+async function optionalDirectoryExists(dir) {
+  try {
+    const info = await stat(dir)
+    if (!info.isDirectory()) throw new Error(`Custom tool source is not a directory: ${dir}`)
+    return true
+  } catch (err) {
+    if (isMissingPath(err)) return false
+    if (err.message?.startsWith('Custom tool source is not a directory:')) throw err
+    throw new Error(`Failed to inspect custom tool directory ${dir}: ${err.message}`, { cause: err })
+  }
+}
+
+function normalizeInputSchema(def = {}) {
+  return def.args || def.inputSchema || {}
+}
+
 export function createTool(def) {
   if (!def.description) throw new Error('Tool must have a description')
-  if (!def.execute) throw new Error('Tool must have an execute function')
+  if (typeof def.execute !== 'function') throw new Error('Tool must have an execute function')
 
   return {
     name: def.name || 'unnamed',
     description: def.description,
-    inputSchema: def.args || {},
+    inputSchema: normalizeInputSchema(def),
     handler: def.execute,
     source: def.source || 'custom',
     category: def.category || 'custom',
   }
 }
 
-/**
- * 自定义工具加载器
- * - 从目录加载工具文
-   * - 解析工具定义
- * - 验证工具输入
- */
 export class CustomToolLoader {
   constructor(options = {}) {
     this.cwd = options.cwd || process.cwd()
@@ -52,49 +46,27 @@ export class CustomToolLoader {
     this.tools = new Map()
   }
 
-  /**
-   * 加载所有自定义工具
-   * @returns {Promise<Map<string, CustomToolDef>>} 工具映射
-   */
   async loadAll() {
     const tools = new Map()
 
-    // 1. 加载全局工具
     for (const dir of [join(this.legacyGlobalDir, 'tools'), join(this.globalDir, 'tools')]) {
       const globalTools = await this.loadFromDirectory(dir)
-      for (const [name, tool] of globalTools) {
-        tools.set(name, tool)
-      }
+      for (const [name, tool] of globalTools) tools.set(name, tool)
     }
 
-    // 2. 加载项目工具
     for (const dir of [join(this.cwd, '.cc', 'tools'), join(this.cwd, '.mimocode', 'tools')]) {
       const projectTools = await this.loadFromDirectory(dir)
-      for (const [name, tool] of projectTools) {
-        tools.set(name, tool) // 项目工具覆盖全局工具
-      }
+      for (const [name, tool] of projectTools) tools.set(name, tool)
     }
 
-    // 3. 合并运行期注册的工具
-    for (const [name, tool] of this.tools) {
-      tools.set(name, tool)
-    }
-
+    for (const [name, tool] of this.tools) tools.set(name, tool)
     return tools
   }
 
-  /**
-   * 从目录加载工
-   * @param {string} dir - 目录路径
-   * @returns {Promise<Map<string, CustomToolDef>>} 工具映射
-   */
-  /**
-   * 注册运行期自定义工具
-   */
   register(name, handler, options = {}) {
-    if (this.tools.has(name)) {
-      throw new Error(`Tool "${name}" already registered`)
-    }
+    if (this.tools.has(name)) throw new Error(`Tool "${name}" already registered`)
+    if (typeof handler !== 'function') throw new Error(`Tool "${name}" handler must be a function`)
+
     const tool = {
       name,
       description: options.description || `Custom tool: ${name}`,
@@ -127,9 +99,7 @@ export class CustomToolLoader {
       isConcurrencySafe: () => false,
       call: async (input, context = {}) => {
         const result = await tool.handler(input, context)
-        return typeof result === 'object' && result && 'output' in result
-          ? result
-          : { output: String(result) }
+        return typeof result === 'object' && result && 'output' in result ? result : { output: String(result) }
       },
     }))
   }
@@ -144,83 +114,56 @@ export class CustomToolLoader {
 
   async loadFromDirectory(dir) {
     const tools = new Map()
+    if (!await optionalDirectoryExists(dir)) return tools
 
+    let files
     try {
-      await stat(dir)
-    } catch {
-      return tools
+      files = await readdir(dir, { withFileTypes: true })
+    } catch (err) {
+      throw new Error(`Failed to list custom tool directory ${dir}: ${err.message}`, { cause: err })
     }
 
-    try {
-      const files = await readdir(dir)
-      for (const file of files) {
-        const ext = extname(file)
-        if (ext !== '.js' && ext !== '.mjs' && ext !== '.ts') continue
+    for (const entry of files) {
+      if (!entry.isFile()) continue
+      const ext = extname(entry.name)
+      if (ext !== '.js' && ext !== '.mjs' && ext !== '.ts') continue
 
-        const filepath = join(dir, file)
-        const name = basename(file, ext)
-
-        try {
-          const loaded = await this.loadTool(filepath, name)
-          for (const tool of Array.isArray(loaded) ? loaded : [loaded]) {
-            if (tool) tools.set(tool.name, tool)
-          }
-        } catch (err) {
-          console.warn(`Failed to load tool "${name}": ${err.message}`)
-        }
+      const filepath = join(dir, entry.name)
+      const name = basename(entry.name, ext)
+      const loaded = await this.loadTool(filepath, name)
+      for (const tool of Array.isArray(loaded) ? loaded : [loaded]) {
+        if (tool) tools.set(tool.name, tool)
       }
-    } catch (err) {
-      console.warn(`Failed to read directory ${dir}: ${err.message}`)
     }
 
     return tools
   }
 
-  /**
-   * 加载单个工具文件
-   * @param {string} filepath - 文件路径
-   * @param {string} defaultName - 默认工具名称
-   * @returns {Promise<CustomToolDef|null>}
-   */
   async loadTool(filepath, defaultName) {
     try {
-      // 转换�?file:// URL 以兼�?Windows
       const fileUrl = pathToFileURL(resolve(filepath)).href
-
-      // 动态导入模�
       const mod = await import(fileUrl)
 
-      // 默认导出
-      if (mod.default) {
-        return this._processToolExport(mod.default, defaultName, filepath)
-      }
+      if (mod.default) return this._processToolExport(mod.default, defaultName, filepath)
 
-      // 命名导出（多工具�
       const tools = []
       for (const [exportName, exportValue] of Object.entries(mod)) {
-        if (exportName.startsWith('_')) continue // 跳过私有导出
+        if (exportName.startsWith('_')) continue
         if (typeof exportValue !== 'object' && typeof exportValue !== 'function') continue
 
         const toolName = `${defaultName}_${exportName}`
         const tool = this._processToolExport(exportValue, toolName, filepath)
-        if (tool) {
-          tools.push(tool)
-        }
+        if (tool) tools.push(tool)
       }
 
       return tools.length === 1 ? tools[0] : tools
     } catch (err) {
-      throw new Error(`Failed to load tool from ${filepath}: ${err.message}`)
+      throw new Error(`Failed to load tool from ${filepath}: ${err.message}`, { cause: err })
     }
   }
 
-  /**
-   * 处理工具导出
-   * @private
-   */
   _processToolExport(exportValue, name, source) {
     if (typeof exportValue === 'function') {
-      // 简单函数导�
       return {
         name,
         description: exportValue.description || `Custom tool: ${name}`,
@@ -231,13 +174,16 @@ export class CustomToolLoader {
       }
     }
 
-    if (typeof exportValue === 'object') {
-      // 对象导出
+    if (exportValue && typeof exportValue === 'object') {
+      const handler = exportValue.execute || exportValue.handler
+      if (typeof handler !== 'function') {
+        throw new Error(`Custom tool "${exportValue.name || name}" must export an execute or handler function`)
+      }
       return {
         name: exportValue.name || name,
         description: exportValue.description || `Custom tool: ${name}`,
-        inputSchema: exportValue.args || {},
-        handler: exportValue.execute || exportValue.handler,
+        inputSchema: normalizeInputSchema(exportValue),
+        handler,
         source,
         category: exportValue.category || 'custom',
       }
@@ -246,44 +192,22 @@ export class CustomToolLoader {
     return null
   }
 
-  /**
-   * 验证工具输入
-   * @param {CustomToolDef} tool - 工具定义
-   * @param {object} input - 输入
-   * @returns {{ valid: boolean, data?: object, errors?: string[] }}
-   */
   validateInput(tool, input) {
     return validateToolInput(tool.inputSchema, input)
   }
 
-  /**
-   * 执行工具
-   * @param {CustomToolDef} tool - 工具定义
-   * @param {object} input - 输入
-   * @param {object} context - 上下
-   * @returns {Promise<{ output: string, isError?: boolean }>}
-   */
   async execute(tool, input, context = {}) {
-    // 验证输入
     const validation = this.validateInput(tool, input)
     if (!validation.valid) {
-      return {
-        output: `Validation error: ${validation.errors.join(', ')}`,
-        isError: true,
-      }
+      return { output: `Validation error: ${validation.errors.join(', ')}`, isError: true }
     }
 
     try {
       const result = await tool.handler(validation.data, context)
-      if (typeof result === 'object' && result && 'output' in result) {
-        return result
-      }
+      if (typeof result === 'object' && result && 'output' in result) return result
       return { output: String(result) }
     } catch (err) {
-      return {
-        output: `Error: ${err.message}`,
-        isError: true,
-      }
+      return { output: `Error: ${err.message}`, isError: true }
     }
   }
 }

@@ -11,7 +11,7 @@ const RELEASE_MATRIX = [
   'deepseek/deepseek-chat',
   'glm/glm-4-plus',
   'kimi/moonshot-v1-128k',
-  'minimax/MiniMax-Text-01',
+  'minimax/MiniMax-M2.7',
 ]
 
 const OPENAI_MIMO_MATRIX_ENTRY = 'mimo/mimo-v2.5-pro'
@@ -124,6 +124,8 @@ async function runLiveSmoke() {
   const config = await loadRuntimeConfig()
   const selected = argValue('--model')
     ? resolveProvider(argValue('--model'), config)
+    : config.model
+      ? resolveProvider(config.model, config)
     : findConfiguredProvider(config)
 
   if (!selected) {

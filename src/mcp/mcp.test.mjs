@@ -141,6 +141,21 @@ describe('MCPClient', () => {
     })
     await assert.rejects(() => client.callTool('test'), /not connected/)
   })
+  it('fails remote runtime connections explicitly instead of implying support', async () => {
+    const client = new MCPClient({
+      name: 'remote',
+      type: MCPServerType.REMOTE,
+      url: 'https://example.com/mcp',
+    })
+
+    await assert.rejects(
+      () => client.connect(),
+      /Remote MCP server connection is not supported/
+    )
+    assert.strictEqual(client.status, MCPClientStatus.ERROR)
+    assert.match(client.error, /local stdio MCP server/)
+  })
+
   it('rejects oversized MCP requests before writing to stdin', async () => {
     let wrote = false
     const client = new MCPClient({
@@ -204,6 +219,33 @@ describe('MCPManager', () => {
       },
     })
     assert.ok(manager.configs.has('test'))
+  })
+
+  it('fails explicitly when loaded MCP config is not an object', async () => {
+    await assert.rejects(
+      () => manager.loadConfig([]),
+      /MCP config must be an object/
+    )
+  })
+
+  it('fails explicitly when a configured MCP server is malformed', async () => {
+    await assert.rejects(
+      () => manager.loadConfig({ broken: {} }),
+      /Failed to load MCP config "broken": .*requires a command/
+    )
+    assert.strictEqual(manager.configs.has('broken'), false)
+  })
+
+  it('keeps already loaded MCP configs when a later server entry is malformed', async () => {
+    await assert.rejects(
+      () => manager.loadConfig({
+        good: { command: ['echo', 'hello'] },
+        broken: { command: [''] },
+      }),
+      /Failed to load MCP config "broken": .*command executable must not be empty/
+    )
+    assert.ok(manager.configs.has('good'))
+    assert.strictEqual(manager.configs.has('broken'), false)
   })
 
   it('应添加服务器', async () => {

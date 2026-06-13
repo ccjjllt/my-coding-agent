@@ -2,8 +2,8 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'events'
 import { PassThrough } from 'stream'
-import { mkdtemp, readFile } from 'fs/promises'
-import { join } from 'path'
+import { mkdtemp, readFile, readdir } from 'fs/promises'
+import { dirname, join } from 'path'
 import { tmpdir } from 'os'
 
 import { Daemon } from './Daemon.mjs'
@@ -63,6 +63,7 @@ describe('Daemon process boundary', () => {
     assert.deepEqual(spawnCall.options.stdio, ['ignore', 'pipe', 'pipe'])
     assert.equal(child.unrefCalls, 1)
     assert.equal(await readFile(daemon.pidFile, 'utf-8'), '4321')
+    assert.deepEqual((await readdir(dirname(daemon.pidFile))).filter(file => file.startsWith('.') && file.endsWith('.tmp')), [])
 
     const status = await daemon.status()
     assert.deepEqual(status, { running: true, pid: 4321, name: 'cc-agent' })

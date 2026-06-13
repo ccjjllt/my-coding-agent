@@ -102,7 +102,7 @@ export const ruff = defineFormatter({
   checkAvailable: async (cwd) => {
     // 检?ruff 是否可用
     try {
-      hasExecutable('ruff')
+      if (!hasExecutable('ruff')) return false
       return ['ruff', 'format', '$FILE']
     } catch {}
     return false
@@ -117,7 +117,7 @@ export const black = defineFormatter({
   command: ['black', '$FILE'],
   checkAvailable: async (cwd) => {
     try {
-      hasExecutable('black')
+      if (!hasExecutable('black')) return false
       return ['black', '$FILE']
     } catch {}
     return false
@@ -135,7 +135,7 @@ export const gofmt = defineFormatter({
   command: ['gofmt', '-w', '$FILE'],
   checkAvailable: async (cwd) => {
     try {
-      hasExecutable('gofmt')
+      if (!hasExecutable('gofmt')) return false
       return ['gofmt', '-w', '$FILE']
     } catch {}
     return false
@@ -153,7 +153,7 @@ export const rustfmt = defineFormatter({
   command: ['rustfmt', '$FILE'],
   checkAvailable: async (cwd) => {
     try {
-      hasExecutable('rustfmt')
+      if (!hasExecutable('rustfmt')) return false
       return ['rustfmt', '$FILE']
     } catch {}
     return false
@@ -169,7 +169,7 @@ export const cargofmt = defineFormatter({
   checkAvailable: async (cwd) => {
     if (existsSync(join(cwd, 'Cargo.toml'))) {
       try {
-        hasExecutable('cargo')
+        if (!hasExecutable('cargo')) return false
         return ['cargo', 'fmt']
       } catch {}
     }
@@ -189,7 +189,7 @@ export const clangFormat = defineFormatter({
   checkAvailable: async (cwd) => {
     if (existsSync(join(cwd, '.clang-format'))) {
       try {
-        hasExecutable('clang-format')
+        if (!hasExecutable('clang-format')) return false
         return ['clang-format', '-i', '$FILE']
       } catch {}
     }
@@ -205,7 +205,7 @@ export const ktlint = defineFormatter({
   command: ['ktlint', '-F', '$FILE'],
   checkAvailable: async (cwd) => {
     try {
-      hasExecutable('ktlint')
+      if (!hasExecutable('ktlint')) return false
       return ['ktlint', '-F', '$FILE']
     } catch {}
     return false
@@ -220,7 +220,7 @@ export const dartFormat = defineFormatter({
   command: ['dart', 'format', '$FILE'],
   checkAvailable: async (cwd) => {
     try {
-      hasExecutable('dart')
+      if (!hasExecutable('dart')) return false
       return ['dart', 'format', '$FILE']
     } catch {}
     return false
@@ -235,7 +235,7 @@ export const zigFmt = defineFormatter({
   command: ['zig', 'fmt', '$FILE'],
   checkAvailable: async (cwd) => {
     try {
-      hasExecutable('zig')
+      if (!hasExecutable('zig')) return false
       return ['zig', 'fmt', '$FILE']
     } catch {}
     return false
@@ -250,7 +250,7 @@ export const shfmt = defineFormatter({
   command: ['shfmt', '-w', '$FILE'],
   checkAvailable: async (cwd) => {
     try {
-      hasExecutable('shfmt')
+      if (!hasExecutable('shfmt')) return false
       return ['shfmt', '-w', '$FILE']
     } catch {}
     return false
@@ -265,7 +265,7 @@ export const gofmt2 = defineFormatter({
   command: ['gofmt', '-w', '$FILE'],
   checkAvailable: async (cwd) => {
     try {
-      hasExecutable('gofmt')
+      if (!hasExecutable('gofmt')) return false
       return ['gofmt', '-w', '$FILE']
     } catch {}
     return false

@@ -3,7 +3,7 @@
 // ============================================================
 
 import { createInterface } from 'readline'
-import { writeFile, readFile, access, mkdir } from 'fs/promises'
+import { readFile, access, mkdir } from 'fs/promises'
 import { join } from 'path'
 import { c, box, cursor, color, getTerminalWidth } from '../utils/ansi.mjs'
 import { copyToClipboard } from '../utils/clipboard.mjs'
@@ -24,6 +24,8 @@ import { getModeRegistry } from '../modes/index.mjs'
 import { BUILTIN_COMMANDS, listCommandsByCategory, normalizeCommandName } from '../tui/CommandCatalog.mjs'
 import { getEventBus } from '../bus/index.mjs'
 import { runGitDiff } from '../git/safeDiff.mjs'
+import { permissionModeFromString } from '../permissions/PermissionMode.mjs'
+import { atomicWriteFile } from '../memory/atomicWrite.mjs'
 
 export function renderWorkerEvent(type, data = {}) {
   const label = data.actorId || data.agentType || 'worker'
@@ -560,7 +562,7 @@ export class REPL {
       }
     }
     const out = path || `export-${Date.now()}.md`
-    await writeFile(out, lines.join('\n'), 'utf-8')
+    await atomicWriteFile(out, lines.join('\n'), 'utf-8')
     console.log(c.green(`\n鉁?Exported: ${out}\n`))
   }
 
@@ -768,12 +770,13 @@ export class REPL {
   async cmdPermissions(mode) {
     if (!mode) {
       console.log(c.yellow(`\nPermission: ${c.cyan(this.engine.permissionCtx.mode)}`))
-      console.log(c.gray('  Modes: default, auto, bypass\n'))
+      console.log(c.gray('  Modes: default, auto, acceptEdits, dontAsk, bypassPermissions\n'))
       return
     }
-    if (!['default','auto','bypass'].includes(mode)) { console.log(c.red('\nInvalid\n')); return }
-    this.engine.permissionCtx.mode = mode
-    console.log(c.green(`\n鉁?${mode}\n`))
+    const normalized = permissionModeFromString(mode)
+    if (normalized === 'default' && mode !== 'default') { console.log(c.red('\nInvalid\n')); return }
+    this.engine.permissionCtx.setMode(normalized)
+    console.log(c.green(`\n鉁?${normalized}\n`))
   }
 
   cmdTheme(n) {
@@ -789,7 +792,7 @@ export class REPL {
   async cmdInit() {
     const p = join(this.engine.cwd, 'CLAUDE.md')
     try { await access(p); console.log(c.gray(`\nExists: ${p}\n`)); return } catch {}
-    await writeFile(p, '# CLAUDE.md\n\n## Project\n\n## Stack\n\n## Commands\n```bash\n# build\n# test\n```\n', 'utf-8')
+    await atomicWriteFile(p, '# CLAUDE.md\n\n## Project\n\n## Stack\n\n## Commands\n```bash\n# build\n# test\n```\n', 'utf-8')
     console.log(c.green(`\n鉁?Created: ${p}\n`))
   }
 

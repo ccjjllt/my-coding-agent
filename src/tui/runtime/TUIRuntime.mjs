@@ -14,6 +14,7 @@ import { ShellExecutor } from '../ShellExecutor.mjs'
 import { getModeRegistry } from '../../modes/index.mjs'
 import { getEventBus } from '../../bus/index.mjs'
 import { PRODUCT_VERSION } from '../../version.mjs'
+import { permissionModeFromString } from '../../permissions/PermissionMode.mjs'
 
 export const TUI_VERSION = PRODUCT_VERSION
 
@@ -125,7 +126,7 @@ export class TUIRuntime {
     this.baseTools = getAllTools()
     this.modeRegistry = getModeRegistry()
     this.currentMode = resolveWorkMode(args.mode || config.default_agent || 'build', this.modeRegistry)
-    this.permissionMode = args.permission || config.permissionMode || 'default'
+    this.permissionMode = permissionModeFromString(args.permission || config.permissionMode || 'default')
     this.resolved = args.model || config.model
       ? resolveProvider(args.model || config.model, config)
       : findConfiguredProvider(config)
@@ -229,7 +230,7 @@ export class TUIRuntime {
   }
 
   setPermissionMode(mode) {
-    this.permissionMode = mode
+    this.permissionMode = permissionModeFromString(mode)
     if (this.engine) {
       this.engine.permissionCtx = new PermissionContext(this.permissionMode, { permission: this.config.permission, cwd: this.cwd })
     }

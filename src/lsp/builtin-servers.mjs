@@ -106,7 +106,7 @@ export const pyright = defineLSPServer({
   command: ['pyright-langserver', '--stdio'],
   checkAvailable: async (cwd) => {
     try {
-      hasExecutable('pyright')
+      if (!hasExecutable('pyright-langserver')) return false
       return ['pyright-langserver', '--stdio']
     } catch {}
     return false
@@ -125,7 +125,7 @@ export const gopls = defineLSPServer({
   command: ['gopls'],
   checkAvailable: async (cwd) => {
     try {
-      hasExecutable('gopls')
+      if (!hasExecutable('gopls')) return false
       return ['gopls']
     } catch {}
     return false
@@ -144,7 +144,7 @@ export const rustAnalyzer = defineLSPServer({
   command: ['rust-analyzer'],
   checkAvailable: async (cwd) => {
     try {
-      hasExecutable('rust-analyzer')
+      if (!hasExecutable('rust-analyzer')) return false
       return ['rust-analyzer']
     } catch {}
     return false
@@ -163,7 +163,7 @@ export const clangd = defineLSPServer({
   command: ['clangd', '--background-index', '--clang-tidy'],
   checkAvailable: async (cwd) => {
     try {
-      hasExecutable('clangd')
+      if (!hasExecutable('clangd')) return false
       return ['clangd', '--background-index', '--clang-tidy']
     } catch {}
     return false
@@ -182,7 +182,7 @@ export const bashLS = defineLSPServer({
   command: ['bash-language-server', 'start'],
   checkAvailable: async (cwd) => {
     try {
-      hasExecutable('bash-language-server')
+      if (!hasExecutable('bash-language-server')) return false
       return ['bash-language-server', 'start']
     } catch {}
     return false
@@ -201,7 +201,7 @@ export const vueLS = defineLSPServer({
   command: ['vue-language-server', '--stdio'],
   checkAvailable: async (cwd) => {
     try {
-      hasExecutable('vue-language-server')
+      if (!hasExecutable('vue-language-server')) return false
       return ['vue-language-server', '--stdio']
     } catch {}
     return false
@@ -217,7 +217,7 @@ export const dartLS = defineLSPServer({
   command: ['dart', 'language-server', '--lsp'],
   checkAvailable: async (cwd) => {
     try {
-      hasExecutable('dart')
+      if (!hasExecutable('dart')) return false
       return ['dart', 'language-server', '--lsp']
     } catch {}
     return false
@@ -233,7 +233,7 @@ export const zls = defineLSPServer({
   command: ['zls'],
   checkAvailable: async (cwd) => {
     try {
-      hasExecutable('zls')
+      if (!hasExecutable('zls')) return false
       return ['zls']
     } catch {}
     return false
@@ -249,7 +249,7 @@ export const terraformLS = defineLSPServer({
   command: ['terraform-ls', 'serve'],
   checkAvailable: async (cwd) => {
     try {
-      hasExecutable('terraform-ls')
+      if (!hasExecutable('terraform-ls')) return false
       return ['terraform-ls', 'serve']
     } catch {}
     return false

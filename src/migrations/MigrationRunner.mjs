@@ -1,15 +1,18 @@
-﻿// ============================================================
-// Migrations 鈥?鏁版嵁搴撹縼绉荤郴缁?// ============================================================
-
-import { readFile, writeFile, mkdir } from 'fs/promises'
-import { join } from 'path'
-import { existsSync } from 'fs'
+import { readFile, readdir } from 'fs/promises'
+import { dirname, join } from 'path'
+import { fileURLToPath } from 'url'
 import Database from 'better-sqlite3'
+
+const moduleDir = dirname(fileURLToPath(import.meta.url))
+
+function isMissingPath(err) {
+  return err?.code === 'ENOENT'
+}
 
 export class MigrationRunner {
   constructor(options = {}) {
     this.dbPath = options.dbPath
-    this.migrationsDir = options.migrationsDir || join(__dirname, 'migrations')
+    this.migrationsDir = options.migrationsDir || join(moduleDir, 'migrations')
     this.db = null
   }
 
@@ -27,6 +30,8 @@ export class MigrationRunner {
   }
 
   async run() {
+    if (!this.db) throw new Error('MigrationRunner must be initialized before run()')
+
     const applied = this._getApplied()
     const available = await this._getAvailable()
 
@@ -42,27 +47,49 @@ export class MigrationRunner {
   }
 
   _getApplied() {
+    if (!this.db) throw new Error('MigrationRunner must be initialized before reading applied migrations')
+
     try {
       return this.db.prepare('SELECT name FROM _migrations ORDER BY id').all().map(r => r.name)
-    } catch {
-      return []
+    } catch (err) {
+      throw new Error(`Failed to read applied migrations from ${this.dbPath}: ${err.message}`, { cause: err })
     }
   }
 
   async _getAvailable() {
+    let entries
     try {
-      const { readdirSync } = await import('fs')
-      const files = readdirSync(this.migrationsDir).filter(f => f.endsWith('.sql')).sort()
-      return Promise.all(files.map(async f => ({
-        name: f.replace('.sql', ''),
-        sql: await readFile(join(this.migrationsDir, f), 'utf-8'),
-      })))
-    } catch {
-      return []
+      entries = await readdir(this.migrationsDir, { withFileTypes: true })
+    } catch (err) {
+      if (isMissingPath(err)) return []
+      throw new Error(`Failed to list migrations directory ${this.migrationsDir}: ${err.message}`, { cause: err })
     }
+
+    const files = entries
+      .filter(entry => entry.isFile() && entry.name.endsWith('.sql'))
+      .map(entry => entry.name)
+      .sort()
+
+    const migrations = []
+    for (const file of files) {
+      const filepath = join(this.migrationsDir, file)
+      try {
+        migrations.push({
+          name: file.slice(0, -'.sql'.length),
+          sql: await readFile(filepath, 'utf-8'),
+        })
+      } catch (err) {
+        throw new Error(`Failed to read migration file ${filepath}: ${err.message}`, { cause: err })
+      }
+    }
+
+    return migrations
   }
 
   close() {
-    if (this.db) { this.db.close(); this.db = null }
+    if (this.db) {
+      this.db.close()
+      this.db = null
+    }
   }
 }

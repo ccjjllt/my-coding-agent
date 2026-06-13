@@ -47,6 +47,17 @@ describe('Provider resolution', () => {
     assert.strictEqual(resolved.model, 'mimo-v2.5-pro')
   })
 
+  it('defaults MiniMax provider selection to MiniMax 2.7', () => {
+    const byProvider = resolveProvider('minimax')
+    const byModel = resolveProvider('MiniMax-M2.7')
+
+    assert.strictEqual(byProvider.providerKey, 'minimax')
+    assert.strictEqual(byProvider.provider.protocol, 'openai')
+    assert.strictEqual(byProvider.model, 'MiniMax-M2.7')
+    assert.strictEqual(byModel.providerKey, 'minimax')
+    assert.strictEqual(byModel.model, 'MiniMax-M2.7')
+  })
+
   it('finds providers configured only through config apiKey', () => {
     const previous = process.env.MIMO_API_KEY
     delete process.env.MIMO_API_KEY
@@ -152,6 +163,69 @@ describe('Provider resolution', () => {
     assert.ok(events.some(e => e.type === 'stop' && e.data.reason === 'end_turn'))
   })
 
+  it('filters provider-emitted think tags from OpenAI-compatible visible text', async () => {
+    const chunks = [
+      {
+        id: 'chatcmpl-think-tags',
+        object: 'chat.completion.chunk',
+        choices: [{ index: 0, delta: { content: '<thi' }, finish_reason: null }],
+      },
+      {
+        id: 'chatcmpl-think-tags',
+        object: 'chat.completion.chunk',
+        choices: [{ index: 0, delta: { content: 'nk>internal reasoning' }, finish_reason: null }],
+      },
+      {
+        id: 'chatcmpl-think-tags',
+        object: 'chat.completion.chunk',
+        choices: [{ index: 0, delta: { content: '</thi' }, finish_reason: null }],
+      },
+      {
+        id: 'chatcmpl-think-tags',
+        object: 'chat.completion.chunk',
+        choices: [{ index: 0, delta: { content: 'nk>\n\nOK' }, finish_reason: null }],
+      },
+      {
+        id: 'chatcmpl-think-tags',
+        object: 'chat.completion.chunk',
+        choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+      },
+    ]
+    const body = chunks.map(c => `data: ${JSON.stringify(c)}\n\n`).join('') + 'data: [DONE]\n\n'
+    const provider = {
+      name: 'Mock OpenAI',
+      baseUrl: 'https://example.test/v1',
+      apiKeyEnv: 'MOCK_OPENAI_KEY',
+      protocol: 'openai',
+      defaultModel: 'mock-model',
+      options: {
+        apiKey: 'mock-key',
+        fetch: async () => new Response(body, {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        }),
+      },
+    }
+
+    const events = []
+    for await (const event of streamWithProvider({
+      providerKey: 'mock',
+      provider,
+      model: 'mock-model',
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'Say OK' }] }],
+      systemPrompt: 'test',
+      tools: [],
+      maxTokens: 16,
+    })) {
+      events.push(event)
+    }
+
+    assert.strictEqual(events.filter(e => e.type === 'text_delta').map(e => e.data.text).join(''), 'OK')
+    assert.deepStrictEqual(events.find(e => e.type === 'message_complete').data.content, [
+      { type: 'text', text: 'OK' },
+    ])
+  })
+
   it('streams multiple OpenAI-compatible tool calls independently', async () => {
     const chunks = [
       {
@@ -230,6 +304,56 @@ describe('Provider resolution', () => {
       { type: 'tool_use', id: 'call_b', name: 'Glob', input: { pattern: 'src/**/*.mjs' } },
     ])
     assert.ok(events.some(e => e.type === 'stop' && e.data.reason === 'tool_use'))
+  })
+
+  it('rejects malformed OpenAI-compatible tool arguments instead of calling tools with empty args', async () => {
+    const chunks = [
+      {
+        id: 'chatcmpl-bad-json',
+        object: 'chat.completion.chunk',
+        choices: [{
+          index: 0,
+          delta: {
+            tool_calls: [
+              { index: 0, id: 'call_bad', type: 'function', function: { name: 'FileRead', arguments: '{"file_path":' } },
+            ],
+          },
+          finish_reason: null,
+        }],
+      },
+      {
+        id: 'chatcmpl-bad-json',
+        object: 'chat.completion.chunk',
+        choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }],
+      },
+    ]
+    const body = chunks.map(c => `data: ${JSON.stringify(c)}\n\n`).join('') + 'data: [DONE]\n\n'
+    const provider = {
+      name: 'Mock OpenAI',
+      baseUrl: 'https://example.test/v1',
+      apiKeyEnv: 'MOCK_OPENAI_KEY',
+      protocol: 'openai',
+      defaultModel: 'mock-model',
+      options: {
+        apiKey: 'mock-key',
+        fetch: async () => new Response(body, {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        }),
+      },
+    }
+
+    await assert.rejects(async () => {
+      for await (const _event of streamWithProvider({
+        providerKey: 'mock',
+        provider,
+        model: 'mock-model',
+        messages: [{ role: 'user', content: [{ type: 'text', text: 'Inspect files' }] }],
+        systemPrompt: 'test',
+        tools: [{ name: 'FileRead', description: 'read', inputSchema: { type: 'object' } }],
+        maxTokens: 16,
+      })) {}
+    }, /Invalid JSON arguments for OpenAI-compatible tool "FileRead" \(call_bad\)/)
   })
 
   it('sends prior tool uses to OpenAI-compatible providers as tool_calls', async () => {

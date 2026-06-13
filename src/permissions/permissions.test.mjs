@@ -25,6 +25,7 @@ import {
 } from './PermissionEvaluator.mjs'
 import { PermissionManager } from './PermissionManager.mjs'
 import { PermissionContext } from './permissions.mjs'
+import { permissionModeFromString } from './PermissionMode.mjs'
 
 describe('PermissionRules', () => {
   it('通配�?* 应匹配任意字符串', () => {
@@ -306,6 +307,18 @@ describe('PermissionContext config rules', () => {
   const readTool = { name: 'FileRead', isReadOnly: () => true }
   const editTool = { name: 'FileEdit', isReadOnly: () => false }
   const bashTool = { name: 'Bash', isReadOnly: () => false }
+
+  it('normalizes public permission mode aliases to engine mode names', async () => {
+    assert.strictEqual(permissionModeFromString('bypass'), 'bypassPermissions')
+    assert.strictEqual(permissionModeFromString('accept-edits'), 'acceptEdits')
+    assert.strictEqual(permissionModeFromString('dont-ask'), 'dontAsk')
+
+    const ctx = new PermissionContext('bypass')
+    assert.strictEqual(ctx.mode, 'bypassPermissions')
+
+    ctx.setMode('accept')
+    assert.strictEqual(ctx.mode, 'acceptEdits')
+  })
 
   it('应应用配置中的细粒度 bash 规则', async () => {
     const ctx = new PermissionContext('default', {

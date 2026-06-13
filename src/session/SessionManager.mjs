@@ -15,6 +15,60 @@ import { existsSync } from 'fs'
  */
 const DEFAULT_DATA_DIR = process.env.CHOVY_DATA_DIR || process.env.MIMOCODE_DATA_DIR || join(homedir(), '.chovy-code')
 
+function parseSessionImportJSON(content, source) {
+  try {
+    return JSON.parse(content)
+  } catch (err) {
+    throw new Error(`Failed to parse session import JSON at ${source}: ${err.message}`)
+  }
+}
+
+function assertPlainObject(value, label) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error(`${label} must be an object`)
+  }
+}
+
+function validateSessionImportData(data) {
+  assertPlainObject(data, 'Session import data')
+  assertPlainObject(data.session, 'Session import data.session')
+  if (!Array.isArray(data.messages)) {
+    throw new Error('Session import data.messages must be an array')
+  }
+  if (data.session.title !== undefined && typeof data.session.title !== 'string') {
+    throw new Error('Session import data.session.title must be a string')
+  }
+  if (data.session.id !== undefined && typeof data.session.id !== 'string') {
+    throw new Error('Session import data.session.id must be a string')
+  }
+
+  for (const [index, msg] of data.messages.entries()) {
+    assertPlainObject(msg, `Session import message ${index}`)
+    if (typeof msg.role !== 'string' || msg.role.length === 0) {
+      throw new Error(`Session import message ${index}.role must be a non-empty string`)
+    }
+    if (!Array.isArray(msg.parts)) {
+      throw new Error(`Session import message ${index}.parts must be an array`)
+    }
+    if (msg.id !== undefined && typeof msg.id !== 'string') {
+      throw new Error(`Session import message ${index}.id must be a string`)
+    }
+    if (msg.parentMessageId !== undefined && msg.parentMessageId !== null && typeof msg.parentMessageId !== 'string') {
+      throw new Error(`Session import message ${index}.parentMessageId must be a string or null`)
+    }
+    if (msg.tokens !== undefined && (msg.tokens === null || typeof msg.tokens !== 'object' || Array.isArray(msg.tokens))) {
+      throw new Error(`Session import message ${index}.tokens must be an object`)
+    }
+
+    for (const [partIndex, part] of msg.parts.entries()) {
+      assertPlainObject(part, `Session import message ${index}.parts[${partIndex}]`)
+      if (typeof part.type !== 'string' || part.type.length === 0) {
+        throw new Error(`Session import message ${index}.parts[${partIndex}].type must be a non-empty string`)
+      }
+    }
+  }
+}
+
 /**
  * 会话管理
    * - 创建/恢复/分叉会话
@@ -285,47 +339,10 @@ export class SessionManager {
    */
   async importSession(data) {
     if (typeof data === 'string') {
-      data = JSON.parse(data)
+      data = parseSessionImportJSON(data, '<string>')
     }
 
-    if (!data.session || !data.messages) {
-      throw new Error('Invalid session data')
-    }
-
-    // 创建新会�
-    const newSession = this.store.createSession({
-      title: `${data.session.title} (imported)`,
-      directory: this.cwd,
-      metadata: { importedFrom: data.session.id, importedAt: Date.now() },
-    })
-
-    // 导入消息
-    const idMap = new Map()
-    for (const msg of data.messages) {
-      const newMsg = this.store.addMessage({
-        sessionId: newSession.id,
-        role: msg.role,
-        agent: msg.agent,
-        model: msg.model,
-        parentMessageId: msg.parentMessageId ? idMap.get(msg.parentMessageId) : null,
-        tokens: msg.tokens,
-        cost: msg.cost,
-        error: msg.error,
-      })
-      idMap.set(msg.id, newMsg.id)
-
-      // 导入部件
-      for (const part of msg.parts) {
-        this.store.addPart({
-          messageId: newMsg.id,
-          sessionId: newSession.id,
-          type: part.type,
-          data: part.data,
-        })
-      }
-    }
-
-    return this.store.getSession(newSession.id)
+    return this._importValidatedSession(data)
   }
 
   /**
@@ -348,7 +365,48 @@ export class SessionManager {
    * 从文件导入会�?   */
   async importFromFile(filePath) {
     const content = await readFile(filePath, 'utf-8')
-    return this.importSession(JSON.parse(content))
+    return this.importSession(parseSessionImportJSON(content, filePath))
+  }
+
+  _importValidatedSession(data) {
+    validateSessionImportData(data)
+
+    let importedId = null
+    this.store.transaction(() => {
+      const newSession = this.store.createSession({
+        title: `${data.session.title || 'Imported Session'} (imported)`,
+        directory: this.cwd,
+        metadata: { importedFrom: data.session.id || null, importedAt: Date.now() },
+      })
+      importedId = newSession.id
+
+      const idMap = new Map()
+      for (const msg of data.messages) {
+        const newMsg = this.store.addMessage({
+          sessionId: newSession.id,
+          role: msg.role,
+          agent: msg.agent,
+          model: msg.model,
+          parentMessageId: msg.parentMessageId ? idMap.get(msg.parentMessageId) || null : null,
+          tokens: msg.tokens,
+          cost: msg.cost,
+          error: msg.error,
+          metadata: msg.metadata,
+        })
+        if (msg.id) idMap.set(msg.id, newMsg.id)
+
+        for (const part of msg.parts) {
+          this.store.addPart({
+            messageId: newMsg.id,
+            sessionId: newSession.id,
+            type: part.type,
+            data: part.data ?? {},
+          })
+        }
+      }
+    })
+
+    return this.store.getSession(importedId)
   }
 
   /**

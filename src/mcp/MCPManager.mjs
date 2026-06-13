@@ -1,49 +1,38 @@
-// ============================================================
-// MCPManager �?MCP 管理�?// 生命周期管理、工具转换、状态跟�?// ============================================================
-
 import { EventEmitter } from 'events'
 import { MCPClient, MCPClientStatus } from './MCPClient.mjs'
 import { fromConfig, validateConfig } from './MCPConfig.mjs'
 
-/**
- * MCP 管理
-   * - 管理多个 MCP 服务器连
-   * - 转换 MCP 工具为内部格
-   * - 跟踪服务器状�? */
 export class MCPManager extends EventEmitter {
   constructor() {
     super()
-    /** @type {Map<string, MCPClient>} 客户端映�?*/
     this.clients = new Map()
-    /** @type {Map<string, object>} 服务器配�?*/
     this.configs = new Map()
-    /** @type {Map<string, object>} 服务器状�?*/
     this.statuses = new Map()
   }
 
-  /**
-   * 从配置加�?MCP 服务
-   * @param {object} mcpConfig - MCP 配置对象
-   */
   async loadConfig(mcpConfig) {
-    if (!mcpConfig || typeof mcpConfig !== 'object') return
+    if (mcpConfig === undefined || mcpConfig === null) return
+    if (typeof mcpConfig !== 'object' || Array.isArray(mcpConfig)) {
+      throw new Error('MCP config must be an object')
+    }
 
     for (const [name, config] of Object.entries(mcpConfig)) {
+      let parsed
       try {
-        const mcpConfig = fromConfig(name, config)
-        this.configs.set(name, mcpConfig)
+        parsed = fromConfig(name, config)
       } catch (err) {
-        console.warn(`Failed to load MCP config "${name}": ${err.message}`)
+        throw new Error(`Failed to load MCP config "${name}": ${err.message}`, { cause: err })
       }
+
+      const validation = validateConfig(parsed)
+      if (!validation.valid) {
+        throw new Error(`Invalid MCP config "${name}": ${validation.errors.join(', ')}`)
+      }
+
+      this.configs.set(name, parsed)
     }
   }
 
-  /**
-   * 添加 MCP 服务
-   * @param {string} name - 服务器名
-   * @param {object} config - 服务器配
-   * @returns {Promise<void>}
-   */
   async add(name, config) {
     const mcpConfig = fromConfig(name, config)
 
@@ -56,11 +45,6 @@ export class MCPManager extends EventEmitter {
     await this.connect(name)
   }
 
-  /**
-   * 连接�?MCP 服务
-   * @param {string} name - 服务器名
-   * @returns {Promise<void>}
-   */
   async connect(name) {
     const config = this.configs.get(name)
     if (!config) {
@@ -72,7 +56,6 @@ export class MCPManager extends EventEmitter {
       return
     }
 
-    // 断开现有连接
     await this.disconnect(name)
 
     const client = new MCPClient(config)
@@ -95,11 +78,6 @@ export class MCPManager extends EventEmitter {
     }
   }
 
-  /**
-   * 断开 MCP 服务
-   * @param {string} name - 服务器名
-   * @returns {Promise<void>}
-   */
   async disconnect(name) {
     const client = this.clients.get(name)
     if (client) {
@@ -110,20 +88,12 @@ export class MCPManager extends EventEmitter {
     this.emit('statusChange', { name, status: 'disconnected' })
   }
 
-  /**
-   * 断开所有服务器
-   * @returns {Promise<void>}
-   */
   async disconnectAll() {
     for (const [name] of this.clients) {
       await this.disconnect(name)
     }
   }
 
-  /**
-   * 获取所�?MCP 工具（转换为内部格式
-   * @returns {Array} 工具列表
-   */
   getAllTools() {
     const tools = []
 
@@ -139,13 +109,6 @@ export class MCPManager extends EventEmitter {
     return tools
   }
 
-  /**
-   * 调用 MCP 工具
-   * @param {string} serverName - 服务器名
-   * @param {string} toolName - 工具名称
-   * @param {object} args - 工具参数
-   * @returns {Promise<object>} 执行结果
-   */
   async callTool(serverName, toolName, args) {
     const client = this.clients.get(serverName)
     if (!client) {
@@ -159,13 +122,6 @@ export class MCPManager extends EventEmitter {
     return client.callTool(toolName, args)
   }
 
-  /**
-   * 转换 MCP 工具为内部格
-   * @private
-   * @param {string} serverName - 服务器名
-   * @param {object} mcpTool - MCP 工具定义
-   * @returns {object} 内部工具格式
-   */
   _convertTool(serverName, mcpTool) {
     const fullName = `mcp__${serverName}__${mcpTool.name}`
 
@@ -184,16 +140,11 @@ export class MCPManager extends EventEmitter {
       isDestructive: () => Boolean(mcpTool.annotations?.destructiveHint),
       isConcurrencySafe: () => Boolean(mcpTool.annotations?.readOnlyHint),
       isEnabled: () => true,
-      call: async (input) => {
-        return this.callTool(serverName, mcpTool.name, input)
-      },
+      call: async (input) => this.callTool(serverName, mcpTool.name, input),
       renderToolUseMessage: (input) => `[MCP] ${mcpTool.name}(${JSON.stringify(input).slice(0, 40)})`,
     }
   }
 
-  /**
-   * 获取所有服务器状
-   * @returns {object} 状态映�?   */
   getStatus() {
     const result = {}
     for (const [name, config] of this.configs) {
@@ -208,11 +159,6 @@ export class MCPManager extends EventEmitter {
     return result
   }
 
-  /**
-   * 获取单个服务器状
-   * @param {string} name - 服务器名
-   * @returns {object|undefined}
-   */
   getServerStatus(name) {
     const config = this.configs.get(name)
     const status = this.statuses.get(name) || { status: 'unknown' }
@@ -224,10 +170,6 @@ export class MCPManager extends EventEmitter {
     }
   }
 
-  /**
-   * 获取工具数量
-   * @returns {number}
-   */
   getToolCount() {
     let count = 0
     for (const client of this.clients.values()) {
@@ -239,11 +181,8 @@ export class MCPManager extends EventEmitter {
   }
 }
 
-// 单例
 let _instance = null
 
-/**
- * 获取 MCP 管理器单�? */
 export function getMCPManager() {
   if (!_instance) {
     _instance = new MCPManager()
@@ -251,8 +190,6 @@ export function getMCPManager() {
   return _instance
 }
 
-/**
- * 重置 MCP 管理器（用于测试�? */
 export function resetMCPManager() {
   _instance = null
 }

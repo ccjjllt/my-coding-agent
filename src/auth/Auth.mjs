@@ -6,7 +6,6 @@
 import { readFile, mkdir } from 'fs/promises'
 import { join } from 'path'
 import { homedir } from 'os'
-import { existsSync } from 'fs'
 import { atomicWriteFile } from '../memory/atomicWrite.mjs'
 
 export class Auth {
@@ -43,18 +42,19 @@ export class Auth {
   }
 
   async setApiKey(provider, apiKey) {
-    this.credentials.set(provider, apiKey)
     const creds = await this._readCredentials()
-    creds[provider] = { apiKey, updatedAt: Date.now() }
-    await this._writeCredentials(creds)
+    const nextCreds = { ...creds, [provider]: { apiKey, updatedAt: Date.now() } }
+    await this._writeCredentials(nextCreds)
+    this.credentials.set(provider, apiKey)
     return true
   }
 
   async removeApiKey(provider) {
-    this.credentials.delete(provider)
     const creds = await this._readCredentials()
-    delete creds[provider]
-    await this._writeCredentials(creds)
+    const nextCreds = { ...creds }
+    delete nextCreds[provider]
+    await this._writeCredentials(nextCreds)
+    this.credentials.delete(provider)
     return true
   }
 
@@ -89,12 +89,29 @@ export class Auth {
 
   async _readCredentials() {
     const path = join(this.configDir, 'credentials.json')
+    let content
     try {
-      const content = await readFile(path, 'utf-8')
-      return JSON.parse(content)
-    } catch {
-      return {}
+      content = await readFile(path, 'utf-8')
+    } catch (err) {
+      if (err.code === 'ENOENT') return {}
+      throw err
     }
+
+    let creds
+    try {
+      creds = JSON.parse(content)
+    } catch (err) {
+      throw new Error(`Failed to parse credentials JSON at ${path}: ${err.message}`)
+    }
+    if (!creds || typeof creds !== 'object' || Array.isArray(creds)) {
+      throw new Error(`Credentials JSON must be an object: ${path}`)
+    }
+    for (const [provider, data] of Object.entries(creds)) {
+      if (!data || typeof data !== 'object' || Array.isArray(data)) {
+        throw new Error(`Credentials entry for "${provider}" must be an object: ${path}`)
+      }
+    }
+    return creds
   }
 
   async _writeCredentials(creds) {

@@ -1,54 +1,64 @@
 import { readFile } from 'fs/promises'
 import { estimateTokens } from './TokenEstimator.mjs'
 
-export async function readBudgeted(filePath, tokenBudget) {
+function isMissingFile(err) {
+  return err?.code === 'ENOENT' || err?.code === 'ENOTDIR'
+}
+
+async function readOptionalText(filePath) {
   try {
-    const text = await readFile(filePath, 'utf-8')
-    const tokens = estimateTokens(text)
-    if (tokens <= tokenBudget) {
-      return { text, truncated: false }
-    }
-    // Truncate based on character ratio
-    const ratio = tokenBudget / tokens
-    const charLimit = Math.floor(text.length * ratio)
-    return { text: text.slice(0, charLimit), truncated: true }
-  } catch {
-    return undefined
+    return await readFile(filePath, 'utf-8')
+  } catch (err) {
+    if (isMissingFile(err)) return undefined
+    throw new Error(`Failed to read context file ${filePath}: ${err.message}`, { cause: err })
   }
 }
 
-export async function readBudgetedSectionAware(filePath, tokenBudget) {
-  try {
-    const text = await readFile(filePath, 'utf-8')
-    const tokens = estimateTokens(text)
-    if (tokens <= tokenBudget) {
-      return { text, truncated: false }
-    }
-    
-    // Split by markdown sections (## headers)
-    const sections = text.split(/(?=^## )/m)
-    let result = ''
-    let usedTokens = 0
-    
-    for (const section of sections) {
-      const sectionTokens = estimateTokens(section)
-      if (usedTokens + sectionTokens <= tokenBudget) {
-        result += section
-        usedTokens += sectionTokens
-      } else {
-        // Try to fit partial section
-        const remaining = tokenBudget - usedTokens
-        if (remaining > 0) {
-          const ratio = remaining / sectionTokens
-          const charLimit = Math.floor(section.length * ratio)
-          result += section.slice(0, charLimit)
-        }
-        break
-      }
-    }
-    
-    return { text: result, truncated: true }
-  } catch {
-    return undefined
+function truncateByTokenRatio(text, tokenBudget, tokens) {
+  const ratio = tokenBudget / tokens
+  const charLimit = Math.floor(text.length * ratio)
+  return text.slice(0, charLimit)
+}
+
+export async function readBudgeted(filePath, tokenBudget) {
+  const text = await readOptionalText(filePath)
+  if (text === undefined) return undefined
+
+  const tokens = estimateTokens(text)
+  if (tokens <= tokenBudget) {
+    return { text, truncated: false }
   }
+
+  return { text: truncateByTokenRatio(text, tokenBudget, tokens), truncated: true }
+}
+
+export async function readBudgetedSectionAware(filePath, tokenBudget) {
+  const text = await readOptionalText(filePath)
+  if (text === undefined) return undefined
+
+  const tokens = estimateTokens(text)
+  if (tokens <= tokenBudget) {
+    return { text, truncated: false }
+  }
+
+  const sections = text.split(/(?=^## )/m)
+  let result = ''
+  let usedTokens = 0
+
+  for (const section of sections) {
+    const sectionTokens = estimateTokens(section)
+    if (usedTokens + sectionTokens <= tokenBudget) {
+      result += section
+      usedTokens += sectionTokens
+      continue
+    }
+
+    const remaining = tokenBudget - usedTokens
+    if (remaining > 0) {
+      result += truncateByTokenRatio(section, remaining, sectionTokens)
+    }
+    break
+  }
+
+  return { text: result, truncated: true }
 }

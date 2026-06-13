@@ -9,13 +9,14 @@
 // ============================================================
 
 import { join } from 'path'
-import { mkdir, writeFile, appendFile } from 'fs/promises'
+import { mkdir, appendFile } from 'fs/promises'
 import { mkdirSync } from 'fs'
 
 import { ActorRegistry } from './ActorRegistry.mjs'
 import { getBuiltInAgent } from '../agents/builtInAgents.mjs'
 import { runAgent } from '../agents/runAgent.mjs'
 import { findConfiguredProvider } from '../services/providers.mjs'
+import { atomicWriteFile } from '../memory/atomicWrite.mjs'
 
 export class SpawnManager {
   constructor(dataDir, options = {}) {
@@ -69,7 +70,7 @@ export class SpawnManager {
     }
 
     const result = await this._runOnce(runCtx)
-    return { actorId: actor.actorId, sessionId, status: result.status, output: result.output }
+    return { actorId: actor.actorId, sessionId, status: result.status, output: result.output, error: result.error }
   }
 
   async _runOnce({ sessionId, actorId, agentType, task, signal }) {
@@ -87,9 +88,16 @@ export class SpawnManager {
     }
 
     const transcriptDir = join(this._actorRoot, sessionId, actorId)
-    try { await mkdir(transcriptDir, { recursive: true }) } catch {}
     const transcriptPath = join(transcriptDir, 'transcript.md')
-    try { await writeFile(transcriptPath, `# Actor ${actorId} (${agentType})\n\n${task || ''}\n\n`, 'utf-8') } catch {}
+    try {
+      await mkdir(transcriptDir, { recursive: true })
+      await atomicWriteFile(transcriptPath, `# Actor ${actorId} (${agentType})\n\n${task || ''}\n\n`, 'utf-8')
+    } catch (err) {
+      const message = `transcript initialization failed: ${err.message}`
+      await this._safeUpdateStatus(sessionId, actorId, 'failed', message)
+      this._abortControllers.delete(this._actorKey(sessionId, actorId))
+      return { status: 'failed', output: '', error: message }
+    }
 
     let output = ''
     let status = 'completed'
@@ -104,7 +112,13 @@ export class SpawnManager {
         }
         if (ev.type === 'text_delta') {
           output += ev.data.text
-          try { await appendFile(transcriptPath, ev.data.text, 'utf-8') } catch {}
+          try {
+            await appendFile(transcriptPath, ev.data.text, 'utf-8')
+          } catch (err) {
+            errorMsg = `transcript append failed: ${err.message}`
+            status = 'failed'
+            break
+          }
         } else if (ev.type === 'agent_error') {
           errorMsg = ev.data.error
           status = 'failed'
@@ -125,7 +139,7 @@ export class SpawnManager {
 
     await this._safeUpdateStatus(sessionId, actorId, status, errorMsg || 'ok')
     this._abortControllers.delete(this._actorKey(sessionId, actorId))
-    return { status, output, transcriptPath }
+    return { status, output, error: errorMsg, transcriptPath }
   }
 
   async listActive() {

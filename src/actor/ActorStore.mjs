@@ -2,6 +2,7 @@ import Database from 'better-sqlite3'
 
 export class ActorStore {
   constructor(dbPath) {
+    this.dbPath = dbPath
     this.db = new Database(dbPath)
     this.db.pragma('journal_mode = WAL')
     this._init()
@@ -42,7 +43,7 @@ export class ActorStore {
       description: row.description,
       contextMode: row.context_mode,
       background: row.background === 1,
-      tools: row.tools ? JSON.parse(row.tools) : null,
+      tools: this._parseTools(row),
       turnCount: row.turn_count,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
@@ -103,5 +104,19 @@ export class ActorStore {
 
   close() {
     this.db.close()
+  }
+
+  _parseTools(row) {
+    if (!row.tools) return null
+
+    try {
+      return JSON.parse(row.tools)
+    } catch (err) {
+      const wrapped = new Error(
+        `Failed to parse actors.tools JSON for actor ${row.actor_id} in session ${row.session_id} at ${this.dbPath}: ${err.message}`
+      )
+      wrapped.cause = err
+      throw wrapped
+    }
   }
 }

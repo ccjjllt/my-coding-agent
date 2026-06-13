@@ -1,36 +1,9 @@
-// ============================================================
-// FileWatcher �?文件监控系统
-//
-// 功能�?// - 监控文件变化
-// - 忽略规则�?gitignore 风格�?// - 事件发布
-// - 性能优化（防抖、批量处理）
-// ============================================================
-
-import { watch, readdir, stat } from 'fs/promises'
-import { join, relative, resolve } from 'path'
-import { existsSync, readFileSync } from 'fs'
-import { EventEmitter } from 'events'
+import { readdir, readFile, stat } from 'fs/promises'
+import { existsSync, readFileSync, watch as fsWatch } from 'fs'
 import { createHash } from 'crypto'
+import { EventEmitter } from 'events'
+import { join, relative } from 'path'
 
-/**
- * @typedef {Object} WatchEvent
- * @property {'add'|'change'|'unlink'} type - 事件类型
- * @property {string} path - 文件路径
- * @property {number} timestamp - 时间
-   * @property {number} [size] - 文件大小
- */
-
-/**
- * @typedef {Object} WatcherConfig
- * @property {string[]} paths - 监控路径
- * @property {string[]} ignore - 忽略模式
- * @property {number} debounce - 防抖时间（毫秒）
- * @property {boolean} recursive - 是否递归监控
- */
-
-/**
- * 默认忽略模式
- */
 const DEFAULT_IGNORE = [
   'node_modules',
   '.git',
@@ -58,29 +31,20 @@ export class FileWatcher extends EventEmitter {
     this._debounceTimers = new Map()
     this._running = false
     this._gitignoreRules = []
+    this._watchImpl = options.watchImpl || fsWatch
   }
 
-  // ================================================================
-  // 启动/停止
-  // ================================================================
-
-  /**
-   * 开始监�?   */
   async start(paths) {
     if (this._running) return
 
     const watchPaths = paths || [this.cwd]
     this._running = true
-
-    // 加载 .gitignore 规则
     this._loadGitignore()
 
-    // 初始扫描
     for (const watchPath of watchPaths) {
       await this._scanDirectory(watchPath)
     }
 
-    // 启动监控
     for (const watchPath of watchPaths) {
       await this._watchDirectory(watchPath)
     }
@@ -88,21 +52,18 @@ export class FileWatcher extends EventEmitter {
     this.emit('ready', { paths: watchPaths })
   }
 
-  /**
-   * 停止监控
-   */
   async stop() {
     this._running = false
 
-    // 关闭所�?watcher
     for (const [path, watcher] of this.watchers) {
       try {
-        await watcher.close()
-      } catch {}
+        watcher?.close?.()
+      } catch (err) {
+        this._emitWatcherError('watch-stop', path, err)
+      }
     }
     this.watchers.clear()
 
-    // 清除防抖定时�
     for (const timer of this._debounceTimers.values()) {
       clearTimeout(timer)
     }
@@ -111,115 +72,107 @@ export class FileWatcher extends EventEmitter {
     this.emit('stop')
   }
 
-  // ================================================================
-  // 查询
-  // ================================================================
-
-  /**
-   * 获取当前文件列表
-   */
   getFiles() {
     return Array.from(this.files.keys())
   }
 
-  /**
-   * 检查文件是否被监控
-   */
   isWatching(filePath) {
     return this.files.has(filePath)
   }
 
-  /**
-   * 获取文件哈希
-   */
   getFileHash(filePath) {
     return this.files.get(filePath)?.hash || null
   }
 
-  // ================================================================
-  // 内部：目录扫�?  // ================================================================
-
   async _scanDirectory(dir) {
+    let entries
     try {
-      const entries = await readdir(dir, { withFileTypes: true })
-      for (const entry of entries) {
-        const fullPath = join(dir, entry.name)
-        const relativePath = relative(this.cwd, fullPath)
+      entries = await readdir(dir, { withFileTypes: true })
+    } catch (err) {
+      this._emitWatcherError('scan', dir, err)
+      return
+    }
 
-        // 检查忽略规�
-        if (this._shouldIgnore(relativePath)) continue
+    for (const entry of entries) {
+      const fullPath = join(dir, entry.name)
+      const relativePath = relative(this.cwd, fullPath)
+      if (this._shouldIgnore(relativePath)) continue
 
-        if (entry.isDirectory()) {
-          if (this.recursive) {
-            await this._scanDirectory(fullPath)
-          }
-        } else {
-          // 记录文件
-          try {
-            const s = await stat(fullPath)
-            const content = await this._readFileSafe(fullPath)
-            const hash = content ? createHash('md5').update(content).digest('hex') : ''
-            this.files.set(fullPath, {
-              path: fullPath,
-              relativePath,
-              size: s.size,
-              hash,
-              mtime: s.mtimeMs,
-            })
-          } catch {}
-        }
+      if (entry.isDirectory()) {
+        if (this.recursive) await this._scanDirectory(fullPath)
+        continue
       }
-    } catch {}
+
+      await this._rememberFile(fullPath, relativePath)
+    }
+  }
+
+  async _rememberFile(fullPath, relativePath) {
+    try {
+      const s = await stat(fullPath)
+      const content = await this._readFileSafe(fullPath)
+      const hash = content === null ? '' : createHash('md5').update(content).digest('hex')
+      this.files.set(fullPath, {
+        path: fullPath,
+        relativePath,
+        size: s.size,
+        hash,
+        mtime: s.mtimeMs,
+      })
+    } catch (err) {
+      this._emitWatcherError('scan-file', fullPath, err)
+    }
   }
 
   async _readFileSafe(path) {
     try {
-      const { readFile } = await import('fs/promises')
       return await readFile(path, 'utf-8')
     } catch {
       return null
     }
   }
 
-  // ================================================================
-  // 内部：目录监�?  // ================================================================
-
   async _watchDirectory(dir) {
     try {
-      const watcher = watch(dir, { recursive: this.recursive })
-
-      watcher.on('change', (eventType, filename) => {
+      const watcher = this._watchImpl(dir, { recursive: this.recursive }, (eventType, filename) => {
         if (!filename) return
 
-        const fullPath = join(dir, filename)
+        const fullPath = join(dir, String(filename))
         const relativePath = relative(this.cwd, fullPath)
-
-        // 检查忽略规�
         if (this._shouldIgnore(relativePath)) return
 
-        // 防抖处理
         this._debouncedEvent(eventType, fullPath, relativePath)
       })
 
-      watcher.on('error', (err) => {
-        this.emit('error', { path: dir, error: err })
+      watcher?.on?.('error', (err) => {
+        this._emitWatcherError('watch-runtime', dir, err)
       })
 
       this.watchers.set(dir, watcher)
     } catch (err) {
-      this.emit('error', { path: dir, error: err })
+      this._emitWatcherError('watch-start', dir, err)
+    }
+  }
+
+  _emitWatcherError(kind, path, error) {
+    const event = {
+      kind,
+      path,
+      error,
+      message: error?.message || String(error),
+    }
+    this.emit('watcherError', event)
+    if (this.listenerCount('error') > 0) {
+      this.emit('error', event)
     }
   }
 
   _debouncedEvent(type, fullPath, relativePath) {
     const key = `${type}:${fullPath}`
-
-    // 清除之前的定时器
     if (this._debounceTimers.has(key)) {
       clearTimeout(this._debounceTimers.get(key))
     }
 
-    // 设置新的定时�
     const timer = setTimeout(async () => {
       this._debounceTimers.delete(key)
       await this._processEvent(type, fullPath, relativePath)
@@ -233,10 +186,8 @@ export class FileWatcher extends EventEmitter {
     const now = Date.now()
 
     if (normalizedType === 'unlink') {
-      // 文件删除
       const existing = this.files.get(fullPath)
       this.files.delete(fullPath)
-
       this.emit('change', {
         type: 'unlink',
         path: fullPath,
@@ -244,38 +195,40 @@ export class FileWatcher extends EventEmitter {
         timestamp: now,
         size: existing?.size,
       })
-    } else {
-      // 文件添加或修�
-      try {
-        const s = await stat(fullPath)
-        const content = await this._readFileSafe(fullPath)
-        const hash = content ? createHash('md5').update(content).digest('hex') : ''
+      return
+    }
 
-        const existing = this.files.get(fullPath)
-        const eventType = existing ? 'change' : 'add'
+    try {
+      const s = await stat(fullPath)
+      const content = await this._readFileSafe(fullPath)
+      const hash = content === null ? '' : createHash('md5').update(content).digest('hex')
+      const existing = this.files.get(fullPath)
+      const eventType = existing ? 'change' : 'add'
 
-        // 检查是否真正变�
-        if (existing && existing.hash === hash) return
+      if (existing && existing.hash === hash) return
 
-        this.files.set(fullPath, {
-          path: fullPath,
-          relativePath,
-          size: s.size,
-          hash,
-          mtime: s.mtimeMs,
-        })
+      this.files.set(fullPath, {
+        path: fullPath,
+        relativePath,
+        size: s.size,
+        hash,
+        mtime: s.mtimeMs,
+      })
 
-        this.emit('change', {
-          type: eventType,
-          path: fullPath,
-          relativePath,
-          timestamp: now,
-          size: s.size,
-          previousHash: existing?.hash,
-        })
-      } catch {
-        // 文件可能已被删除
+      this.emit('change', {
+        type: eventType,
+        path: fullPath,
+        relativePath,
+        timestamp: now,
+        size: s.size,
+        previousHash: existing?.hash,
+      })
+    } catch (err) {
+      if (err?.code === 'ENOENT') {
+        await this._processEvent('rename', fullPath, relativePath)
+        return
       }
+      this._emitWatcherError('process-event', fullPath, err)
     }
   }
 
@@ -284,25 +237,19 @@ export class FileWatcher extends EventEmitter {
     return eventType
   }
 
-  // ================================================================
-  // 内部：忽略规�?  // ================================================================
-
   _shouldIgnore(relativePath) {
     const parts = relativePath.split(/[/\\]/)
 
     for (const part of parts) {
       if (this.ignore.includes(part)) return true
       if (this.ignore.some(pattern => {
-        if (pattern.startsWith('*.')) {
-          return part.endsWith(pattern.substring(1))
-        }
+        if (pattern.startsWith('*.')) return part.endsWith(pattern.substring(1))
         return part === pattern
       })) {
         return true
       }
     }
 
-    // 检�?.gitignore 规则
     for (const rule of this._gitignoreRules) {
       if (this._matchGitignoreRule(relativePath, rule)) return true
     }
@@ -320,24 +267,21 @@ export class FileWatcher extends EventEmitter {
         .split('\n')
         .map(line => line.trim())
         .filter(line => line && !line.startsWith('#'))
-    } catch {}
+    } catch (err) {
+      this._emitWatcherError('gitignore', this.cwd, err)
+    }
   }
 
   _matchGitignoreRule(path, rule) {
-    // 简化的 gitignore 匹配
     if (rule.includes('*')) {
       const regex = new RegExp(
         '^' + rule.replace(/\./g, '\\.').replace(/\*/g, '.*') + '$'
       )
-      return regex.test(path.split('/').pop())
+      return regex.test(path.split(/[\\/]/).pop())
     }
     return path.includes(rule)
   }
 }
-
-// ============================================================
-// 单例导出
-// ============================================================
 
 let _instance = null
 

@@ -1,24 +1,14 @@
-// ============================================================
-// Agent 记忆系统 — 持久化 Agent 级别的记忆
-// ============================================================
-
-import { join } from 'path'
+import { randomUUID } from 'crypto'
+import { existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, unlinkSync, writeFileSync, closeSync, fsyncSync } from 'fs'
+import { dirname, join } from 'path'
 import { homedir } from 'os'
-import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, unlinkSync } from 'fs'
 
-// 三个记忆范围
 const MEMORY_SCOPES = {
   user: join(homedir(), '.chovy-code', 'agent-memory'),
-  project: '.chovy-code',  // 相对于项目根目录
+  project: '.chovy-code',
   local: join(homedir(), '.chovy-code', 'agent-memory-local'),
 }
 
-/**
- * 获取指定范围的记忆目录
- * @param {'user'|'project'|'local'} scope
- * @param {string} cwd - 当前工作目录
- * @returns {string}
- */
 function getMemoryDir(scope, cwd) {
   if (scope === 'project') {
     return join(cwd, MEMORY_SCOPES.project, 'agent-memory')
@@ -26,89 +16,91 @@ function getMemoryDir(scope, cwd) {
   return MEMORY_SCOPES[scope]
 }
 
-/**
- * 读取 Agent 记忆
- * @param {string} agentType - Agent 类型名
- * @param {'user'|'project'|'local'} scope
- * @param {string} cwd
- * @returns {string} 记忆内容
- */
-export function loadAgentMemory(agentType, scope, cwd) {
-  const dir = getMemoryDir(scope, cwd)
-  const filePath = join(dir, `${agentType}.md`)
+function memoryPath(agentType, scope, cwd) {
+  return join(getMemoryDir(scope, cwd), `${agentType}.md`)
+}
 
-  if (!existsSync(filePath)) return ''
+function atomicWriteFileSync(filePath, content) {
+  const dir = dirname(filePath)
+  mkdirSync(dir, { recursive: true })
+  const tempPath = join(dir, `.${Date.now()}-${randomUUID()}.tmp`)
+  let fd
+  try {
+    fd = openSync(tempPath, 'w')
+    writeFileSync(fd, content, 'utf-8')
+    fsyncSync(fd)
+    closeSync(fd)
+    fd = undefined
+    renameSync(tempPath, filePath)
+    syncDirectory(dir)
+  } catch (err) {
+    if (fd !== undefined) {
+      try { closeSync(fd) } catch {}
+    }
+    try { rmSync(tempPath, { force: true }) } catch {}
+    throw err
+  }
+}
+
+function syncDirectory(dir) {
+  let fd
+  try {
+    fd = openSync(dir, 'r')
+    fsyncSync(fd)
+  } catch {
+    // Some platforms/filesystems do not support opening directories for fsync.
+  } finally {
+    if (fd !== undefined) {
+      try { closeSync(fd) } catch {}
+    }
+  }
+}
+
+export function loadAgentMemory(agentType, scope, cwd) {
+  const filePath = memoryPath(agentType, scope, cwd)
 
   try {
     return readFileSync(filePath, 'utf-8').trim()
-  } catch {
-    return ''
+  } catch (err) {
+    if (err.code === 'ENOENT') return ''
+    throw new Error(`Failed to read agent memory file at ${filePath}: ${err.message}`, { cause: err })
   }
 }
 
-/**
- * 保存 Agent 记忆
- * @param {string} agentType
- * @param {'user'|'project'|'local'} scope
- * @param {string} content
- * @param {string} cwd
- */
 export function saveAgentMemory(agentType, scope, content, cwd) {
-  const dir = getMemoryDir(scope, cwd)
+  const filePath = memoryPath(agentType, scope, cwd)
 
   try {
-    mkdirSync(dir, { recursive: true })
-    writeFileSync(join(dir, `${agentType}.md`), content, 'utf-8')
+    atomicWriteFileSync(filePath, content)
   } catch (err) {
-    console.error(`Failed to save agent memory: ${err.message}`)
+    throw new Error(`Failed to save agent memory file at ${filePath}: ${err.message}`, { cause: err })
   }
 }
 
-/**
- * 列出所有有记忆的 Agent
- * @param {'user'|'project'|'local'} scope
- * @param {string} cwd
- * @returns {string[]} Agent 类型名数组
- */
 export function listAgentMemories(scope, cwd) {
   const dir = getMemoryDir(scope, cwd)
 
-  if (!existsSync(dir)) return []
-
   try {
     return readdirSync(dir)
-      .filter(f => f.endsWith('.md'))
-      .map(f => f.replace(/\.md$/, ''))
-  } catch {
-    return []
+      .filter(file => file.endsWith('.md'))
+      .map(file => file.replace(/\.md$/, ''))
+  } catch (err) {
+    if (err.code === 'ENOENT') return []
+    throw new Error(`Failed to list agent memory directory at ${dir}: ${err.message}`, { cause: err })
   }
 }
 
-/**
- * 删除 Agent 记忆
- * @param {string} agentType
- * @param {'user'|'project'|'local'} scope
- * @param {string} cwd
- */
 export function deleteAgentMemory(agentType, scope, cwd) {
-  const dir = getMemoryDir(scope, cwd)
-  const filePath = join(dir, `${agentType}.md`)
+  const filePath = memoryPath(agentType, scope, cwd)
 
   try {
-    if (existsSync(filePath)) {
-      unlinkSync(filePath)
-    }
+    unlinkSync(filePath)
   } catch (err) {
-    console.error(`Failed to delete agent memory: ${err.message}`)
+    if (err.code === 'ENOENT') return
+    throw new Error(`Failed to delete agent memory file at ${filePath}: ${err.message}`, { cause: err })
   }
 }
 
-/**
- * 加载 Agent 的所有范围记忆，注入系统提示词
- * @param {string} agentType
- * @param {string} cwd
- * @returns {string} 记忆提示词片段
- */
 export function loadAgentMemoryPrompt(agentType, cwd) {
   const parts = []
 
@@ -127,4 +119,9 @@ The following memories have been recorded for this agent type. Use them to impro
 
 ${parts.join('\n\n')}
 `
+}
+
+export const __agentMemoryInternals = {
+  getMemoryDir,
+  memoryPath,
 }

@@ -1,5 +1,5 @@
 import { mkdir, open, rename, rm } from 'fs/promises'
-import { dirname, join } from 'path'
+import { basename, dirname, extname, join } from 'path'
 import { randomUUID } from 'crypto'
 
 export async function atomicWriteFile(filePath, content, encoding = 'utf-8') {
@@ -21,6 +21,34 @@ export async function atomicWriteFile(filePath, content, encoding = 'utf-8') {
   } catch (err) {
     await rm(tempPath, { force: true }).catch(() => {})
     throw err
+  }
+}
+
+export async function atomicWriteWithTempFile(filePath, writer) {
+  const dir = dirname(filePath)
+  await mkdir(dir, { recursive: true })
+
+  const ext = extname(filePath)
+  const name = basename(filePath, ext) || 'file'
+  const tempPath = join(dir, `.${name}.${Date.now()}-${randomUUID()}.tmp${ext}`)
+  try {
+    await writer(tempPath)
+    await syncFile(tempPath)
+    await rename(tempPath, filePath)
+    await syncDirectory(dir)
+  } catch (err) {
+    await rm(tempPath, { force: true }).catch(() => {})
+    throw err
+  }
+}
+
+async function syncFile(filePath) {
+  let handle
+  try {
+    handle = await open(filePath, 'r+')
+    await handle.sync()
+  } finally {
+    await handle?.close().catch(() => {})
   }
 }
 

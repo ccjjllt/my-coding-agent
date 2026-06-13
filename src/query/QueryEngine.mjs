@@ -37,7 +37,7 @@ import { getEventBus } from '../bus/index.mjs'
 import { getGlobalState } from '../state/index.mjs'
 import { getCommandHistory } from '../history/index.mjs'
 
-import { recallMemories, formatMemoryManifest, memoryFreshnessNote } from '../memory/MemoryRecall.mjs'
+import { recallMemories } from '../memory/MemoryRecall.mjs'
 import { createLLMClient } from '../services/llmClient.mjs'
 import { GoalManager } from '../goal/GoalManager.mjs'
 import { JudgeSystem } from '../goal/JudgeSystem.mjs'
@@ -63,6 +63,30 @@ function mergeContextBlocks(...blocks) {
     .map(b => String(b || '').trim())
     .filter(Boolean)
     .join('\n\n') || null
+}
+
+function memoryErrorData(source, cwd, err, extra = {}) {
+  const cause = err && err.cause ? err.cause : null
+  return {
+    source,
+    cwd,
+    error: err && err.message ? err.message : String(err),
+    path: (err && err.path) || (cause && cause.path) || undefined,
+    code: (err && err.code) || (cause && cause.code) || undefined,
+    ...extra,
+  }
+}
+
+function goalJudgeErrorData(engine, err) {
+  return {
+    cwd: engine.cwd,
+    sessionId: engine.sessionId,
+    condition: engine._goalCondition,
+    react: engine._goalReact || 0,
+    maxReact: engine._goalMaxReact || 5,
+    error: err && err.message ? err.message : String(err),
+    code: err && err.code ? err.code : undefined,
+  }
 }
 
 function renderCheckpoint(messages, stats = {}) {
@@ -175,9 +199,7 @@ export class QueryEngine {
         const manager = getMemoryManager(baseDir)
         this._memoryContext = await manager.loadContext(this.cwd)
       } catch (err) {
-        if (err.code !== 'ENOENT' && err.code !== 'SQLITE_ERROR') {
-          console.error('[memory] Failed to load:', err.message)
-        }
+        this.eventBus.publish('memory:context:error', memoryErrorData('persistent-memory', this.cwd, err))
       }
     }
 
@@ -200,7 +222,9 @@ export class QueryEngine {
           if (notes) parts.push(`## Session Notes\n\n${notes}`)
           this._sessionContext = parts.join('\n\n')
         }
-      } catch {}
+      } catch (err) {
+        this.eventBus.publish('memory:context:error', memoryErrorData('session-context', this.cwd, err, { sessionId: this.sessionId }))
+      }
     }
 
     // 加载智能上下文
@@ -222,7 +246,9 @@ export class QueryEngine {
           { contextWindow: this.provider?.contextWindow || 120000, maxOutputTokens: this.maxTokens },
           recentMessages
         )
-      } catch {}
+      } catch (err) {
+        this.eventBus.publish('memory:context:error', memoryErrorData('smart-context', this.cwd, err, { sessionId: this.sessionId }))
+      }
     }
 
     // 构建 Default Prompt 的选项
@@ -292,7 +318,9 @@ export class QueryEngine {
             prompt = prompt + '\n\n## Recalled memory\n\n' + block
           }
         }
-      } catch {}
+      } catch (err) {
+        this.eventBus.publish('memory:recall:error', memoryErrorData('selective-recall', this.cwd, err))
+      }
     }
 
     this._systemPrompt = prompt
@@ -460,7 +488,9 @@ export class QueryEngine {
                 content: Array.isArray(m.content) ? m.content.map(b => b.text || '').join(' ') : (m.content || '')
               })),
             })
-          } catch {}
+          } catch (err) {
+            this.eventBus.publish('goal:judge:error', goalJudgeErrorData(this, err))
+          }
           if (verdict && verdict.ok === false && !verdict.impossible) {
             const reason = verdict.reason || 'condition not yet satisfied'
             this.messages.push(createUserMessage('[goal-hook] Goal not yet satisfied: ' + reason + '. Continue working.'))
@@ -693,6 +723,13 @@ export class QueryEngine {
   async close() {
     this.eventBus.publish('engine:stop', { cwd: this.cwd })
     this.globalState.set('engine.status', 'stopped')
+
+    try {
+      const { closeMemoryManager } = await import('../memory/sharedManager.mjs')
+      closeMemoryManager(join(this.cwd, '.claude', 'memory'))
+    } catch (err) {
+      this.eventBus.publish('memory:context:error', memoryErrorData('persistent-memory-close', this.cwd, err))
+    }
 
     // 保存命令历史
     if (this.stats.turnCount > 0) {

@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert'
 import { spawn } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -23,9 +23,10 @@ function cleanEnv() {
   return env
 }
 
-function runScript(args) {
+function runScript(args, options = {}) {
   return new Promise((resolveRun) => {
     const tempCwd = mkdtempSync(resolve(tmpdir(), 'chovy-provider-smoke-'))
+    if (typeof options.setup === 'function') options.setup(tempCwd)
     const child = spawn(process.execPath, [scriptPath, '--cwd', tempCwd, ...args], {
       cwd: repoRoot,
       env: cleanEnv(),
@@ -75,5 +76,16 @@ describe('provider smoke script', () => {
     assert.notStrictEqual(result.code, 0)
     assert.match(result.stdout, /matrix failed: mimo_anthropic\/mimo-v2\.5-pro \(missing MIMO_API_KEY\)/)
     assert.match(result.stderr, /live provider matrix failed/)
+  })
+
+  it('honors project config model before automatic provider key ordering in live mode', async () => {
+    const result = await runScript(['--live'], {
+      setup: cwd => {
+        writeFileSync(resolve(cwd, 'mimocode.json'), JSON.stringify({ model: 'minimax/MiniMax-M2.7' }))
+      },
+    })
+
+    assert.notStrictEqual(result.code, 0)
+    assert.match(result.stderr, /MINIMAX_API_KEY/)
   })
 })

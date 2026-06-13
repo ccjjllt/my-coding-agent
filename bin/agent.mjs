@@ -17,6 +17,7 @@ import { getSessionSharer } from '../src/share/index.mjs'
 import { REPL } from '../src/services/repl.mjs'
 import { PROVIDERS, resolveProvider, findConfiguredProvider } from '../src/services/providers.mjs'
 import { PermissionContext } from '../src/services/permission.mjs'
+import { permissionModeFromString } from '../src/permissions/PermissionMode.mjs'
 import { loadConfig } from '../src/config/index.mjs'
 import { CommandLoader, CommandTemplate } from '../src/commands/index.mjs'
 import { setup, printStartupInfo } from '../src/setup/index.mjs'
@@ -73,8 +74,8 @@ function getActionOptions(options = {}, command = null) {
 }
 
 function normalizePermissionOption(options = {}) {
-  if (options.dangerouslySkipPermissions) return 'bypass'
-  return options.permission
+  if (options.dangerouslySkipPermissions) return 'bypassPermissions'
+  return options.permission ? permissionModeFromString(options.permission) : undefined
 }
 
 function normalizePromptInput(prompt) {
@@ -237,7 +238,7 @@ async function startChat(options) {
  */
 async function runOnce(prompt, options) {
   loadEnv()
-  const config = await buildRuntimeConfig({ ...options, defaultPermissionMode: 'bypass' })
+  const config = await buildRuntimeConfig({ ...options, defaultPermissionMode: 'bypassPermissions' })
   const outputFormat = String(options.format || 'default').toLowerCase()
   const writeJson = (event) => process.stdout.write(JSON.stringify(event) + '\n')
   if (!['default', 'json'].includes(outputFormat)) {

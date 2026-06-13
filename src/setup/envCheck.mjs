@@ -36,9 +36,21 @@ export function checkGit() {
  * @param {string} cwd
  * @returns {boolean}
  */
-export function isGitRepo(cwd) {
-  const result = runGitSync(['rev-parse', '--is-inside-work-tree'], { cwd, timeout: 5000 })
+export function isGitRepo(cwd, options = {}) {
+  const run = options.runGitSync || runGitSync
+  const result = run(['rev-parse', '--is-inside-work-tree'], { cwd, timeout: 5000 })
   return !result.error
+}
+
+function gitInfoFailure(command, cwd, result) {
+  const message = result?.stderr || result?.error?.message || `git ${command.join(' ')} failed`
+  return {
+    cwd,
+    command: `git ${command.join(' ')}`,
+    status: result?.status,
+    signal: result?.signal,
+    error: message,
+  }
 }
 
 /**
@@ -46,16 +58,22 @@ export function isGitRepo(cwd) {
  * @param {string} cwd
  * @returns {{branch?: string, commitHash?: string, isClean?: boolean, remoteUrl?: string}}
  */
-export function getGitInfo(cwd) {
-  if (!isGitRepo(cwd)) return {}
+export function getGitInfo(cwd, options = {}) {
+  const run = options.runGitSync || runGitSync
+  if (!isGitRepo(cwd, { runGitSync: run })) return {}
 
   const opts = { cwd, timeout: 5000 }
 
   try {
-    const branchResult = runGitSync(['rev-parse', '--abbrev-ref', 'HEAD'], opts)
-    const commitResult = runGitSync(['rev-parse', '--short', 'HEAD'], opts)
-    const statusResult = runGitSync(['status', '--porcelain'], opts)
-    if (branchResult.error || commitResult.error || statusResult.error) return {}
+    const branchCommand = ['rev-parse', '--abbrev-ref', 'HEAD']
+    const commitCommand = ['rev-parse', '--short', 'HEAD']
+    const statusCommand = ['status', '--porcelain']
+    const branchResult = run(branchCommand, opts)
+    const commitResult = run(commitCommand, opts)
+    const statusResult = run(statusCommand, opts)
+    if (branchResult.error) return gitInfoFailure(branchCommand, cwd, branchResult)
+    if (commitResult.error) return gitInfoFailure(commitCommand, cwd, commitResult)
+    if (statusResult.error) return gitInfoFailure(statusCommand, cwd, statusResult)
 
     const branch = branchResult.stdout
     const commitHash = commitResult.stdout
@@ -63,15 +81,15 @@ export function getGitInfo(cwd) {
 
     let remoteUrl
     try {
-      const remoteResult = runGitSync(['remote', 'get-url', 'origin'], opts)
+      const remoteResult = run(['remote', 'get-url', 'origin'], opts)
       if (!remoteResult.error) remoteUrl = remoteResult.stdout
     } catch {
       // 没有 remote。
     }
 
     return { branch, commitHash, isClean, remoteUrl }
-  } catch {
-    return {}
+  } catch (err) {
+    return { cwd, error: err?.message || String(err) }
   }
 }
 

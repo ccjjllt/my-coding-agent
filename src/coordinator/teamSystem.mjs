@@ -2,14 +2,77 @@
 // 团队系统 — TeamCreate / TeamDelete / SendMessage
 // ============================================================
 
-import { join } from 'path'
+import { dirname, join } from 'path'
 import { homedir } from 'os'
-import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, rmSync } from 'fs'
+import { randomUUID } from 'crypto'
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'fs'
 
 /**
  * 团队文件目录
  */
-const TEAMS_DIR = join(homedir(), '.chovy-code', 'teams')
+function getTeamsDir() {
+  return process.env.CHOVY_TEAMS_DIR || join(homedir(), '.chovy-code', 'teams')
+}
+
+function assertStorageName(kind, value) {
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw new Error(`${kind} must be a non-empty string`)
+  }
+  if (value === '.' || value === '..' || /[\\/]/.test(value)) {
+    throw new Error(`${kind} contains unsafe path characters: ${value}`)
+  }
+}
+
+function atomicWriteFileSync(filePath, content) {
+  const dir = dirname(filePath)
+  mkdirSync(dir, { recursive: true })
+  const tempPath = join(dir, `.${Date.now()}-${randomUUID()}.tmp`)
+  let fd
+  try {
+    fd = openSync(tempPath, 'w')
+    writeFileSync(fd, content, 'utf-8')
+    fsyncSync(fd)
+    closeSync(fd)
+    fd = undefined
+    renameSync(tempPath, filePath)
+    try {
+      const dirFd = openSync(dir, 'r')
+      try { fsyncSync(dirFd) } finally { closeSync(dirFd) }
+    } catch {}
+  } catch (err) {
+    if (fd !== undefined) {
+      try { closeSync(fd) } catch {}
+    }
+    try { unlinkSync(tempPath) } catch {}
+    throw err
+  }
+}
+
+function readJsonFile(filePath, label) {
+  let parsed
+  try {
+    parsed = JSON.parse(readFileSync(filePath, 'utf-8'))
+  } catch (err) {
+    throw new Error(`Failed to parse ${label} JSON at ${filePath}: ${err.message}`)
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error(`${label} JSON must be an object: ${filePath}`)
+  }
+  return parsed
+}
+
+function readMailboxFile(filePath) {
+  let parsed
+  try {
+    parsed = JSON.parse(readFileSync(filePath, 'utf-8'))
+  } catch (err) {
+    throw new Error(`Failed to parse mailbox JSON at ${filePath}: ${err.message}`)
+  }
+  if (!Array.isArray(parsed)) {
+    throw new Error(`Mailbox JSON must be an array: ${filePath}`)
+  }
+  return parsed
+}
 
 /**
  * 创建团队
@@ -21,6 +84,8 @@ const TEAMS_DIR = join(homedir(), '.chovy-code', 'teams')
  * @returns {{team_name: string, team_file_path: string, lead_agent_id: string}}
  */
 export function createTeam({ team_name, description, agent_type }) {
+  assertStorageName('team_name', team_name)
+  const TEAMS_DIR = getTeamsDir()
   const teamDir = join(TEAMS_DIR, team_name)
   const teamFile = join(teamDir, 'config.json')
 
@@ -51,7 +116,7 @@ export function createTeam({ team_name, description, agent_type }) {
     }],
   }
 
-  writeFileSync(teamFile, JSON.stringify(teamFileContent, null, 2), 'utf-8')
+  atomicWriteFileSync(teamFile, JSON.stringify(teamFileContent, null, 2))
 
   return {
     team_name,
@@ -67,6 +132,8 @@ export function createTeam({ team_name, description, agent_type }) {
  * @returns {{deleted: boolean, team_name: string}}
  */
 export function deleteTeam(team_name) {
+  assertStorageName('team_name', team_name)
+  const TEAMS_DIR = getTeamsDir()
   const teamDir = join(TEAMS_DIR, team_name)
 
   if (!existsSync(teamDir)) {
@@ -97,11 +164,13 @@ export function deleteTeam(team_name) {
  * @returns {object}
  */
 export function loadTeam(team_name) {
+  assertStorageName('team_name', team_name)
+  const TEAMS_DIR = getTeamsDir()
   const teamFile = join(TEAMS_DIR, team_name, 'config.json')
   if (!existsSync(teamFile)) {
     throw new Error(`Team "${team_name}" not found`)
   }
-  return JSON.parse(readFileSync(teamFile, 'utf-8'))
+  return readJsonFile(teamFile, 'team config')
 }
 
 /**
@@ -110,8 +179,10 @@ export function loadTeam(team_name) {
  * @param {object} team
  */
 function saveTeam(team_name, team) {
+  assertStorageName('team_name', team_name)
+  const TEAMS_DIR = getTeamsDir()
   const teamFile = join(TEAMS_DIR, team_name, 'config.json')
-  writeFileSync(teamFile, JSON.stringify(team, null, 2), 'utf-8')
+  atomicWriteFileSync(teamFile, JSON.stringify(team, null, 2))
 }
 
 /**
@@ -165,6 +236,9 @@ export function removeTeamMember(team_name, memberName) {
  * @param {string} [message.summary] - 摘要
  */
 export function writeToMailbox(team_name, recipient, message) {
+  assertStorageName('team_name', team_name)
+  assertStorageName('recipient', recipient)
+  const TEAMS_DIR = getTeamsDir()
   const mailboxDir = join(TEAMS_DIR, team_name, 'mailboxes')
   if (!existsSync(mailboxDir)) {
     mkdirSync(mailboxDir, { recursive: true })
@@ -174,7 +248,7 @@ export function writeToMailbox(team_name, recipient, message) {
 
   let messages = []
   if (existsSync(mailboxFile)) {
-    try { messages = JSON.parse(readFileSync(mailboxFile, 'utf-8')) } catch {}
+    messages = readMailboxFile(mailboxFile)
   }
 
   messages.push({
@@ -183,7 +257,7 @@ export function writeToMailbox(team_name, recipient, message) {
     color: message.color || 'white',
   })
 
-  writeFileSync(mailboxFile, JSON.stringify(messages, null, 2), 'utf-8')
+  atomicWriteFileSync(mailboxFile, JSON.stringify(messages, null, 2))
 }
 
 /**
@@ -194,14 +268,12 @@ export function writeToMailbox(team_name, recipient, message) {
  * @returns {Array}
  */
 export function readMailbox(team_name, agentName) {
+  assertStorageName('team_name', team_name)
+  assertStorageName('agentName', agentName)
+  const TEAMS_DIR = getTeamsDir()
   const mailboxFile = join(TEAMS_DIR, team_name, 'mailboxes', `${agentName}.json`)
   if (!existsSync(mailboxFile)) return []
-
-  try {
-    return JSON.parse(readFileSync(mailboxFile, 'utf-8'))
-  } catch {
-    return []
-  }
+  return readMailboxFile(mailboxFile)
 }
 
 /**
@@ -211,9 +283,12 @@ export function readMailbox(team_name, agentName) {
  * @param {string} agentName
  */
 export function clearMailbox(team_name, agentName) {
+  assertStorageName('team_name', team_name)
+  assertStorageName('agentName', agentName)
+  const TEAMS_DIR = getTeamsDir()
   const mailboxFile = join(TEAMS_DIR, team_name, 'mailboxes', `${agentName}.json`)
   if (existsSync(mailboxFile)) {
-    writeFileSync(mailboxFile, '[]', 'utf-8')
+    atomicWriteFileSync(mailboxFile, '[]')
   }
 }
 
@@ -242,15 +317,11 @@ export function broadcastMessage(team_name, sender, message) {
  * @returns {string[]}
  */
 export function listTeams() {
+  const TEAMS_DIR = getTeamsDir()
   if (!existsSync(TEAMS_DIR)) return []
-
-  try {
-    return readdirSync(TEAMS_DIR).filter(name => {
-      return existsSync(join(TEAMS_DIR, name, 'config.json'))
-    })
-  } catch {
-    return []
-  }
+  return readdirSync(TEAMS_DIR).filter(name => {
+    return existsSync(join(TEAMS_DIR, name, 'config.json'))
+  })
 }
 
 /**

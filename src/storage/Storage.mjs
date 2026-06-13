@@ -3,7 +3,7 @@
 // ============================================================
 
 import { readFile, mkdir } from 'fs/promises'
-import { existsSync, mkdirSync as fsMkdirSync } from 'fs'
+import { mkdirSync as fsMkdirSync } from 'fs'
 import { join, dirname } from 'path'
 import Database from 'better-sqlite3'
 import { atomicWriteFile } from '../memory/atomicWrite.mjs'
@@ -12,19 +12,45 @@ export class JSONStorage {
   constructor(filePath) {
     this.filePath = filePath
     this.data = {}
+    this._loadFailed = null
   }
 
   async load() {
+    let content
     try {
-      if (existsSync(this.filePath)) {
-        const content = await readFile(this.filePath, 'utf-8')
-        this.data = JSON.parse(content)
+      content = await readFile(this.filePath, 'utf-8')
+    } catch (err) {
+      if (err.code === 'ENOENT') {
+        this.data = {}
+        this._loadFailed = null
+        return this.data
       }
-    } catch { this.data = {} }
+      this._loadFailed = err
+      throw err
+    }
+
+    try {
+      const data = JSON.parse(content)
+      if (!data || typeof data !== 'object' || Array.isArray(data)) {
+        throw new Error(`JSON storage file must contain an object: ${this.filePath}`)
+      }
+      this.data = data
+      this._loadFailed = null
+    } catch (err) {
+      if (err instanceof SyntaxError) {
+        this._loadFailed = new Error(`Failed to parse JSON storage file at ${this.filePath}: ${err.message}`)
+        throw this._loadFailed
+      }
+      this._loadFailed = err
+      throw err
+    }
     return this.data
   }
 
   async save() {
+    if (this._loadFailed) {
+      throw new Error(`Refusing to overwrite JSON storage after failed load at ${this.filePath}: ${this._loadFailed.message}`)
+    }
     await mkdir(dirname(this.filePath), { recursive: true })
     await atomicWriteFile(this.filePath, JSON.stringify(this.data, null, 2), 'utf-8')
   }
@@ -65,6 +91,7 @@ export class JSONStorage {
 
   clear() {
     this.data = {}
+    this._loadFailed = null
   }
 }
 
@@ -75,7 +102,7 @@ export class SQLiteStorage {
   }
 
   init() {
-    mkdirSync(dirname(this.dbPath), { recursive: true })
+    ensureDirSync(dirname(this.dbPath))
     this.db = new Database(this.dbPath)
     this.db.pragma('journal_mode = WAL')
     this.db.exec(`
@@ -90,7 +117,15 @@ export class SQLiteStorage {
 
   get(key) {
     const row = this.db.prepare('SELECT value FROM kv WHERE key = ?').get(key)
-    return row ? JSON.parse(row.value) : undefined
+    return row ? this._parseValue(row.value, key) : undefined
+  }
+
+  _parseValue(value, key) {
+    try {
+      return JSON.parse(value)
+    } catch (err) {
+      throw new Error(`Failed to parse SQLite storage value for key "${key}" in ${this.dbPath}: ${err.message}`, { cause: err })
+    }
   }
 
   set(key, value) {
@@ -114,6 +149,10 @@ export class SQLiteStorage {
   }
 }
 
-function mkdirSync(dir) {
-  try { fsMkdirSync(dir, { recursive: true }) } catch {}
+function ensureDirSync(dir) {
+  try {
+    fsMkdirSync(dir, { recursive: true })
+  } catch (err) {
+    throw new Error(`Failed to create SQLite storage directory at ${dir}: ${err.message}`, { cause: err })
+  }
 }

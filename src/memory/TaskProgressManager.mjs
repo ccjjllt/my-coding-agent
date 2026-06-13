@@ -2,6 +2,16 @@ import { readFile } from 'fs/promises'
 import { progressPath } from './memoryPaths.mjs'
 import { atomicWriteFile } from './atomicWrite.mjs'
 
+function isMissingFileError(err) {
+  return err?.code === 'ENOENT'
+}
+
+function wrapProgressReadError(err, filePath) {
+  const wrapped = new Error(`Failed to read task progress file ${filePath}: ${err.message}`)
+  wrapped.cause = err
+  return wrapped
+}
+
 export class TaskProgressManager {
   constructor(baseDir) {
     this.baseDir = baseDir
@@ -17,7 +27,8 @@ export class TaskProgressManager {
     const filePath = progressPath(this.baseDir, sessionId, taskId)
     try {
       return await readFile(filePath, 'utf-8')
-    } catch {
+    } catch (err) {
+      if (!isMissingFileError(err)) throw wrapProgressReadError(err, filePath)
       return null
     }
   }

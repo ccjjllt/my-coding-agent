@@ -2,6 +2,18 @@ import { readFile } from 'fs/promises'
 import { checkpointPath } from './memoryPaths.mjs'
 import { atomicWriteFile } from './atomicWrite.mjs'
 
+function isMissingFileError(err) {
+  return err?.code === 'ENOENT'
+}
+
+function wrapCheckpointReadError(err, filePath) {
+  const wrapped = new Error(`Failed to read checkpoint file ${filePath}: ${err.message}`)
+  wrapped.cause = err
+  wrapped.path = filePath
+  if (err?.code) wrapped.code = err.code
+  return wrapped
+}
+
 export const MAX_CHECKPOINT_BYTES = 64 * 1024
 export const CHECKPOINT_SECTION_LIMITS = {
   activeIntent: 8 * 1024,
@@ -57,7 +69,8 @@ export class CheckpointManager {
     const filePath = checkpointPath(this.baseDir, sessionId)
     try {
       return await readFile(filePath, 'utf-8')
-    } catch {
+    } catch (err) {
+      if (!isMissingFileError(err)) throw wrapCheckpointReadError(err, filePath)
       return null
     }
   }
