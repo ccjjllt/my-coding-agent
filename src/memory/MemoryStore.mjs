@@ -36,11 +36,29 @@ function buildFtsMatch(query) {
 }
 
 export class MemoryStore {
-  constructor(dbPath) {
+  constructor(dbPath, options = {}) {
     ensureDatabaseDir(dbPath)
     this.db = new Database(dbPath)
     this.db.pragma('journal_mode = WAL')
+    // P1.7 Bug#12：FTS 错误此前被 `catch {}` 静默吞掉，降级到 LIKE 完全不可见。
+    // 这里提供一个错误回调钩子，调用方（MemoryManager）可注入事件总线发布，
+    // 让 FTS 降级可观测。默认 fallback 到 console.warn 保证总有可见输出。
+    this._onError = typeof options.onError === 'function'
+      ? options.onError
+      : (info) => { try { console.warn('[MemoryStore]', info.scope, info?.error?.message || info.error) } catch {} }
     this._init()
+  }
+
+  /**
+   * 上报一个非致命错误（FTS 降级、reconcile 失败等）。
+   * 这些错误不影响主流程，但必须可观测，便于诊断"召回为什么变差了"。
+   */
+  _reportError(scope, error, extra = {}) {
+    try {
+      this._onError({ scope, error, ...extra })
+    } catch {
+      // 错误上报本身失败不能影响主流程
+    }
   }
 
   _init() {
@@ -226,8 +244,10 @@ export class MemoryStore {
     if (wantFts) {
       try {
         return this.ftsSearch(query, { category, limit })
-      } catch {
-        // FTS 出错（如查询语法）回退 LIKE
+      } catch (err) {
+        // P1.7 Bug#12：FTS 出错（如查询语法）回退 LIKE。此前 catch {} 完全静默，
+        // 降级不可见。现在上报错误，保留降级行为（可用性优先）。
+        this._reportError('fts-search', err, { query: String(query).slice(0, 200), fallback: 'like' })
       }
     }
     let sql = 'SELECT * FROM memories WHERE content LIKE ?'
@@ -316,8 +336,9 @@ export class MemoryStore {
     let ftsCount = 0
     try {
       ftsCount = this.db.prepare('SELECT COUNT(*) AS n FROM memories_fts').get().n
-    } catch {
-      // FTS 表不存在或损坏 → 需要 rebuild
+    } catch (err) {
+      // FTS 表不存在或损坏 → 需要 rebuild。P1.7 Bug#12：上报以便观测（此前静默）。
+      this._reportError('fts-reconcile-count', err, { fallback: 'rebuild' })
       ftsCount = -1
     }
     if (memCount !== ftsCount) {

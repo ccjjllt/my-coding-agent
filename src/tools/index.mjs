@@ -81,21 +81,6 @@ import { PatternRecallTool } from './PatternRecallTool.mjs'
 import { SkillTool } from '../skills/SkillRegistry.mjs'
 import { assembleToolPool as assembleGivenToolPool } from './ToolPool.mjs'
 
-// E3：FEATURE_FLAGS 此前有 9 个全 false 且零消费的标志（KAIROS/PROACTIVE/...），
-// 纯休眠脚手架。已清理为空对象，保留 feature()/setFeature() 作为未来特性开关的钩子。
-// 当某特性真正落地时，在此添加标志并在消费点用 feature('FLAG') 查询。
-export const FEATURE_FLAGS = {}
-
-export function feature(flag) {
-  return FEATURE_FLAGS[flag] || false
-}
-
-export function setFeature(flag, value) {
-  if (flag in FEATURE_FLAGS) FEATURE_FLAGS[flag] = value
-}
-
-const PowerShellTool = null
-
 export function getAllTools() {
   return [
     FileReadTool,
@@ -105,7 +90,6 @@ export function getAllTools() {
     GrepTool,
     NotebookEditTool,
     BashTool,
-    ...(PowerShellTool ? [PowerShellTool] : []),
     AgentTool,
     ActorTool,
     WorkflowTool,

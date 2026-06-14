@@ -6,7 +6,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { permissionModeFromString } from '../PermissionMode.mjs'
-import { feature, setFeature, FEATURE_FLAGS } from '../../tools/index.mjs'
+import * as toolsIndex from '../../tools/index.mjs'
 import { mergeAgentDef } from '../../agents/agentToolUtils.mjs'
 
 // ---------- E2：mergeAgentDef 去重后仍正确工作 ----------
@@ -27,20 +27,15 @@ test('E2: mergeAgentDef handles null inputs', () => {
   assert.equal(mergeAgentDef({ a: 1 }, null).a, 1)
 })
 
-// ---------- E3：feature flags 清理 ----------
+// ---------- E3：feature flags 死代码已彻底移除 ----------
+// 旧 E3 仅断言 FEATURE_FLAGS 为空对象。P1.1 进一步把零消费的 feature()/
+// setFeature()/FEATURE_FLAGS/PowerShellTool 占位全部删除，故这里改为断言
+// 这些符号不再从 tools/index.mjs 导出，防止死代码回潮。
 
-test('E3: FEATURE_FLAGS is empty (unused scaffolding removed)', () => {
-  assert.equal(Object.keys(FEATURE_FLAGS).length, 0, 'no dormant flags should remain')
-})
-
-test('E3: feature() returns false for any flag', () => {
-  assert.equal(feature('COORDINATOR_MODE'), false)
-  assert.equal(feature('anything'), false)
-})
-
-test('E3: setFeature only sets existing flags (no-op for unknown)', () => {
-  setFeature('NEW_FLAG', true)
-  assert.equal(feature('NEW_FLAG'), false, 'unknown flag should not be settable')
+test('E3: dead feature-flag scaffolding is fully removed from tools/index.mjs', () => {
+  assert.equal('FEATURE_FLAGS' in toolsIndex, false, 'FEATURE_FLAGS should be removed')
+  assert.equal('feature' in toolsIndex, false, 'feature() should be removed')
+  assert.equal('setFeature' in toolsIndex, false, 'setFeature() should be removed')
 })
 
 // ---------- E4：权限模式别名 ----------

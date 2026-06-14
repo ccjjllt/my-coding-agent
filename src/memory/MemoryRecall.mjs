@@ -44,6 +44,7 @@ export function shouldUseLlmRecall(llmClient) {
  * @property {number} mtimeMs
  * @property {string|null} description - frontmatter description
  * @property {string|null} type - frontmatter type (rule/decision/pattern/...)
+ * @property {string|null} source - frontmatter source (hierarchical-compact/precipitate-deterministic/dream/distill/manual/...)
  */
 
 /**
@@ -67,16 +68,18 @@ export function memoryFreshnessNote(mtimeMs, nowMs = Date.now()) {
 }
 
 /**
- * 解析非常宽松的 YAML frontmatter（只取 description / type 字段）
+ * 解析非常宽松的 YAML frontmatter（取 description / type / source 字段）
+ * P1.7 Bug#11 修复：此前只解析 description/type，source 永远 undefined，
+ * 导致 recall 块的 source 标签总是回退到 type，溯源信息丢失。
  */
 function parseFrontmatter(text) {
-  if (!text.startsWith('---')) return { description: null, type: null }
+  if (!text.startsWith('---')) return { description: null, type: null, source: null }
   const end = text.indexOf('\n---', 3)
-  if (end < 0) return { description: null, type: null }
+  if (end < 0) return { description: null, type: null, source: null }
   const block = text.slice(3, end)
-  const out = { description: null, type: null }
+  const out = { description: null, type: null, source: null }
   for (const line of block.split(/\r?\n/)) {
-    const m = line.match(/^\s*(description|type)\s*:\s*(.+?)\s*$/i)
+    const m = line.match(/^\s*(description|type|source)\s*:\s*(.+?)\s*$/i)
     if (m) {
       let v = m[2]
       if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
@@ -149,6 +152,7 @@ export async function scanMemoryFiles(memoryDir) {
         mtimeMs: st.mtimeMs,
         description: fm.description,
         type: fm.type,
+        source: fm.source,
       })
     } catch (err) {
       throw withPathError('Failed to read memory header', filePath, err)

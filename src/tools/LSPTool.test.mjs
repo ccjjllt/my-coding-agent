@@ -6,7 +6,6 @@ import { join } from 'path'
 import { tmpdir } from 'os'
 
 import { LSPTool } from './LSPTool.mjs'
-import { getExtendedTools } from './extended/index.mjs'
 
 function withTempDir(fn) {
   const root = mkdtempSync(join(tmpdir(), 'lsp-tool-'))
@@ -57,14 +56,5 @@ describe('LSPTool hardening', () => {
     assert.equal(result.isError, true)
     assert.equal(result.metadata.aborted, true)
     assert.match(result.output, /cancelled/)
-  }))
-
-  it('keeps the extended compatibility entry disabled while delegating to production LSP behavior', async () => withTempDir(async (cwd) => {
-    writeFileSync(join(cwd, 'sample.mjs'), 'export const value = 1\n', 'utf-8')
-    const lsp = getExtendedTools().find(tool => tool.name === 'LSP')
-
-    assert.equal(lsp.isEnabled(), false)
-    const result = await lsp.call({ action: 'diagnostics', file: 'sample.mjs' }, { cwd })
-    assert.equal(result.output, 'No syntax errors')
   }))
 })

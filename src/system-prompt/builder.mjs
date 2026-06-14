@@ -159,8 +159,18 @@ export function buildEffectiveSystemPrompt({
   agentPrompt = '',
   customSystemPrompt = '',
   appendSystemPrompt = '',
+  // Layer 4 default-prompt 富选项：由 QueryEngine 一次性预算后透传，
+  // 避免 builder 与 engine 各自读取一份（此前 engine 内联重写级联，
+  // 导致 builder 测试覆盖不到生产路径）。
+  gitStatus = null,
+  projectInstructions = '',
+  modelInfo = '',
+  mcpServers = '',
+  scratchpadDir = '',
+  memoryContext = '',
+  sessionContext = '',
 }) {
-  // Layer 0: Override 鈥?瀹屽叏瑕嗙洊
+  // Layer 0: Override — 完全覆盖
   if (overrideSystemPrompt) {
     return buildOverridePrompt(overrideSystemPrompt)
   }
@@ -176,9 +186,18 @@ export function buildEffectiveSystemPrompt({
   }
 
   // Layer 3+4: Custom + Default
+  // 把富选项透传给 buildDefaultPrompt，让生产路径与 builder 走同一份逻辑。
   const defaultPrompt = buildDefaultPrompt(tools, {
     cwd,
     appendPrompt: appendSystemPrompt,
+    gitStatus,
+    projectInstructions,
+    modelInfo,
+    mcpServers,
+    coordinatorPrompt: '',
+    scratchpadDir,
+    memoryContext,
+    sessionContext,
   })
 
   if (customSystemPrompt) {

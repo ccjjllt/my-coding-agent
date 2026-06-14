@@ -29,6 +29,12 @@ export const TodoWriteTool = buildTool({
   },
   category: 'other',
 
+  // P1.6：与其他文件写入工具（FileWrite/Edit/NotebookEdit）保持一致——
+  // TodoWrite 会原子写入 cwd/TODO.md，应标记为 destructive，让权限系统
+  // 一致地对待它（acceptEdits 自动放行、dontAsk/plan 模式拦截等）。
+  isReadOnly: () => false,
+  isDestructive: () => true,
+
   call: async (input, context) => {
     const path = join(context.cwd, 'TODO.md')
 

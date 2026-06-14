@@ -39,10 +39,25 @@ function compareMemoryForContext(a, b) {
 }
 
 export class MemoryManager {
-  constructor(baseDir) {
+  constructor(baseDir, options = {}) {
     this.baseDir = baseDir
     mkdirSync(baseDir, { recursive: true })
-    this.store = new MemoryStore(join(baseDir, 'memories.db'))
+    // P1.7 Bug#12：把 MemoryStore 的 FTS 错误回调接到可选的事件总线，
+    // 让 FTS 降级在 QueryEngine 层可观测（此前完全静默）。
+    const eventBus = options.eventBus || null
+    this.store = new MemoryStore(join(baseDir, 'memories.db'), {
+      onError: eventBus
+        ? (info) => {
+          try {
+            eventBus.publish('memory:fts:error', {
+              scope: info.scope,
+              message: info.error?.message || String(info.error),
+              fallback: info.fallback || null,
+            })
+          } catch { /* 上报失败不影响主流程 */ }
+        }
+        : undefined,
+    })
   }
 
   async write({ category, content, scope = 'project', projectPath = null, source = 'manual' }) {
@@ -50,6 +65,9 @@ export class MemoryManager {
       ? projectHash(projectPath)
       : null
 
+    // P1.7 Bug#13：SQLite + MD 双写原子性。此前 store.create() 成功后若 MD 写入
+    // 失败，会留下 SQLite 有记录但 MD 缺失的不一致状态（两套真相源漂移）。
+    // 现在先写 SQLite，MD 写入失败时回滚那条记录，保证两套存储一致。
     const id = this.store.create({
       category,
       content,
@@ -59,20 +77,27 @@ export class MemoryManager {
       source,
     })
 
-    // Also write to markdown
-    if (scope === 'global') {
-      await this._appendToMarkdown(
-        join(this.baseDir, 'global', 'MEMORY.md'),
-        `[${category}] ${content}`
-      )
-    } else if (projectPath) {
-      const line = `[${category}] ${content}`
-      const mdPath = join(this.baseDir, 'projects', projectHash(projectPath), 'MEMORY.md')
-      await this._appendToMarkdown(mdPath, line)
-      const legacyPath = join(projectPath, memoryDir(projectPath), 'MEMORY.md')
-      if (legacyPath !== mdPath) {
-        await this._appendToMarkdown(legacyPath, line)
+    try {
+      // Also write to markdown
+      if (scope === 'global') {
+        await this._appendToMarkdown(
+          join(this.baseDir, 'global', 'MEMORY.md'),
+          `[${category}] ${content}`
+        )
+      } else if (projectPath) {
+        const line = `[${category}] ${content}`
+        const mdPath = join(this.baseDir, 'projects', projectHash(projectPath), 'MEMORY.md')
+        await this._appendToMarkdown(mdPath, line)
+        // 兼容旧路径：.chovy/memory/MEMORY.md（与标准 baseDir 路径不同时才写）
+        const legacyPath = join(projectPath, memoryDir(projectPath), 'MEMORY.md')
+        if (legacyPath !== mdPath) {
+          await this._appendToMarkdown(legacyPath, line)
+        }
       }
+    } catch (err) {
+      // MD 写入失败 → 回滚 SQLite 那条记录，避免双源不一致
+      try { this.store.delete(id) } catch {}
+      throw err
     }
 
     return id

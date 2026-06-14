@@ -13,6 +13,7 @@ import { buildTool } from '../types/index.mjs'
 import { spawn, spawnSync } from 'child_process'
 import { existsSync } from 'fs'
 import { delimiter, isAbsolute } from 'path'
+import { detectCwdEscape } from '../permissions/bashSandbox.mjs'
 
 const IS_WINDOWS = process.platform === 'win32'
 
@@ -160,9 +161,21 @@ export const BashTool = buildTool({
   isDestructive: (input) => isDangerousCommand(input?.command || ''),
   isConcurrencySafe: (input) => isReadOnlyCommand(input?.command || ''),
 
-  checkPermission: async (input) => {
+  checkPermission: async (input, context) => {
     if (isDangerousCommand(input.command)) {
       return { allowed: false, reason: `Dangerous command: ${input.command}` }
+    }
+    // P1.5：cwd 沙箱。检测 cd/pushd/chdir 是否会离开工作目录。
+    // 此前仅靠正则匹配 `cd / ` 等少数模式，`cd ..&&`、`pushd /`、`(cd /tmp)`
+    // 都能绕过。结构化解析覆盖这些绕过路径；context.cwd 可用时即检查。
+    const cwd = context?.cwd || process.cwd()
+    const escape = detectCwdEscape(input.command, cwd)
+    if (escape.escapes) {
+      return {
+        allowed: false,
+        reason: `Command may leave the working directory: ${escape.reason}`,
+        category: 'cwd_escape',
+      }
     }
     return { allowed: true }
   },
@@ -176,6 +189,19 @@ export const BashTool = buildTool({
   call: async (input, context) => {
     const { command, timeout = 30000, run_in_background = false } = input
     const cwd = context.cwd
+
+    // P1.5：执行时 cwd 沙箱兜底。即便权限层被绕过（如 bypassPermissions 模式
+    // 或上层未调用 checkPermission），这里仍拦截 cd 逃逸——这是结构性安全问题，
+    // 不能因为权限模式宽松就放行命令跳出工作目录。
+    const escape = detectCwdEscape(command, cwd || process.cwd())
+    if (escape.escapes) {
+      return {
+        output: `Refused: ${escape.reason}`,
+        isError: true,
+        metadata: { rejected: true, category: 'cwd_escape', reason: escape.reason },
+      }
+    }
+
     const shell = resolveShellCommand(command)
 
     return new Promise((resolve) => {

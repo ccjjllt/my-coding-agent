@@ -290,39 +290,34 @@ export class QueryEngine {
       }
     }
 
-    // 鏋勫缓 Default Prompt 鐨勯€夐」
+    // 构建Default Prompt 的富选项（git/instructions/memory 已在上面一次性预算）
     const defaultOptions = {
       cwd: this.cwd,
       appendPrompt: this.appendSystemPrompt,
       gitStatus: this._gitStatus,
       projectInstructions: this._projectInstructions,
       modelInfo: getModelInfo(this.model),
-      coordinatorPrompt: this.coordinatorPrompt,
       scratchpadDir: this.scratchpadDir,
       memoryContext: this._memoryContext,
       sessionContext: mergeContextBlocks(this._sessionContext, this._smartContext ? `## Rebuilt Context\n\n${this._smartContext}` : ''),
     }
 
-    // 5 灞備紭鍏堢骇鏋勫缓
-    const { buildOverridePrompt, buildCoordinatorPrompt, buildAgentPrompt, buildDefaultPrompt, buildCustomPrompt } = await import('../system-prompt/builder.mjs')
-
-    let prompt
-    if (this.overrideSystemPrompt) {
-      // Layer 0: Override 鈥?瀹屽叏瑕嗙洊
-      prompt = buildOverridePrompt(this.overrideSystemPrompt)
-    } else if (this.coordinatorPrompt) {
-      // Layer 1: Coordinator
-      prompt = buildCoordinatorPrompt(this.coordinatorPrompt)
-    } else if (this.agentPrompt) {
-      // Layer 2: Agent
-      prompt = buildAgentPrompt(this.agentPrompt, this.tools, { cwd: this.cwd })
-    } else {
-      // Layer 3+4: Custom + Default
-      const defaultPrompt = buildDefaultPrompt(this.tools, defaultOptions)
-      prompt = this.customSystemPrompt
-        ? buildCustomPrompt(this.customSystemPrompt, '') + '\n\n---\n\n' + defaultPrompt
-        : defaultPrompt
-    }
+    // 5 层优先级级联：统一委托给 buildEffectiveSystemPrompt()。
+    // P1.2：此前 engine 内联重写了 override→coordinator→agent→custom+default 的
+    // 分支判断，与 builder.mjs 的规范实现重复，导致 builder 测试覆盖不到生产路径。
+    // 现在富选项（gitStatus/projectInstructions/memoryContext 等）透传进 builder，
+    // 单一真相源。
+    const { buildEffectiveSystemPrompt } = await import('../system-prompt/builder.mjs')
+    let prompt = buildEffectiveSystemPrompt({
+      tools: this.tools,
+      cwd: this.cwd,
+      overrideSystemPrompt: this.overrideSystemPrompt,
+      coordinatorPrompt: this.coordinatorPrompt,
+      agentPrompt: this.agentPrompt,
+      customSystemPrompt: this.customSystemPrompt,
+      appendSystemPrompt: this.appendSystemPrompt,
+      ...defaultOptions,
+    })
 
     if (this.workMode && this.workMode !== 'build') {
       const modeText = this.workMode === 'plan'
@@ -670,29 +665,32 @@ export class QueryEngine {
         if (shouldPrecipitate(this.compactSummary)) {
           let precipLlm = null
           try { precipLlm = createLLMClient() } catch {}
-          if (precipLlm) {
-            const precip = await precipitateToMemory({
-              compactSummary: this.compactSummary,
-              memDir: join(this.cwd, '.chovy', 'memory'),
-              llm: precipLlm,
-              projectName: this.cwd,
-              signal: options.signal,
+          // P1.7 Bug#10 修复：此前 `if (precipLlm)` 门控导致无 LLM 时整个
+          // precipitate 块被跳过，compactSummary 无界增长，模块内的确定性兜底
+          // (hierarchicalCompact.deterministicDistill) 永远不可达。现在始终调用
+          // precipitateToMemory（llm 可为 null），让模块自行在无 LLM 时走兜底。
+          const precip = await precipitateToMemory({
+            compactSummary: this.compactSummary,
+            memDir: join(this.cwd, '.chovy', 'memory'),
+            llm: precipLlm,
+            projectName: this.cwd,
+            signal: options.signal,
+          })
+          if (precip.precipitated) {
+            this.compactSummary = precip.newSummary
+            this._memoryContext = undefined
+            this.eventBus.publish('compact:precipitated', {
+              cwd: this.cwd,
+              sessionId: this.sessionId,
+              added: precip.added,
+              deterministic: precip.deterministic === true,
             })
-            if (precip.precipitated) {
-              this.compactSummary = precip.newSummary
-              this._memoryContext = undefined
-              this.eventBus.publish('compact:precipitated', {
-                cwd: this.cwd,
-                sessionId: this.sessionId,
-                added: precip.added,
-              })
-            } else if (precip.error) {
-              this.eventBus.publish('compact:precipitate:skipped', {
-                cwd: this.cwd,
-                sessionId: this.sessionId,
-                reason: precip.error,
-              })
-            }
+          } else if (precip.error) {
+            this.eventBus.publish('compact:precipitate:skipped', {
+              cwd: this.cwd,
+              sessionId: this.sessionId,
+              reason: precip.error,
+            })
           }
         }
       } catch (err) {
