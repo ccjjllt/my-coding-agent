@@ -18,6 +18,15 @@ function wait(ms) {
   return new Promise(resolve => setTimeout(resolve, ms))
 }
 
+async function waitFor(predicate, { timeout = 500, interval = 10 } = {}) {
+  const started = Date.now()
+  while (Date.now() - started < timeout) {
+    if (predicate()) return true
+    await wait(interval)
+  }
+  return false
+}
+
 afterEach(async () => {
   resetFileWatcher()
   while (tempDirs.length > 0) {
@@ -74,11 +83,11 @@ describe('FileWatcher', () => {
     const newPath = join(cwd, 'new.txt')
     await writeFile(newPath, 'new', 'utf-8')
     handler('change', 'new.txt')
-    await wait(25)
+    assert.equal(await waitFor(() => changes.length >= 1), true)
 
     await writeFile(existingPath, 'two', 'utf-8')
     handler('change', 'existing.txt')
-    await wait(25)
+    assert.equal(await waitFor(() => changes.length >= 2), true)
 
     assert.equal(changes[0].type, 'add')
     assert.equal(changes[0].path, newPath)
