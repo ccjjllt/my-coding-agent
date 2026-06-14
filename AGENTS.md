@@ -108,9 +108,23 @@ Canonical modes: `default`, `bypassPermissions`, `dontAsk`, `auto`, `acceptEdits
 
 `src/swarm/Coordinator.mjs` dispatches up to 100 worker tasks (read-only in parallel, writes serial). `src/swarm/Arbitrator.mjs` aggregates worker outputs via a judge model into a standardized result (`{decision, confidence, synthesis, contributions, dissent}`). `src/services/model-router.mjs` routes workers to cost-appropriate models by tier (`cheap-explore` / `standard` / `strong-reason` / `verify`). The `Coordinator` tool exposes `arbitrate` and `autoRoute` flags.
 
+Coordinator orchestration mode (`src/coordinator/coordinatorMode.mjs`) provides a phased workflow prompt (Research→Synthesize→Implement→Verify) for pure-orchestrator agents; enable with `CHOVY_COORDINATOR_MODE=1`. `src/agents/forkedSideOp.mjs` runs cache-efficient background LLM ops that reuse the parent engine's provider config. `src/agents/permissionMailbox.mjs` lets worker agents delegate permission decisions to the leader via an eventBus request/response channel.
+
+## Protocol Proxy & Provider Failover
+
+`src/proxy/` is the protocol-translation + failover layer (default ON, `CHOVY_PROXY=0` disables). `query.mjs` routes through `proxyStream.mjs`, which: (1) builds a failover chain (same-protocol providers first), (2) delegates to `streamWithProvider` for protocol dispatch, (3) on a transient error (5xx/429/network) before the first streamed token, marks the provider as cooled-down and fails over to the next. Failed providers cool down (30s base, exponential backoff up to 5min) via `ProviderHealthRegistry`. `transforms.mjs` holds the bidirectional Anthropic⇄OpenAI message/tool/stop-reason converters.
+
 ## Memory & Context
 
-Cross-session memory is SQLite-backed (`src/memory/MemoryStore.mjs`, FTS5). `recallMemories` defaults to LLM-based selection (`CHOVY_RECALL_LLM=0` to disable) and tags recalled items with their source. `src/compact/hierarchicalCompact.mjs` precipitates accumulated compact summaries into `MEMORY.md` once they exceed a threshold, enabling near-infinite single-session context.
+Cross-session memory is SQLite-backed (`src/memory/MemoryStore.mjs`, FTS5). `recallMemories` defaults to LLM-based selection (`CHOVY_RECALL_LLM=0` to disable) and tags recalled items with their source (P1.7: `MemoryHeader.source` parsed from frontmatter). `src/compact/hierarchicalCompact.mjs` precipitates accumulated compact summaries into `MEMORY.md` once they exceed a threshold, enabling near-infinite single-session context.
+
+Multi-level compaction (P2.3): `partialCompact` truncates oversized tool_results by size; `microCompact` summarizes old tool_results by tool type (Read/Bash/Grep high-output tools → one-line summary); `snipCompact` snips the middle of very long (≥80-turn) sessions. All three run in the tool-batch loop; `autoCompact` is the heavy low-frequency summarizer; `hierarchicalCompact` precipitates cross-session.
+
+Team memory (`src/memory/teamMemory.mjs`) stores cross-member shared memories under `<cwd>/.chovy/memory/team/`; writes are guarded by `secretGuard.mjs` (multi-layer secret detection: env-assignment, credential prefixes sk-/AKIA/ghp_, private keys, high-entropy tokens) to prevent credential leakage.
+
+## Skill System
+
+`src/skills/SkillRegistry.mjs` loads bundled + project skills. P2.5 adds: conditional activation (`paths:` frontmatter, gitignore-style glob matching via `skillActivation.mjs` — a skill activates only when an operated file matches); dynamic discovery (`discoverNestedSkills` walks up from file paths to find nested `.chovy/skills/`, filtering `node_modules`/`.git`); and searchHint lazy loading (`lazy:` skills inject only name+description by default, loading the body only when the query matches).
 
 ## Self-Evolution
 
