@@ -34,6 +34,8 @@ import { shouldAutoCompact, calculateTokenWarningState, getAutoCompactThresholds
 import { getContextWindowForModel } from '../compact/contextWindows.mjs'
 import { compactConversation, partialCompact } from '../compact/compactEngine.mjs'
 import { shouldPrecipitate, precipitateToMemory } from '../compact/hierarchicalCompact.mjs'
+import { microCompact } from '../compact/microCompact.mjs'
+import { snipCompact, shouldSnip } from '../compact/snipCompact.mjs'
 import { capturePatternsFromWrite, buildPatternContext, patternRecallEnabled } from '../memory/PatternRecall.mjs'
 import { getEventBus } from '../bus/index.mjs'
 import { getGlobalState } from '../state/index.mjs'
@@ -637,6 +639,34 @@ export class QueryEngine {
       // 短会话也照跑。现在仅在历史估计 token 超阈值时才执行，跳过短会话的无谓遍历。
       if (tokenCountWithEstimation(this.messages) > 6000) {
         this.messages = partialCompact(this.messages, 10_000)
+      }
+
+      // P2.3 多级压缩 — microCompact：按工具类型裁剪旧 tool_result 为摘要。
+      // 与 partialCompact 协同：partialCompact 按大小截断（保留前 N tokens），
+      // microCompact 按工具类型 + 年龄裁剪（Read/Bash/Grep 旧结果压成一行摘要）。
+      // 仅在历史较长（>30 条消息≈15 轮）时触发，避免短会话开销。
+      if (this.messages.length > 30) {
+        const mc = microCompact(this.messages)
+        if (mc.compacted > 0) {
+          this.messages = mc.messages
+          this.eventBus.publish('compact:micro', {
+            cwd: this.cwd, sessionId: this.sessionId,
+            compacted: mc.compacted, savedTokens: mc.savedTokens,
+          })
+        }
+      }
+
+      // P2.3 多级压缩 — snipCompact：超长会话中段裁剪。
+      // 仅在会话极长（≥80 轮）时触发，保留首尾 + 中段摘要锚点。
+      if (shouldSnip(this.messages)) {
+        const sc = snipCompact(this.messages)
+        if (sc.snipped) {
+          this.messages = sc.messages
+          this.eventBus.publish('compact:snip', {
+            cwd: this.cwd, sessionId: this.sessionId,
+            removedTurns: sc.removedTurns, savedTokens: sc.savedTokens,
+          })
+        }
       }
 
       await this._afterTurnMaintenance('tool_use')
