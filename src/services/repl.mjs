@@ -14,7 +14,7 @@ import { QueryEngine } from '../query/QueryEngine.mjs'
 import { PROVIDERS, resolveProvider } from './providers.mjs'
 import { recallMemories } from '../memory/MemoryRecall.mjs'
 import { createLLMClient } from './llmClient.mjs'
-import { compose } from '../compose/Compose.mjs'
+import { compose, createAgentImplementer } from '../compose/Compose.mjs'
 import { DreamManager } from '../dream/DreamManager.mjs'
 import { DistillManager } from '../distill/DistillManager.mjs'
 import { InputProcessor } from '../input/index.mjs'
@@ -543,7 +543,12 @@ export class REPL {
   cmdStatus() {
     const s = this.engine.getStats()
     const u = this.engine.getTokenUsage()
-    const dur = ((Date.now() - Date.parse(this.sessionId.replace('session_', ''))) / 60000).toFixed(1)
+    // sessionId 形如 'session_<base36 timestamp>'；原代码用 Date.parse 解析 base36 字符串会得到 NaN。
+    // 正确做法是 parseInt(base36)。对非标准 sessionId 做容错（NaN → 0 → 显示 0.0）。
+    const tsPart = String(this.sessionId || '').replace(/^session_/, '')
+    const startedAt = parseInt(tsPart, 36)
+    const durMs = Number.isFinite(startedAt) ? (Date.now() - startedAt) : 0
+    const dur = (Math.max(0, durMs) / 60000).toFixed(1)
     console.log(c.yellow('\nStatus:'))
     console.log(`  ${c.gray('Provider:')} ${this.engine.provider.name} / ${this.engine.model}`)
     console.log(`  ${c.gray('Context:')}  ${fmtTk(u.used)} / ${fmtTk(u.limit)} (${u.percent}%)`)
@@ -797,7 +802,22 @@ export class REPL {
     if (!task) { console.log(c.gray('\nUsage: /compose <task description>\n')); return }
     console.log(c.yellow('\n[starting Compose pipeline...]\n'))
     try {
-      const result = await compose(task, { cwd: this.cwd || process.cwd() })
+      // 接线真实 step 执行器：用 engine 的 provider/权限启动 general-purpose 子代理，
+      // 让 spec→plan→implement→verify 四步都真实落地（原实现 implement 阶段是占位符）。
+      const implementStep = createAgentImplementer({
+        cwd: this.cwd || process.cwd(),
+        provider: this.engine?.provider,
+        providerKey: this.engine?.providerKey,
+        model: this.engine?.model,
+        permissionCtx: this.engine?.permissionCtx,
+        config: this.engine?.runtimeConfig,
+      })
+      const result = await compose(task, {
+        cwd: this.cwd || process.cwd(),
+        providerKey: this.engine?.providerKey,
+        model: this.engine?.model,
+        implementStep,
+      })
       const ok = result.verdict && result.verdict.ok
       console.log(ok ? c.green('\nCompose PASS | ' + result.dir + '\n') : c.red('\nCompose FAIL | ' + result.dir + '\n'))
     } catch (err) {

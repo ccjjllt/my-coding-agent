@@ -350,3 +350,79 @@ export async function compose(userRequest, options = {}) {
   const run = new ComposeRun(options)
   return run.run(userRequest)
 }
+
+/**
+ * 创建一个基于 runAgentSync 的 step 执行器，供 REPL/Tool 接线使用。
+ *
+ * 每个 step 会被翻译成一个自包含的 general-purpose 子代理 prompt，
+ * 携带 spec 意图、step 目标与 deliverables，让子代理用工具真实落地代码。
+ *
+ * @param {object} options
+ * @param {string} options.cwd
+ * @param {object} [options.provider]
+ * @param {string} [options.providerKey]
+ * @param {string} [options.model]
+ * @param {object} [options.permissionCtx]
+ * @param {object} [options.config]
+ * @param {AbortSignal} [options.signal]
+ * @param {(params)=>AsyncGenerator} [options.runAgentImpl]  注入测试用
+ * @returns {(ctx)=>Promise<string>}
+ */
+export function createAgentImplementer(options = {}) {
+  const runAgentSyncImpl = options.runAgentImpl
+    ? (params) => {
+        // 测试注入的 impl 是异步生成器，runAgentSync 形态需适配
+        let output = ''
+        let metadata = {}
+        const gen = options.runAgentImpl(params)
+        return (async () => {
+          for await (const event of gen) {
+            if (event.type === 'text_delta') output += event.data.text
+            if (event.type === 'agent_complete') metadata = event.data
+            if (event.type === 'agent_error') return { output: 'Agent error: ' + (event.data?.error || 'unknown'), isError: true }
+            if (event.type === 'aborted') return { output: `Agent aborted: ${event.data?.reason || 'aborted'}`, isError: true }
+          }
+          return { output, metadata }
+        })()
+      }
+    : null
+
+  return async (ctx) => {
+    const { step, spec, cwd, signal } = ctx
+    const deliverables = (step.deliverables || []).map(d => `- ${d}`).join('\n')
+    const prompt = [
+      `Task context (from Compose spec): ${spec?.title || '(untitled)'}`,
+      `Intent: ${spec?.intent || ''}`,
+      '',
+      `Your step: ${step.id} — ${step.title}`,
+      `Goal: ${step.goal}`,
+      deliverables ? `Deliverables:\n${deliverables}` : '',
+      '',
+      'Implement this step now using your tools. Make the deliverables real (create/edit files, run commands).',
+      'Then reply with a concise summary of what you did and which files/commands were affected.',
+    ].filter(Boolean).join('\n')
+
+    const params = {
+      prompt,
+      agentDef: { agentType: 'general-purpose', source: 'built-in' },
+      cwd: options.cwd || cwd || process.cwd(),
+      maxTurns: 15,
+      provider: options.provider,
+      providerKey: options.providerKey,
+      config: options.config || {},
+      signal: signal || options.signal,
+      permissionCtx: options.permissionCtx,
+    }
+
+    let result
+    try {
+      result = runAgentSyncImpl
+        ? await runAgentSyncImpl(params)
+        : await (await import('../agents/runAgent.mjs')).runAgentSync(params)
+    } catch (err) {
+      return `STEP ERROR: ${err?.message || err}`
+    }
+    if (result?.isError) return `STEP ERROR: ${result.output || 'agent failed'}`
+    return result?.output || '(no output)'
+  }
+}

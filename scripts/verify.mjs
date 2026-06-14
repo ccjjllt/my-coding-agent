@@ -90,13 +90,17 @@ function validateUtf8TextFiles() {
 }
 
 function validateEsmModules() {
+  // 一次性历史迁移脚本放在 scripts/legacy/，不是产品代码，不参与 ESM 约束。
+  const legacyRoots = new Set(['scripts/legacy', 'scripts\\legacy'])
   const roots = ['bin', 'src', 'scripts'].filter(existsSync)
   const offenders = []
   for (const root of roots) {
     for (const file of walkFiles(root)) {
       if (!/\.mjs$/i.test(file)) continue
+      const normalized = file.replace(/\\/g, '/')
+      if (normalized.startsWith('scripts/legacy/')) continue
       const content = readFileSync(file, 'utf-8')
-      if (/\brequire\s*\(/.test(content)) offenders.push(file.replace(/\\/g, '/'))
+      if (/\brequire\s*\(/.test(content)) offenders.push(normalized)
     }
   }
 

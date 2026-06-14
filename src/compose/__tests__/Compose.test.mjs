@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, existsSync, readFileSync, readdirSync, mkdirSync } from 'fs'
 import { join } from 'path'
 import { tmpdir } from 'os'
-import { ComposeRun } from '../Compose.mjs'
+import { ComposeRun, createAgentImplementer } from '../Compose.mjs'
 
 function mockLlm(specOverride) {
   let called = 0
@@ -181,5 +181,112 @@ describe('Compose', () => {
         return true
       },
     )
+  })
+})
+
+describe('createAgentImplementer', () => {
+  let dir
+  before(() => { dir = mkdtempSync(join(tmpdir(), 'compose-impl-')) })
+  after(() => rmSync(dir, { recursive: true, force: true }))
+
+  it('builds a self-contained prompt and returns the agent output', async () => {
+    let captured = null
+    const implementer = createAgentImplementer({
+      cwd: dir,
+      runAgentImpl: (params) => {
+        captured = params
+        return (async function* () {
+          yield { type: 'text_delta', data: { text: 'created file X' } }
+          yield { type: 'agent_complete', data: { output: 'done', toolCalls: 2 } }
+        })()
+      },
+    })
+    const out = await implementer({
+      step: { id: 's1', title: 'first', goal: 'do first', deliverables: ['file a', 'file b'] },
+      spec: { title: 'demo', intent: 'build demo' },
+      cwd: dir,
+    })
+    assert.equal(out, 'created file X')
+    // prompt 必须携带 spec 意图、step 目标、deliverables
+    assert.match(captured.prompt, /demo/)
+    assert.match(captured.prompt, /do first/)
+    assert.match(captured.prompt, /file a/)
+    assert.match(captured.prompt, /file b/)
+    assert.equal(captured.agentDef.agentType, 'general-purpose')
+  })
+
+  it('surfaces agent errors as STEP ERROR', async () => {
+    const implementer = createAgentImplementer({
+      cwd: dir,
+      runAgentImpl: () => (async function* () {
+        yield { type: 'agent_error', data: { error: 'provider down' } }
+      })(),
+    })
+    const out = await implementer({
+      step: { id: 's1', title: 't', goal: 'g', deliverables: [] },
+      spec: { title: 't', intent: 'i' },
+      cwd: dir,
+    })
+    assert.match(out, /STEP ERROR/)
+    assert.match(out, /provider down/)
+  })
+
+  it('surfaces agent aborts as STEP ERROR', async () => {
+    const implementer = createAgentImplementer({
+      cwd: dir,
+      runAgentImpl: () => (async function* () {
+        yield { type: 'aborted', data: { reason: 'user cancel' } }
+      })(),
+    })
+    const out = await implementer({
+      step: { id: 's1', title: 't', goal: 'g', deliverables: [] },
+      spec: { title: 't', intent: 'i' },
+      cwd: dir,
+    })
+    assert.match(out, /STEP ERROR/)
+    assert.match(out, /aborted|cancel/)
+  })
+
+  it('returns a STEP ERROR when the runner throws', async () => {
+    const implementer = createAgentImplementer({
+      cwd: dir,
+      runAgentImpl: () => { throw new Error('spawn failed') },
+    })
+    const out = await implementer({
+      step: { id: 's1', title: 't', goal: 'g', deliverables: [] },
+      spec: { title: 't', intent: 'i' },
+      cwd: dir,
+    })
+    assert.match(out, /STEP ERROR/)
+    assert.match(out, /spawn failed/)
+  })
+
+  it('end-to-end: ComposeRun + createAgentImplementer run the full pipeline with real step execution', async () => {
+    const executedSteps = []
+    const implementer = createAgentImplementer({
+      cwd: dir,
+      runAgentImpl: (params) => {
+        // 从 prompt 里推断 step id 以模拟真实执行
+        const m = params.prompt.match(/Your step: (\S+)/)
+        const id = m ? m[1].split('—')[0].trim() : 'unknown'
+        executedSteps.push(id)
+        return (async function* () {
+          yield { type: 'text_delta', data: { text: `implemented ${id}` } }
+          yield { type: 'agent_complete', data: { output: 'done' } }
+        })()
+      },
+    })
+    const run = new ComposeRun({
+      cwd: dir,
+      baseDir: join(dir, 'e2e'),
+      llm: mockLlm(),
+      implementStep: implementer,
+    })
+    const r = await run.run('build something')
+    assert.equal(r.plan.steps.length, 2)
+    assert.ok(executedSteps.length >= 2, 'both steps must be executed by the implementer')
+    const transcript = readFileSync(join(r.dir, 'transcript.md'), 'utf-8')
+    assert.match(transcript, /implemented s1/)
+    assert.match(transcript, /implemented s2/)
   })
 })

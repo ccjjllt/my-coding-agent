@@ -74,6 +74,7 @@ import { DreamTool } from './DreamTool.mjs'
 import { DistillTool } from './DistillTool.mjs'
 import { ComposeTool } from './ComposeTool.mjs'
 import { CoordinatorTool } from './CoordinatorTool.mjs'
+import { ConfigTool } from './ConfigTool.mjs'
 import { MemoryRecallTool } from './MemoryRecallTool.mjs'
 import { SkillTool } from '../skills/SkillRegistry.mjs'
 import { assembleToolPool as assembleGivenToolPool } from './ToolPool.mjs'
@@ -133,6 +134,7 @@ export function getAllTools() {
     DistillTool,
     ComposeTool,
     CoordinatorTool,
+    ConfigTool,
     MemoryRecallTool,
     SkillTool,
   ].filter(Boolean)

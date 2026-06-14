@@ -102,4 +102,17 @@ Canonical modes: `default`, `bypassPermissions`, `dontAsk`, `auto`, `acceptEdits
 - The `works/` directory contains Chinese-language feature spec files (not code).
 - Live provider validation requires real API keys. Offline smoke is covered by `npm run verify`; strict live matrix validation is separate.
 - `docs/external-audits/` is internal/reference-only and must not ship in npm packages.
-- The `src/harness/`, `src/hooks/`, `src/skills/`, and `src/coordinator/` directories include some compatibility or work-in-progress surfaces; keep shared behavior routed through production implementations when possible.
+- The `src/harness/`, `src/hooks/`, and `src/skills/` directories include some compatibility or work-in-progress surfaces; keep shared behavior routed through production implementations when possible.
+
+## Multi-Agent Collaboration
+
+`src/swarm/Coordinator.mjs` dispatches up to 100 worker tasks (read-only in parallel, writes serial). `src/swarm/Arbitrator.mjs` aggregates worker outputs via a judge model into a standardized result (`{decision, confidence, synthesis, contributions, dissent}`). `src/services/model-router.mjs` routes workers to cost-appropriate models by tier (`cheap-explore` / `standard` / `strong-reason` / `verify`). The `Coordinator` tool exposes `arbitrate` and `autoRoute` flags.
+
+## Memory & Context
+
+Cross-session memory is SQLite-backed (`src/memory/MemoryStore.mjs`, FTS5). `recallMemories` defaults to LLM-based selection (`CHOVY_RECALL_LLM=0` to disable) and tags recalled items with their source. `src/compact/hierarchicalCompact.mjs` precipitates accumulated compact summaries into `MEMORY.md` once they exceed a threshold, enabling near-infinite single-session context.
+
+## Self-Evolution
+
+`autoDream` (every 8 turns) and `autoDistill` (every 16 turns) are enabled by default (`CHOVY_AUTO_DREAM=0` / `CHOVY_AUTO_DISTILL=0` to disable). They consolidate sessions into `MEMORY.md` and `SKILL.md` files; the next turn re-loads them via the memory context bridge.
+

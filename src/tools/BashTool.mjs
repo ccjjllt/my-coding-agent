@@ -10,8 +10,9 @@
 // ============================================================
 
 import { buildTool } from '../types/index.mjs'
-import { spawn } from 'child_process'
+import { spawn, spawnSync } from 'child_process'
 import { existsSync } from 'fs'
+import { delimiter, isAbsolute } from 'path'
 
 const IS_WINDOWS = process.platform === 'win32'
 
@@ -21,6 +22,41 @@ const WINDOWS_BASH_CANDIDATES = [
   'C:\\Program Files (x86)\\Git\\bin\\bash.exe',
   'C:\\Program Files (x86)\\Git\\usr\\bin\\bash.exe',
 ]
+
+// 查 PATH 上的可执行文件。Windows 下 PATH 用 ';' 分隔，且需补全 .exe 扩展名。
+function findOnPath(name, env = process.env) {
+  const pathSeparator = IS_WINDOWS ? delimiter : delimiter
+  const dirs = (env.PATH || env.Path || '').split(pathSeparator).filter(Boolean)
+  const exts = IS_WINDOWS ? ['', '.exe', '.cmd', '.bat'] : ['']
+  for (const dir of dirs) {
+    for (const ext of exts) {
+      const candidate = dir + (dir.endsWith('/') || dir.endsWith('\\') ? '' : (IS_WINDOWS ? '\\' : '/')) + name + ext
+      if (existsSync(candidate)) return candidate
+    }
+  }
+  return null
+}
+
+// 跨平台 where/which：优先 spawnSync 系统命令，失败则回退到 PATH 手扫。
+function locateExecutable(name, env = process.env) {
+  try {
+    const tool = IS_WINDOWS ? 'where' : 'which'
+    const r = spawnSync(tool, [name], { encoding: 'utf8', windowsHide: true })
+    if (r.status === 0) {
+      const first = (r.stdout || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean)[0]
+      if (first) return first
+    }
+  } catch {}
+  return findOnPath(name, env)
+}
+
+// 判定某个 bash 路径是否"真实可用"——System32\bash.exe（WSL）能跑 node 命令，
+// 但 WindowsApps 的别名 stub 在直接 spawn 时会失败，需要排除。
+function isUsableBash(candidate, env = process.env) {
+  if (!candidate || !existsSync(candidate)) return false
+  if (/WindowsApps/i.test(candidate)) return false  // 应用商店别名 stub
+  return true
+}
 
 // ================================================================
 // 命令分类常量
@@ -78,13 +114,25 @@ export function resolveShellCommand(command, env = process.env) {
   const configuredShell = env.CHOVY_SHELL || env.SHELL
   if (configuredShell) return { file: configuredShell, args: ['-c', command], name: configuredShell }
 
-  if (!IS_WINDOWS) return { file: 'bash', args: ['-c', command], name: 'bash' }
+  if (!IS_WINDOWS) {
+    // Unix: 直接用 PATH 上的 bash/sh
+    const bash = locateExecutable('bash', env)
+    if (bash) return { file: bash, args: ['-c', command], name: 'bash' }
+    const sh = locateExecutable('sh', env)
+    if (sh) return { file: sh, args: ['-c', command], name: 'sh' }
+    return { file: 'sh', args: ['-c', command], name: 'sh' }
+  }
 
-  const bashPath = WINDOWS_BASH_CANDIDATES.find(p => existsSync(p))
-  if (bashPath) return { file: bashPath, args: ['-c', command], name: 'bash' }
+  // Windows: 先查 Git bash 固定路径，再查 PATH 上的 bash（含 WSL System32\bash.exe）
+  for (const candidate of WINDOWS_BASH_CANDIDATES) {
+    if (isUsableBash(candidate, env)) return { file: candidate, args: ['-c', command], name: 'bash' }
+  }
+  const pathBash = locateExecutable('bash', env)
+  if (isUsableBash(pathBash, env)) return { file: pathBash, args: ['-c', command], name: 'bash' }
 
+  // 没有 bash 时退到 cmd.exe。注意：不要用 /s，否则引号会被 cmd 吞掉导致 node -e "..." 失效。
   const comspec = env.ComSpec || env.COMSPEC
-  if (comspec) return { file: comspec, args: ['/d', '/s', '/c', command], name: 'cmd' }
+  if (comspec) return { file: comspec, args: ['/d', '/c', command], name: 'cmd' }
 
   return { file: 'powershell.exe', args: ['-NoProfile', '-Command', command], name: 'powershell' }
 }

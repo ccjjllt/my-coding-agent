@@ -467,3 +467,169 @@ describe('Coordinator', () => {
     }
   })
 })
+
+describe('Coordinator arbitration integration', () => {
+  let dir
+  const arbBus = getEventBus()
+  arbBus.clearLog()
+
+  before(() => {
+    dir = mkdtempSync(join(tmpdir(), 'coord-arb-'))
+    mkdirSync(dir, { recursive: true })
+  })
+  after(() => rmSync(dir, { recursive: true, force: true }))
+
+  function makeCoord({ arbitrator, arbitrate } = {}) {
+    const registry = new ActorRegistry(join(dir, 'registry'))
+    const c = new Coordinator({
+      cwd: dir,
+      sessionId: 'ses-arb-' + Math.random().toString(36).slice(2, 8),
+      baseDir: join(dir, '.chovy', 'memory'),
+      registry,
+      eventBus: arbBus,
+      runAgentImpl: params => (async function* () {
+        yield { type: 'text_delta', data: { text: 'worker-out ' + params.prompt } }
+        yield { type: 'tool_use_start', data: { name: 'Bash' } }
+        yield { type: 'tool_result', data: { output: 'ok' } }
+        yield { type: 'agent_complete', data: { output: 'done', toolCalls: 1 } }
+      })(),
+      arbitrator,
+      arbitrate,
+    })
+    return { c, registry }
+  }
+
+  it('invokes the arbitrator when runTasks({arbitrate:true})', async () => {
+    let calledWith = null
+    const mockArbitrator = {
+      arbitrate: async (results, ctx) => {
+        calledWith = { results, ctx }
+        return {
+          mode: 'aggregated', ok: true, confidence: 0.9,
+          decision: 'unified answer', synthesis: 'all agreed',
+          contributions: [], dissent: null, inputs: [], error: null, judgeModel: 'mock',
+        }
+      },
+    }
+    const { c, registry } = makeCoord({ arbitrator: mockArbitrator })
+    try {
+      const results = await c.runTasks([
+        { prompt: 'q1', readOnly: true, agentType: 'general-purpose' },
+        { prompt: 'q2', readOnly: true, agentType: 'general-purpose' },
+      ], { arbitrate: true, task: 'decide the approach' })
+
+      assert.equal(results.length, 2)
+      assert.ok(calledWith, 'arbitrator must be called')
+      assert.equal(calledWith.results.length, 2)
+      assert.equal(calledWith.ctx.task, 'decide the approach')
+      assert.ok(c.lastArbitration, 'lastArbitration must be stored')
+      assert.equal(c.lastArbitration.decision, 'unified answer')
+      // 裁判结果以 <arbitration> 注入 notifications
+      assert.ok(c.notifications.some(n => n.includes('<arbitration>')))
+    } finally {
+      c.close(); registry.close()
+    }
+  })
+
+  it('does NOT invoke the arbitrator when arbitrate is not requested', async () => {
+    let called = false
+    const { c, registry } = makeCoord({
+      arbitrator: { arbitrate: async () => { called = true; return { ok: true, mode: 'aggregated' } } },
+    })
+    try {
+      await c.runTasks([
+        { prompt: 'x', readOnly: true, agentType: 'general-purpose' },
+        { prompt: 'y', readOnly: true, agentType: 'general-purpose' },
+      ])
+      assert.equal(called, false)
+      assert.equal(c.lastArbitration, undefined)
+    } finally {
+      c.close(); registry.close()
+    }
+  })
+
+  it('respects constructor-level arbitrate:true as the default', async () => {
+    let called = false
+    const { c, registry } = makeCoord({
+      arbitrate: true,
+      arbitrator: { arbitrate: async () => { called = true; return { ok: true, mode: 'aggregated', decision: 'd' } } },
+    })
+    try {
+      await c.runTasks([
+        { prompt: 'a', readOnly: true, agentType: 'general-purpose' },
+        { prompt: 'b', readOnly: true, agentType: 'general-purpose' },
+      ])
+      assert.equal(called, true)
+    } finally {
+      c.close(); registry.close()
+    }
+  })
+
+  it('survives an arbitrator that throws (records degraded, does not fail the batch)', async () => {
+    const { c, registry } = makeCoord({
+      arbitrator: { arbitrate: async () => { throw new Error('judge exploded') } },
+    })
+    try {
+      const results = await c.runTasks([
+        { prompt: 'p', readOnly: true, agentType: 'general-purpose' },
+        { prompt: 'q', readOnly: true, agentType: 'general-purpose' },
+      ], { arbitrate: true })
+      assert.equal(results.length, 2, 'batch results must still be returned')
+      assert.equal(c.lastArbitration.ok, false)
+      assert.match(c.lastArbitration.error, /judge exploded/)
+    } finally {
+      c.close(); registry.close()
+    }
+  })
+})
+
+describe('Coordinator heterogeneous workers', () => {
+  let dir
+  const heteroBus = getEventBus()
+  before(() => {
+    dir = mkdtempSync(join(tmpdir(), 'coord-hetero-'))
+    mkdirSync(dir, { recursive: true })
+  })
+  after(() => rmSync(dir, { recursive: true, force: true }))
+
+  it('passes per-task model/provider override into runAgent via agentDef', async () => {
+    const seen = []
+    const registry = new ActorRegistry(join(dir, 'registry'))
+    const c = new Coordinator({
+      cwd: dir,
+      sessionId: 'ses-hetero',
+      baseDir: join(dir, '.chovy', 'memory'),
+      registry,
+      eventBus: heteroBus,
+      runAgentImpl: params => {
+        seen.push({
+          parentModel: params.parentModel,
+          providerKey: params.providerKey,
+          agentDefModel: params.agentDef?.model,
+          agentDefProviderKey: params.agentDef?.providerKey,
+        })
+        return (async function* () {
+          yield { type: 'agent_complete', data: { output: 'ok', toolCalls: 0 } }
+        })()
+      },
+    })
+    try {
+      await c.runTasks([
+        { prompt: 'cheap', readOnly: true, agentType: 'general-purpose', model: 'glm/glm-4-flash' },
+        { prompt: 'strong', readOnly: true, agentType: 'general-purpose', model: 'anthropic/claude-sonnet-4-20250514' },
+        { prompt: 'inherit', readOnly: true, agentType: 'general-purpose' },
+      ])
+      assert.equal(seen.length, 3)
+      // 并行 readOnly task 的完成顺序不等于输入顺序，用 model 标识匹配而非数组下标
+      const cheap = seen.find(s => s.agentDefModel === 'glm/glm-4-flash')
+      const strong = seen.find(s => s.agentDefModel === 'anthropic/claude-sonnet-4-20250514')
+      const inherit = seen.find(s => s.agentDefModel === undefined || s.agentDefModel === 'inherit')
+      assert.ok(cheap, 'cheap-model worker must carry glm/glm-4-flash')
+      assert.equal(cheap.parentModel, 'glm/glm-4-flash')
+      assert.ok(strong, 'strong-model worker must carry the claude model ref')
+      assert.ok(inherit, 'inherit worker must fall back to the built-in default (no task-level override)')
+    } finally {
+      c.close(); registry.close()
+    }
+  })
+})

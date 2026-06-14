@@ -133,6 +133,20 @@ function providerOptionsFromConfig(config, providerKey) {
   }
 }
 
+// 从环境变量读取 provider 覆盖值。约定：每个 provider 的 apiKeyEnv 形如
+// `<PREFIX>_API_KEY`，则同前缀的 `<PREFIX>_BASE_URL` 覆盖 baseUrl，
+// `<PREFIX>_API_KEY` 已由调用方处理。这样 .env 里写
+// `ANTHROPIC_BASE_URL=...` 即可让网关生效，无需改 chovy.json。
+function envOverridesForProvider(provider) {
+  if (!provider?.apiKeyEnv) return {}
+  const prefix = provider.apiKeyEnv.replace(/_API_KEY$/i, '')
+  const out = {}
+  const baseUrlEnv = `${prefix}_BASE_URL`
+  const baseUrlValue = process.env[baseUrlEnv]
+  if (baseUrlValue) out.baseURL = baseUrlValue
+  return out
+}
+
 function providerAllowed(providerKey, config = {}) {
   const disabled = new Set(config.disabled_providers || [])
   if (disabled.has(providerKey)) return false
@@ -144,9 +158,13 @@ function providerAllowed(providerKey, config = {}) {
 
 function withConfig(providerKey, provider, config = {}, extraOptions = {}) {
   const next = cloneProvider(provider)
+  // 优先级（从低到高）：内置默认 → 环境变量覆盖（<PREFIX>_BASE_URL）→ 显式 config → extraOptions
+  const envOpts = envOverridesForProvider(provider)
+  const configOpts = providerOptionsFromConfig(config, providerKey)
   next.options = {
     ...next.options,
-    ...providerOptionsFromConfig(config, providerKey),
+    ...envOpts,
+    ...configOpts,
     ...extraOptions,
   }
   next.baseUrl = next.options.baseURL || next.options.baseUrl || next.baseUrl
@@ -457,10 +475,19 @@ function createAnthropicStream(provider, model, messages, systemPrompt, tools, m
 
   const apiTools = toolsToAnthropicSchema(tools)
 
+  // 将 system prompt 统一转换为 Anthropic 数组格式 [{type:'text', text:'...'}]。
+  // 官方 API 同时接受 string 与 array，但部分第三方 Anthropic 兼容网关
+  // (如 xxapi.ai789.icu) 仅接受 array 形式，传 string 会返回 400
+  // "Mismatch type []***.AnthropicSystemMessage with value string"。
+  // 数组形式是官方文档标准，对所有合规网关兼容。
+  const systemPayload = systemPrompt
+    ? [{ type: 'text', text: systemPrompt }]
+    : undefined
+
   return client.messages.stream({
     model,
     max_tokens: maxTokens,
-    system: systemPrompt,
+    ...(systemPayload ? { system: systemPayload } : {}),
     messages,
     ...(apiTools.length ? { tools: apiTools } : {}),
   }, { signal })

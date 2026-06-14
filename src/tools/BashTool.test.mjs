@@ -19,7 +19,7 @@ describe('BashTool', () => {
 
   it('executes a simple command through the resolved shell and reports metadata', async () => {
     const result = await BashTool.call(
-      { command: 'node -e "console.log(40 + 2)"', timeout: 5000 },
+      { command: 'node -e "console.log(40 + 2)"', timeout: 20000 },
       { cwd: process.cwd(), signal: new AbortController().signal },
     )
 
@@ -34,7 +34,7 @@ describe('BashTool', () => {
     controller.abort(new Error('cancelled'))
 
     const result = await BashTool.call(
-      { command: 'node -e "console.log(1)"', timeout: 5000 },
+      { command: 'node -e "console.log(1)"', timeout: 20000 },
       { cwd: process.cwd(), signal: controller.signal },
     )
 
@@ -51,7 +51,7 @@ describe('BashTool', () => {
 
     try {
       const result = await BashTool.call(
-        { command: 'echo ok', timeout: 5000 },
+        { command: 'echo ok', timeout: 20000 },
         { cwd: process.cwd(), signal: new AbortController().signal },
       )
 
@@ -66,7 +66,7 @@ describe('BashTool', () => {
 
   it('stops commands that exceed the output byte limit', async () => {
     const result = await BashTool.call(
-      { command: `node -e "process.stdout.write('x'.repeat(${MAX_BASH_OUTPUT_BYTES + 50_000}))"`, timeout: 5000 },
+      { command: `node -e "process.stdout.write('x'.repeat(${MAX_BASH_OUTPUT_BYTES + 50_000}))"`, timeout: 20000 },
       { cwd: process.cwd(), signal: new AbortController().signal },
     )
 

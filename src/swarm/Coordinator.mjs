@@ -18,10 +18,16 @@ import { AgentLoader } from '../agents/AgentLoader.mjs'
 import { runAgent } from '../agents/runAgent.mjs'
 import { getEventBus } from '../bus/index.mjs'
 import { atomicWriteFile } from '../memory/atomicWrite.mjs'
+import { Arbitrator, renderArbitration } from './Arbitrator.mjs'
 
 const DEFAULT_AGENT_TYPE = 'general-purpose'
 const DEFAULT_MAX_WORKERS = 100
-const DEFAULT_MAX_CONCURRENT_WORKERS = 4
+// 提高默认并发度：原 4 过于保守，现代多 provider 场景 8 更平衡。
+// 仍可通过构造参数 maxConcurrentWorkers 或 env CHOVY_SWARM_CONCURRENCY 调整。
+const DEFAULT_MAX_CONCURRENT_WORKERS = Math.max(
+  1,
+  Number(process.env.CHOVY_SWARM_CONCURRENCY) || 8,
+)
 
 function nowIso() { return new Date().toISOString() }
 
@@ -98,16 +104,23 @@ export class Coordinator {
     this._agentDefinitionsPromise = null
     this._baseAgentDefCache = new Map()
     this.notifications = []
+    // 裁判聚合器：可注入（测试），默认惰性创建。arbitrate 默认关闭，
+    // 由 runTasks({ arbitrate: true }) 或构造 arbitrate:true 启用。
+    this.arbitrator = options.arbitrator || null
+    this.arbitrate = options.arbitrate === true
   }
 
   /**
    * Run a batch of worker tasks.
    * Read-only tasks run in parallel; write tasks run sequentially.
    *
-   * @param {Array<{prompt: string, agentType?: string, description?: string, readOnly?: boolean, maxTurns?: number, agentDef?: object}>} tasks
+   * @param {Array<{prompt: string, agentType?: string, description?: string, readOnly?: boolean, maxTurns?: number, agentDef?: object, model?: string, providerKey?: string}>} tasks
+   * @param {object} [options]
+   * @param {boolean} [options.arbitrate]  若为 true，完成后调用裁判聚合（覆盖构造默认）
+   * @param {string}  [options.task]       原始任务描述，供裁判提升聚合质量
    * @returns {Promise<Array<{actorId, agent, status, output, error?, notification}>>}
    */
-  async runTasks(tasks) {
+  async runTasks(tasks, options = {}) {
     if (!Array.isArray(tasks)) throw new Error('Coordinator tasks must be an array')
     if (tasks.length > this.maxWorkers) {
       throw new Error(`Coordinator supports at most ${this.maxWorkers} worker tasks per dispatch; received ${tasks.length}`)
@@ -134,7 +147,39 @@ export class Coordinator {
       }
       out[index] = await this._runOne(task)
     }
-    return out.filter(Boolean)
+    const results = out.filter(Boolean)
+
+    // 可选裁判聚合：把 N 个 worker 的输出聚合成标准化结论。
+    const wantArbitrate = options.arbitrate === true || (options.arbitrate === undefined && this.arbitrate)
+    if (wantArbitrate && results.length > 0) {
+      const arbitrator = this.arbitrator || new Arbitrator({
+        providerKey: this.providerKey || undefined,
+        model: undefined, // 让裁判用默认配置（可能不同于 worker），实现"裁判模型"分工
+        eventBus: this.eventBus,
+        signal: this.signal || undefined,
+      })
+      try {
+        const arbitration = await arbitrator.arbitrate(results, {
+          task: options.task || (tasks[0]?.description || ''),
+        })
+        this.lastArbitration = arbitration
+        this.notifications.push(`<arbitration>\n${renderArbitration(arbitration)}\n</arbitration>`)
+        this.eventBus.publish('coordinator:arbitration', {
+          sessionId: this.sessionId,
+          mode: arbitration.mode,
+          confidence: arbitration.confidence,
+          ok: arbitration.ok,
+        })
+      } catch (err) {
+        this.lastArbitration = { ok: false, mode: 'degraded', error: err?.message || String(err) }
+        this.eventBus.publish('coordinator:arbitration:error', {
+          sessionId: this.sessionId,
+          error: err?.message || String(err),
+        })
+      }
+    }
+
+    return results
   }
 
   async _runConcurrent(items, limit) {
@@ -182,6 +227,18 @@ export class Coordinator {
       })
       this.notifications.push(notification)
       return { actorId: null, agent: agentType, status: 'failed', error: 'unknown agent type', output: '', notification }
+    }
+
+    // 异构 worker：task 级别的 model/provider 覆盖注入到 agentDef，
+    // 复用 resolveAgentRuntime 现有解析路径（零侵入）。
+    // task.model 形如 'glm/glm-4-plus' 或 'glm-4-plus'。
+    let effectiveAgentDef = agentDef
+    if (task.model || task.providerKey) {
+      effectiveAgentDef = {
+        ...agentDef,
+        ...(task.model ? { model: task.model } : {}),
+        ...(task.providerKey ? { providerKey: task.providerKey, provider: task.providerKey } : {}),
+      }
     }
 
     const actor = await this.registry.register({
@@ -249,14 +306,20 @@ export class Coordinator {
     }
 
     try {
+      // 异构 worker：task 可指定自己的 model/providerKey 覆盖父级默认，
+      // 实现多模型组合调度（如 Explore worker 用便宜模型，reasoning worker 用强模型）。
+      // task 级别的 model 已在 effectiveAgentDef 里生效，这里把 parentModel 也对齐，
+      // 保证 resolveAgentRuntime 在 inherit 模式下也能拿到正确模型。
+      const taskModel = task.model || this.model || undefined
+      const taskProviderKey = task.providerKey || this.providerKey || undefined
       for await (const ev of this._runAgent({
         prompt: task.prompt,
-        agentDef,
+        agentDef: effectiveAgentDef,
         cwd: this.cwd,
-        parentModel: this.model || undefined,
-        maxTurns: task.maxTurns || agentDef.maxTurns || 12,
+        parentModel: taskModel,
+        maxTurns: task.maxTurns || effectiveAgentDef.maxTurns || 12,
         provider: this.provider || undefined,
-        providerKey: this.providerKey || undefined,
+        providerKey: taskProviderKey,
         config: this.runtimeConfig,
         signal: this.signal || undefined,
         permissionCtx: this.permissionCtx || undefined,

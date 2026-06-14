@@ -33,6 +33,7 @@ import { recordUsage, recordAPIDuration, getCostSummary, formatCostSummary } fro
 import { shouldAutoCompact, calculateTokenWarningState, getAutoCompactThresholds, createAutoCompactState } from '../compact/autoCompact.mjs'
 import { getContextWindowForModel } from '../compact/contextWindows.mjs'
 import { compactConversation, partialCompact } from '../compact/compactEngine.mjs'
+import { shouldPrecipitate, precipitateToMemory } from '../compact/hierarchicalCompact.mjs'
 import { getEventBus } from '../bus/index.mjs'
 import { getGlobalState } from '../state/index.mjs'
 import { getCommandHistory } from '../history/index.mjs'
@@ -40,8 +41,14 @@ import { deleteTurnFromMessages, recentTurnMessages } from './turns.mjs'
 
 import { recallMemories } from '../memory/MemoryRecall.mjs'
 import { createLLMClient } from '../services/llmClient.mjs'
-import { GoalManager } from '../goal/GoalManager.mjs'
 import { JudgeSystem } from '../goal/JudgeSystem.mjs'
+
+// env flag 默认开启：未设置或非 '0'/'false' 时为 true。
+// 用于 autoDream/autoDistill/recall 等自进化能力——默认开启、env 可关。
+function envFlagDefaultOn(name) {
+  const v = process.env[name]
+  return v !== '0' && v !== 'false'
+}
 
 function messageText(message) {
   if (!message) return ''
@@ -144,8 +151,17 @@ export class QueryEngine {
     this.maxTurns = config.maxTurns || 100
     this.permissionCtx = config.permissionCtx || new PermissionContext('default')
     this.sessionId = config.sessionId || 'current'
-    this.autoDream = config.autoDream || { enabled: process.env.CHOVY_AUTO_DREAM === '1', everyTurns: 8 }
-    this.autoDistill = config.autoDistill || { enabled: process.env.CHOVY_AUTO_DISTILL === '1', everyTurns: 16 }
+    // 自进化默认开启（CHOVY_AUTO_DREAM/DISTILL=0 可显式关闭）。
+    // 频率较低（dream 每 8 轮、distill 每 16 轮），失败不阻断主流程，
+    // 实现"越用越智能"——把会话沉淀为可复用记忆/技能。
+    this.autoDream = config.autoDream || {
+      enabled: envFlagDefaultOn('CHOVY_AUTO_DREAM'),
+      everyTurns: 8,
+    }
+    this.autoDistill = config.autoDistill || {
+      enabled: envFlagDefaultOn('CHOVY_AUTO_DISTILL'),
+      everyTurns: 16,
+    }
     this._autoDreamRunning = false
     this._autoDistillRunning = false
     this._autoEvolutionManagers = config.autoEvolutionManagers || {}
@@ -329,15 +345,23 @@ export class QueryEngine {
           const memDir = join(this.cwd, '.chovy', 'memory')
           let llm = null
           try { llm = createLLMClient() } catch {}
-          const useLlm = !!llm && process.env.CHOVY_RECALL_LLM === '1'
+          // 默认启用 LLM 智能召回（有可用 provider 时）；CHOVY_RECALL_LLM=0 显式关闭。
+          // 原行为是默认关闭、需 =1 开启，导致召回质量受限（只跑关键词 BM25）。
+          const recallLlmFlag = process.env.CHOVY_RECALL_LLM
+          const useLlm = !!llm && recallLlmFlag !== '0' && recallLlmFlag !== 'false'
           const matches = await recallMemories(userText.slice(0, 800), memDir, {
             llmClient: useLlm ? llm : null,
             limit: 4,
             maxBytes: 1500,
           })
           if (matches.length) {
-            const block = matches.map(m => '--- ' + m.header.filename + ' ---\n' + m.content.trim()).join('\n\n')
-            prompt = prompt + '\n\n## Recalled memory\n\n' + block
+            // 带溯源信息：标注来源文件与访问时间，让模型知道记忆出处
+            const accessedAt = new Date().toISOString()
+            const block = matches.map(m => {
+              const src = m.header?.filename || m.header?.filePath || 'memory'
+              return `--- recalled: ${src} (accessed ${accessedAt}) ---\n${m.content.trim()}`
+            }).join('\n\n')
+            prompt = prompt + '\n\n## Recalled memory (cross-session, source-tagged)\n\n' + block
           }
         }
       } catch (err) {
@@ -607,11 +631,62 @@ export class QueryEngine {
         ? `${this.compactSummary}\n\n${result.summary}`
         : result.summary
 
-      // 鏇存柊娑堟伅锛堢Щ闄ょ郴缁熸秷鎭紝淇濈暀鍘嬬缉鍚庣殑锛?
+      // 分层沉淀：累积摘要过长时，提炼成结构化事实写入 MEMORY.md，
+      // 并把 compactSummary 瘦身到最近连续性部分，实现"无限上下文承载"。
+      try {
+        if (shouldPrecipitate(this.compactSummary)) {
+          let precipLlm = null
+          try { precipLlm = createLLMClient() } catch {}
+          if (precipLlm) {
+            const precip = await precipitateToMemory({
+              compactSummary: this.compactSummary,
+              memDir: join(this.cwd, '.chovy', 'memory'),
+              llm: precipLlm,
+              projectName: this.cwd,
+              signal: options.signal,
+            })
+            if (precip.precipitated) {
+              this.compactSummary = precip.newSummary
+              this._memoryContext = undefined
+              this.eventBus.publish('compact:precipitated', {
+                cwd: this.cwd,
+                sessionId: this.sessionId,
+                added: precip.added,
+              })
+            } else if (precip.error) {
+              this.eventBus.publish('compact:precipitate:skipped', {
+                cwd: this.cwd,
+                sessionId: this.sessionId,
+                reason: precip.error,
+              })
+            }
+          }
+        }
+      } catch (err) {
+        // 沉淀失败不影响 compact 主流程（已成功压缩）
+        this.eventBus.publish('compact:precipitate:error', {
+          cwd: this.cwd,
+          sessionId: this.sessionId,
+          message: err?.message || String(err),
+        })
+      }
+
       // compactSummary owns the summary; runtime messages keep only real recent turns.
       this.messages = recentTurnMessages(this.messages, keepTurns)
       return true
-    } catch {
+    } catch (err) {
+      // P0 fix: previously a bare `catch {}` swallowed compaction errors
+      // silently, hiding root causes (provider failures, summarize timeouts).
+      // Publish the failure on the bus so callers/observers can react and
+      // the error is diagnosable. Auto-compact is best-effort: we still
+      // return false so the engine continues with the un-compacted context.
+      this.eventBus?.publish?.('compact:failed', {
+        cwd: this.cwd,
+        sessionId: this.sessionId,
+        message: err?.message || String(err),
+        code: err?.code,
+        name: err?.name,
+      })
       return false
     }
   }

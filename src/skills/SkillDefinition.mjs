@@ -7,6 +7,23 @@ import { homedir } from 'os'
 import { existsSync, readFileSync, readdirSync } from 'fs'
 import { assertSafeExtensionName } from '../utils/extensionNames.mjs'
 
+// 把 frontmatter 里的字符串值解析成字符串数组。
+// 支持 JSON 数组字面量（["a", "b"]）和逗号分隔（a, b）。
+function parseStringList(value) {
+  if (Array.isArray(value)) return value.map(v => String(v).trim()).filter(Boolean)
+  const s = String(value || '').trim()
+  if (!s) return []
+  // 尝试 JSON 数组
+  if (s.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(s)
+      if (Array.isArray(parsed)) return parsed.map(v => String(v).trim()).filter(Boolean)
+    } catch {}
+  }
+  // 退化为逗号分隔
+  return s.split(',').map(v => v.trim().replace(/^["']|["']$/g, '')).filter(Boolean)
+}
+
 /**
  * 鍒涘缓鎶€鑳藉畾涔?
  * @param {object} def
@@ -78,6 +95,11 @@ export function parseSkillFromMarkdown(content, skillDir, filePath = null) {
           break
         case 'when-to-use':
           meta.whenToUse = value
+          break
+        case 'aliases':
+          // aliases 在 frontmatter 里通常是 JSON 数组字面量，如 ["a", "b"]，
+          // 或逗号分隔的 a, b。解析成真正的数组，否则 defineSkill 会拒绝字符串。
+          meta.aliases = parseStringList(value)
           break
         default:
           meta[key.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = value
