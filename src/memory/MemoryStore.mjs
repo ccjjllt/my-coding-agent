@@ -19,6 +19,22 @@ function ensureDatabaseDir(dbPath) {
   }
 }
 
+/**
+ * 构造安全的 FTS5 MATCH 表达式。
+ * 把查询按空白切成 token，每个 token 用双引号包成字面 phrase（内嵌引号转义），
+ * 用空格连接（FTS5 默认 AND）。
+ *  - 单 token（如 `function(arg)`）→ 精确 phrase，避免 FTS5 把 `(` 当语法；
+ *  - 多 token（如 `add error handling`）→ 三词都需命中（AND），召回率远高于整体 phrase。
+ * 空查询返回空串（调用方应据此跳过 MATCH）。
+ */
+function buildFtsMatch(query) {
+  const raw = String(query || '').trim()
+  if (!raw) return ''
+  const tokens = raw.split(/\s+/).filter(Boolean)
+  if (!tokens.length) return ''
+  return tokens.map(t => `"${t.replace(/"/g, '""')}"`).join(' ')
+}
+
 export class MemoryStore {
   constructor(dbPath) {
     ensureDatabaseDir(dbPath)
@@ -64,8 +80,13 @@ export class MemoryStore {
       END
     `)
 
+    // P2-M2 修复：AFTER UPDATE 触发器此前无列限定，recordAccess（只改 access_count/last_accessed）
+    // 也会触发 FTS delete+insert 重建索引，造成每次召回命中的稳定 CPU/IO 税。
+    // 改为 AFTER UPDATE OF content, category，仅当被索引列真变才重建。
+    // 需先 DROP 旧触发器（CREATE TRIGGER IF NOT EXISTS 不会替换既有同名触发器）。
+    this.db.exec(`DROP TRIGGER IF EXISTS memories_au`)
     this.db.exec(`
-      CREATE TRIGGER IF NOT EXISTS memories_au AFTER UPDATE ON memories BEGIN
+      CREATE TRIGGER memories_au AFTER UPDATE OF content, category ON memories BEGIN
         INSERT INTO memories_fts(memories_fts, rowid, content) VALUES('delete', old.id, old.content);
         INSERT INTO memories_fts(rowid, content) VALUES (new.id, new.content);
       END
@@ -245,8 +266,19 @@ export class MemoryStore {
   }
 
   ftsSearch(query, { category = null, projectHash = undefined, limit = 10 } = {}) {
+    // P2-M1 修复：FTS5 把 " * : ( ) ^ 等 FTS5 操作符当语法。用户/LLM 召回 prompt 几乎必含
+    // 这些字符（如 function(arg)、path/to:x），直接 MATCH 会抛 syntax error 并被 search()
+    // 的 catch 静默吞掉、退化为 LIKE，丢失相关性且无日志。
+    //
+    // 安全构造：把查询按空白切成 token，每个 token 用双引号包成字面 phrase（内嵌引号转义），
+    // 再用空格连接（FTS5 默认 AND）。这样：
+    //  - 单 token（如 "function(arg)"）→ 精确 phrase 匹配，避免语法错误；
+    //  - 多 token 自然语言（如 "add error handling"）→ 三个词都需命中（FTS AND），比整体 phrase
+    //    （要求连续 "add error handling" 出现）召回率高得多。
+    const raw = String(query || '').trim()
+    const safeQuery = buildFtsMatch(raw)
     const conditions = ['memories.id IN (SELECT rowid FROM memories_fts WHERE memories_fts MATCH ?)']
-    const params = [query]
+    const params = [safeQuery]
 
     if (category) {
       conditions.push('category = ?')

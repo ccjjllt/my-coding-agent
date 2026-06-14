@@ -655,7 +655,19 @@ async function* streamAnthropicProtocol(provider, model, messages, systemPrompt,
     }
   }
 
-  const finalMessage = await stream.finalMessage()
+  // P1-P3 修复：finalMessage() 在流被中止（用户取消/超时信号恰在流末尾触发）时可能挂起或抛
+  // AbortError。若不捕获，会在非 TUI 调用方（子代理、Coordinator）路径上逃逸为 unhandled rejection。
+  // 中止时优雅地结束；其余错误正常向上传播。
+  let finalMessage
+  try {
+    finalMessage = await stream.finalMessage()
+  } catch (err) {
+    if (signal?.aborted || err?.name === 'AbortError') {
+      yield { type: 'aborted', data: null }
+      return
+    }
+    throw err
+  }
   yield { type: 'message_complete', data: finalMessage }
 
   // 提取 usage
@@ -692,14 +704,19 @@ async function* streamOpenAIProtocol(provider, model, messages, systemPrompt, to
     }
   }
 
+  // P1-P1 修复：部分 OpenAI 兼容网关（GLM/Kimi/MiniMax 某些版本）在 argument delta
+  // 里省略 tc.index，导致参数落到 toolOrder.length（新幻影条目），真实工具收到空参数 {}。
+  // 维护 lastToolIndex，缺失 index 时回退到最近一次工具调用。
+  let lastToolIndex = null
   const getToolCall = (tc) => {
-    const key = tc.index ?? toolOrder.length
+    const key = tc.index ?? lastToolIndex ?? toolOrder.length
     if (!toolCalls.has(key)) {
       const id = tc.id || `call_${Date.now()}_${key}`
       assertSafeToolUseId(id, 'Provider tool use id')
       toolCalls.set(key, { id, name: '', arguments: '', started: false })
       toolOrder.push(key)
     }
+    lastToolIndex = key
     const call = toolCalls.get(key)
     if (tc.id) {
       assertSafeToolUseId(tc.id, 'Provider tool use id')
@@ -748,6 +765,13 @@ async function* streamOpenAIProtocol(provider, model, messages, systemPrompt, to
     // 完成原因
     if (chunk.choices[0]?.finish_reason === 'tool_calls') {
       yield* emitVisibleText(flushVisibleTextFilter(thinkFilter))
+      // P1-P2 修复：flushVisibleTextFilter 可能在工具调用前回吐可见文本（如 think 标签尾部），
+      // 此时 textStarted=true 但工具分支只对工具项发 content_block_stop，文本块未闭合，
+      // 导致下游按 start/stop 配对的渲染器失配。这里补发文本块 stop。
+      if (textStarted) {
+        yield { type: 'content_block_stop', data: null }
+        textStarted = false
+      }
       for (const key of toolOrder) {
         const call = toolCalls.get(key)
         if (!call || !call.name) continue

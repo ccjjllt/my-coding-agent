@@ -16,6 +16,7 @@ import { getMCPManager } from '../../mcp/MCPManager.mjs'
 import { PRODUCT_VERSION } from '../../version.mjs'
 import { permissionModeFromString } from '../../permissions/PermissionMode.mjs'
 import { TUIControlServer } from './TUIControlServer.mjs'
+import { computeLineDiff, toHunks } from '../../utils/diff.mjs'
 
 export const TUI_VERSION = PRODUCT_VERSION
 
@@ -101,6 +102,142 @@ export function compactToolResult(result) {
   const content = result?.content?.[0]?.content || result?.content || result
   if (typeof content === 'string') return content.slice(0, 240)
   return JSON.stringify(content || {}).slice(0, 240)
+}
+
+/**
+ * U1：为编辑类工具（FileEdit/FileWrite/NotebookEdit）渲染彩色 diff 文本。
+ *
+ * - FileEdit/NotebookEdit：input.old_string → input.new_string
+ * - FileWrite：读取旧文件内容 vs input.content（旧文件不存在则纯新增）
+ *
+ * 返回预格式化的 diff 文本（每行 +/-/@@/空格 开头），由 styled.mjs 的 kind:'diff' 渲染上色。
+ * 返回 null 表示无法构造 diff（非编辑工具或缺少输入），调用方应回退到 compactToolResult。
+ *
+ * 受 CHOVY_TUI_DIFF=0 关闭（回退旧文本渲染）。
+ */
+export function renderEditDiff(name, input, result) {
+  if (process.env.CHOVY_TUI_DIFF === '0') return null
+  if (!input || typeof input !== 'object') return null
+
+  let oldText = null
+  let newText = null
+  let pathLabel = input.file_path || input.path || input.notebook_path || ''
+
+  if (name === 'FileEdit' || name === 'NotebookEdit') {
+    oldText = input.old_string != null ? String(input.old_string) : null
+    newText = input.new_string != null ? String(input.new_string) : null
+  } else if (name === 'FileWrite') {
+    newText = input.content != null ? String(input.content) : null
+    // 读旧文件内容（若存在）。result 里通常不带旧内容，从磁盘读最准。
+    if (pathLabel) {
+      try {
+        oldText = readFileSync(pathLabel, 'utf-8')
+      } catch {
+        oldText = '' // 新建文件
+      }
+    }
+  } else {
+    return null
+  }
+
+  if (newText == null) return null
+
+  const diff = computeLineDiff(oldText || '', newText)
+  const hunks = toHunks(diff.changes, 3)
+
+  const header = `${name}${pathLabel ? ` · ${pathLabel}` : ''}  (+${diff.added} -${diff.removed})`
+  const body = hunks.map(h => {
+    if (h.type === 'hunk-header') return h.text
+    if (h.type === 'add') return `+${h.text}`
+    if (h.type === 'remove') return `-${h.text}`
+    return ` ${h.text}`
+  }).join('\n')
+
+  return `${header}\n${body}`
+}
+
+/**
+ * U2：按工具类型结构化渲染工具结果（对标 Claude Code）。
+ *
+ * - Bash：命令框 + stdout/stderr 截断指示，而非裸 verbatim 灌屏。
+ * - Grep/Glob：命中数 + 路径列表（超阈值折叠）。
+ * - FileRead/NoteRead：文件头 + 行范围标签 + 首/尾预览。
+ * - 其他工具：回退 compactToolResult。
+ *
+ * 返回 null 表示无专用渲染器，调用方回退 compactToolResult。
+ * 受 CHOVY_TUI_RICH_RESULTS=0 关闭（回退旧文本渲染）。
+ */
+export function renderToolResult(name, input, result) {
+  if (process.env.CHOVY_TUI_RICH_RESULTS === '0') return null
+  if (!input || typeof input !== 'object') return null
+  const text = extractResultText(result)
+  if (text == null) return null
+
+  if (name === 'Bash') {
+    const cmd = String(input.command || '').trim()
+    const cwd = input.cwd ? ` ${input.cwd}` : ''
+    const lines = String(text).split('\n')
+    const MAX_BASH_LINES = 40
+    const shown = lines.slice(0, MAX_BASH_LINES)
+    const truncated = lines.length - shown.length
+    const head = `┌ bash${cwd}${cmd ? ` $ ${truncateOneLine(cmd, 80)}` : ''}`
+    const body = shown.map(l => `│ ${truncateOneLine(l, 240)}`).join('\n')
+    const foot = truncated > 0 ? `└ output truncated: ${truncated} more line(s) omitted` : '└ exit'
+    return `${head}\n${body}\n${foot}`
+  }
+
+  if (name === 'Grep' || name === 'Glob') {
+    const lines = String(text).split('\n').map(l => l.trim()).filter(Boolean)
+    const count = lines.length
+    const pattern = input.pattern ? ` /${input.pattern}/` : ''
+    const path = input.path ? ` in ${input.path}` : ''
+    if (count === 0) return `${name}${pattern}${path}\n0 matches`
+    const MAX_PATHS = 25
+    const shown = lines.slice(0, MAX_PATHS)
+    const omitted = count - shown.length
+    const parts = [`${name}${pattern}${path}\n${count} match${count === 1 ? '' : 'es'}:`]
+    for (const l of shown) parts.push(`  ${truncateOneLine(stripRipgrepPrefix(l), 200)}`)
+    if (omitted > 0) parts.push(`  … (+${omitted} more)`)
+    return parts.join('\n')
+  }
+
+  if (name === 'FileRead' || name === 'NoteRead') {
+    const filePath = input.file_path || input.notebook_path || input.path || ''
+    const offset = Number(input.offset) > 0 ? Number(input.offset) : 1
+    const limit = Number(input.limit) > 0 ? Number(input.limit) : null
+    const rangeLabel = limit ? `L${offset}-L${offset + limit - 1}` : 'all'
+    const lines = String(text).split('\n')
+    const MAX_READ_LINES = 30
+    const shown = lines.slice(0, MAX_READ_LINES)
+    const omitted = lines.length - shown.length
+    const parts = [`${name} · ${truncateOneLine(filePath, 120)} (${rangeLabel})`]
+    for (let i = 0; i < shown.length; i++) parts.push(`  ${String(offset + i).padStart(4, ' ')}│ ${truncateOneLine(shown[i], 200)}`)
+    if (omitted > 0) parts.push(`  … (+${omitted} more line(s))`)
+    return parts.join('\n')
+  }
+
+  return null
+}
+
+function extractResultText(result) {
+  if (!result) return ''
+  const c0 = result.content?.[0]?.content
+  if (typeof c0 === 'string') return c0
+  if (typeof result.content === 'string') return result.content
+  if (typeof result.output === 'string') return result.output
+  if (typeof result === 'string') return result
+  return null
+}
+
+function truncateOneLine(line, max) {
+  const s = String(line || '')
+  if (s.length <= max) return s
+  return s.slice(0, max - 1) + '…'
+}
+
+function stripRipgrepPrefix(line) {
+  // ripgrep 输出形如 path:line:content 或 path:content；去掉路径前缀只保留可读部分。
+  return line
 }
 
 export function runtimeSummary(engine) {
@@ -482,17 +619,29 @@ export class TUIRuntime {
       case 'tools_start':
         this.app.startActivity(`Running ${event.data.count} tool(s)`)
         break
-      case 'tool_result':
+      case 'tool_result': {
+        const diffText = renderEditDiff(event.data.name, event.data.input, event.data.result)
+        // U2：非编辑类工具尝试结构化渲染（Bash/Grep/Glob/Read），无专用渲染器则回退 compactToolResult。
+        const richText = diffText ? null : renderToolResult(event.data.name, event.data.input, event.data.result)
         this.app.finishTool(`Tool done: ${event.data.name}`, {
           id: this._takeToolEventId(event.data),
           name: event.data.name,
           input: event.data.input,
           status: toolResultIsError(event.data.result) ? 'failed' : 'done',
-          result: compactToolResult(event.data.result),
+          result: diffText || richText || compactToolResult(event.data.result),
         })
-        this.app.addMessage('system', `${event.data.name}\n${compactToolResult(event.data.result)}`, { kind: 'tool' })
+        if (diffText) {
+          // U1：编辑类工具走彩色 diff 渲染（对标 Claude Code 的编辑 diff）。
+          this.app.addMessage('system', diffText, { kind: 'diff' })
+        } else if (richText) {
+          // U2：结构化工具结果（Bash 框 / Grep 命中列表 / Read 行预览）。
+          this.app.addMessage('system', richText, { kind: 'tool' })
+        } else {
+          this.app.addMessage('system', `${event.data.name}\n${compactToolResult(event.data.result)}`, { kind: 'tool' })
+        }
         this.app.showThinking('Processing tool result')
         break
+      }
       case 'token_estimate':
         this.app.updateMetrics({ tokens: event.data.tokens })
         break

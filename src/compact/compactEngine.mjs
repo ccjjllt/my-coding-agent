@@ -100,6 +100,21 @@ export async function compactConversation(messages, summarizeFn, options = {}) {
       summary = truncateToEstimatedTokens(summary, MAX_SUMMARY_TOKENS)
     }
 
+    // Q1 修复：空摘要（模型只回 think 标签/流被中断）必须视作失败，否则
+    // recordCompactSuccess 会抵消 _autoCompact 里的失败计数，导致熔断器永远
+    // 不跳闸、主循环因 tokenCount 未变而无限 continue 烧 API。
+    if (!String(summary).trim()) {
+      recordCompactFailure(autoCompactState)
+      return {
+        messages,
+        summary: '',
+        tokensBefore,
+        tokensAfter: tokensBefore,
+        freed: 0,
+        error: 'empty_summary',
+      }
+    }
+
     recordCompactSuccess(autoCompactState)
   } catch (err) {
     recordCompactFailure(autoCompactState)
@@ -161,7 +176,12 @@ export function partialCompact(messages, maxResultTokens = 10_000) {
       content: msg.content.map(block => {
         if (block.type !== 'tool_result') return block
 
-        const content = typeof block.content === 'string' ? block.content : JSON.stringify(block.content)
+        // P2-T1 修复：tool_result.content 可能是 Anthropic 规范的 content block 数组
+        //（含 image/document），此前用 JSON.stringify 统一转字符串再截断会破坏数组形态，
+        // 重放下游假设数组形态的代码会静默丢图片/pdf。仅对字符串态截断，数组态原样保留。
+        if (typeof block.content !== 'string') return block
+
+        const content = block.content
         const tokens = estimateTokens(content)
 
         if (tokens <= maxResultTokens) return block

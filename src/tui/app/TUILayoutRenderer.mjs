@@ -47,7 +47,12 @@ export class TUILayoutRenderer {
     const session = app.sessionId ? app.sessionId.slice(0, 8) : 'new'
     const ctx = app.metrics.contextPercent || 0
     const tokens = app.metrics.tokens || 0
-    const statusText = app.model + ' ' + provider + ' ' + app.mode + ' ' + app.permissionMode + ' ctx:' + ctx + '% tok:' + tokens + ' s:' + session
+    const cost = Number(app.metrics.costUSD || 0)
+    // U3：状态栏显示 cost，对标 Claude Code 的实时成本可见。
+    // cost<$0.10 时显示 4 位小数避免小额成本抖动到 $0.00/$0.01；否则 2 位小数。
+    const costDigits = cost > 0 && cost < 0.1 ? cost.toFixed(4) : cost.toFixed(2)
+    const costStr = String.fromCharCode(36) + costDigits
+    const statusText = app.model + ' ' + provider + ' ' + app.mode + ' ' + app.permissionMode + ' ctx:' + ctx + '% tok:' + tokens + ' cost:' + costStr + ' s:' + session
     const status = Style.TEXT_DIM + truncateVisible(statusText, width) + Style.RESET
 
     const rows = [brand, status, this.rule(width)]

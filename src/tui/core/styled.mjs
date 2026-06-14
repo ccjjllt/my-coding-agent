@@ -3,6 +3,7 @@
 // ============================================================
 
 import { Component } from './index.mjs'
+import { renderMarkdown, markdownEnabled } from './markdown.mjs'
 
 export const Style = {
   TEXT_HIGHLIGHT: '\x1b[96m',
@@ -279,8 +280,34 @@ export class Message extends Component {
     const prefix = this.kind ? ` ${Style.TEXT_DIM}[${this.kind}]${Style.RESET}` : ''
     const width = Math.max(40, (this.bounds.width || process.stdout.columns || 80) - 4)
     const lines = [`${roleStyle}${icon} ${roleName}${Style.RESET}${prefix}`]
-    for (const line of wrapText(this.content, width, { indent: '  ' })) {
-      lines.push(`  ${line}`)
+
+    // U1 修复：编辑类工具（FileEdit/FileWrite/NotebookEdit）走彩色 diff 渲染。
+    // content 是预格式化的 diff 文本（每行 + 新增 / - 删除 / @@ hunk 头 / 空格 context）。
+    // 不做 wrapText（保持 diff 对齐），按行着色。
+    if (this.kind === 'diff') {
+      for (const rawLine of String(this.content || '').split('\n')) {
+        if (rawLine.startsWith('@@')) {
+          lines.push(`  ${Style.TEXT_DIM_BOLD}${rawLine}${Style.RESET}`)
+        } else if (rawLine.startsWith('+')) {
+          lines.push(`  ${Style.TEXT_SUCCESS}${rawLine}${Style.RESET}`)
+        } else if (rawLine.startsWith('-')) {
+          lines.push(`  ${Style.TEXT_DANGER}${rawLine}${Style.RESET}`)
+        } else {
+          lines.push(`  ${Style.TEXT_DIM}${rawLine}${Style.RESET}`)
+        }
+      }
+    } else if (!isUser && !isSystem && markdownEnabled() && String(this.content || '').trim()) {
+      // U4：助手消息走最小 markdown 渲染（标题/列表/粗体/代码围栏/行内代码），对标 Claude Code。
+      // kind 为 'tool'（U2 结构化结果）或 'streaming' 时已是预格式化文本，不走 markdown。
+      if (this.kind === 'tool' || this.kind === 'streaming') {
+        for (const line of wrapText(this.content, width, { indent: '  ' })) lines.push(`  ${line}`)
+      } else {
+        for (const mdLine of renderMarkdown(this.content)) lines.push(`  ${mdLine}`)
+      }
+    } else {
+      for (const line of wrapText(this.content, width, { indent: '  ' })) {
+        lines.push(`  ${line}`)
+      }
     }
     const meta = []
     if (this.model) meta.push(this.model)

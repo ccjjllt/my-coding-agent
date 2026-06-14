@@ -30,10 +30,11 @@ import { readChovyProjectInstructions, getGitStatus, getModelInfo } from '../sys
 import { runTools } from '../services/tool-orchestration.mjs'
 import { PermissionContext } from '../services/permission.mjs'
 import { recordUsage, recordAPIDuration, getCostSummary, formatCostSummary } from '../cost/costTracker.mjs'
-import { shouldAutoCompact, calculateTokenWarningState, getAutoCompactThresholds, createAutoCompactState } from '../compact/autoCompact.mjs'
+import { shouldAutoCompact, calculateTokenWarningState, getAutoCompactThresholds, createAutoCompactState, resetCircuitBreaker, getCircuitBreakerStatus } from '../compact/autoCompact.mjs'
 import { getContextWindowForModel } from '../compact/contextWindows.mjs'
 import { compactConversation, partialCompact } from '../compact/compactEngine.mjs'
 import { shouldPrecipitate, precipitateToMemory } from '../compact/hierarchicalCompact.mjs'
+import { capturePatternsFromWrite, buildPatternContext, patternRecallEnabled } from '../memory/PatternRecall.mjs'
 import { getEventBus } from '../bus/index.mjs'
 import { getGlobalState } from '../state/index.mjs'
 import { getCommandHistory } from '../history/index.mjs'
@@ -369,6 +370,24 @@ export class QueryEngine {
       }
     }
 
+    // 创新功能：跨会话代码模式自动复用。
+    // 把与当前用户任务相关的"已验证代码模式"注入 system prompt，让 LLM 复用项目既有约定。
+    // 独立提取用户文本（不依赖上面 recall 块内的局部变量，避免作用域问题）。
+    const lastUserForPattern = (this.messages || []).slice().reverse().find(m => m && m.role === 'user')
+    const patternUserText = lastUserForPattern && lastUserForPattern.content
+      ? (Array.isArray(lastUserForPattern.content)
+          ? lastUserForPattern.content.map(b => (b && b.text) ? b.text : '').join(' ')
+          : (typeof lastUserForPattern.content === 'string' ? lastUserForPattern.content : ''))
+      : ''
+    if (patternUserText && patternUserText.length >= 4) {
+      try {
+        const patternBlock = await buildPatternContext(patternUserText.slice(0, 300), this.cwd, { limit: 3 })
+        if (patternBlock) prompt = prompt + '\n\n' + patternBlock
+      } catch (err) {
+        this.eventBus.publish('memory:recall:error', memoryErrorData('pattern-recall', this.cwd, err))
+      }
+    }
+
     this._systemPrompt = prompt
     return prompt
   }
@@ -452,7 +471,14 @@ export class QueryEngine {
             freed: currentTokens - tokenCountWithEstimation(this.getNormalizedMessages()),
           }}
         } else {
-          yield { type: 'compact_failed', data: {} }
+          // Q1 修复：压缩失败（含空摘要）时，若熔断器已禁用则退出主循环，
+          // 避免空摘要/持续失败导致无限 continue 烧 API。
+          const breaker = getCircuitBreakerStatus(this._autoCompactState)
+          yield { type: 'compact_failed', data: { reason: breaker.disabled ? 'circuit_breaker' : 'failed' } }
+          if (breaker.disabled) {
+            // 熔断：token 仍超阈值但无法压缩，停止本轮避免死循环。
+            return
+          }
         }
         continue
       }
@@ -580,6 +606,10 @@ export class QueryEngine {
         if (event.type === 'tool_result') {
           this.messages.push(event.data.message)
           yield { type: 'tool_result', data: { id: event.data.block.id, name: event.data.block.name, input: event.data.block.input, result: event.data.message } }
+          // 创新功能：跨会话代码模式自动复用。
+          // 成功的文件写入后，异步抽取可复用代码模式存入记忆（不阻塞主循环），
+          // 后续会话经 PatternRecallTool / buildPatternContext 召回建议给 LLM。
+          this._maybeCapturePattern(event.data.block.name, event.data.block.input)
         }
       }
 
@@ -625,6 +655,9 @@ export class QueryEngine {
 
       const result = await compactConversation(messages, summarizeFn, { keepTurns, autoCompactState: this._autoCompactState })
 
+      // Q1 修复：compactConversation 现在统一记录熔断状态——
+      // 抛错记 failure、空摘要记 failure（error:'empty_summary'）、有摘要记 success。
+      // 此处仅按结果决定是否应用压缩，不再重复计数（避免 success/failure 互相抵消导致熔断器永不跳闸）。
       if (result.error || !String(result.summary || '').trim()) return false
 
       this.compactSummary = this.compactSummary
@@ -697,6 +730,31 @@ export class QueryEngine {
     this._systemPrompt = null
     this.eventBus.publish('memory:context:invalidated', { cwd: this.cwd, sessionId: this.sessionId, reason })
     this._maybeTriggerSelfEvolution(reason)
+  }
+
+  /**
+   * 创新功能：跨会话代码模式自动复用。
+   * 成功的文件写入后，异步抽取可复用代码模式存入记忆。不阻塞主循环、不抛错。
+   */
+  _maybeCapturePattern(toolName, input) {
+    if (!patternRecallEnabled()) return
+    if (!input || typeof input !== 'object') return
+    let content = null
+    let filePath = input.file_path || input.path || input.notebook_path || ''
+    if (toolName === 'FileWrite' || toolName === 'NoteWrite') {
+      content = input.content
+    } else if (toolName === 'FileEdit' || toolName === 'NotebookEdit') {
+      content = input.new_string
+    } else {
+      return
+    }
+    if (!content || String(content).trim().length < 50) return
+    // fire-and-forget；失败仅发事件，不影响主循环。
+    capturePatternsFromWrite(content, filePath, this.cwd).then(n => {
+      if (n > 0) {
+        this.eventBus.publish('pattern:captured', { cwd: this.cwd, sessionId: this.sessionId, count: n, filePath })
+      }
+    }).catch(() => {})
   }
 
   async _saveCheckpoint(reason = 'turn') {
@@ -885,6 +943,8 @@ export class QueryEngine {
     }
     this._compactCount = 0
     this._lastUsage = null
+    // Q2 修复：清空会话时复位自动压缩熔断器，避免一次抖动永久禁用压缩。
+    resetCircuitBreaker(this._autoCompactState)
   }
 
   /**
