@@ -71,6 +71,44 @@ describe('MemoryStore', () => {
     assert.ok(mem.lastAccessed)
   })
 
+  it('P1.4: recordAccessBatch 单次 UPDATE 批量递增多条记忆的访问计数', () => {
+    const id1 = store.create({ category: 'fact', content: 'batch A', projectHash: null, sessionId: 's1' })
+    const id2 = store.create({ category: 'fact', content: 'batch B', projectHash: null, sessionId: 's1' })
+    const id3 = store.create({ category: 'fact', content: 'batch C', projectHash: null, sessionId: 's1' })
+
+    // 批量记录访问 [id1, id2, id3]（SQL IN 去重，每个 id +1）
+    store.recordAccessBatch([id1, id2, id3])
+
+    assert.equal(store.get(id1).accessCount, 1)
+    assert.equal(store.get(id2).accessCount, 1)
+    assert.equal(store.get(id3).accessCount, 1)
+
+    // 再批量一次，验证累计 +1
+    store.recordAccessBatch([id1, id2])
+    assert.equal(store.get(id1).accessCount, 2)
+    assert.equal(store.get(id2).accessCount, 2)
+    assert.equal(store.get(id3).accessCount, 1)
+  })
+
+  it('P1.4: recordAccessBatch 对空/非法输入安全（不抛错）', () => {
+    store.recordAccessBatch([])
+    store.recordAccessBatch(null)
+    store.recordAccessBatch([-1, 'bad', NaN, undefined])
+    // 不抛错即通过
+  })
+
+  it('P1.4: recordAccessBatch 超过单批上限时分批执行（>500 条）', () => {
+    const ids = []
+    for (let i = 0; i < 550; i++) {
+      ids.push(store.create({ category: 'fact', content: `bulk ${i}`, projectHash: null, sessionId: 's1' }))
+    }
+    store.recordAccessBatch(ids)
+    // 抽样验证：首、中、尾都被递增
+    assert.equal(store.get(ids[0]).accessCount, 1)
+    assert.equal(store.get(ids[275]).accessCount, 1)
+    assert.equal(store.get(ids[549]).accessCount, 1)
+  })
+
   it('deletes a memory', () => {
     const id = store.create({ category: 'fact', content: 'Delete me', projectHash: null, sessionId: 's1' })
     store.delete(id)

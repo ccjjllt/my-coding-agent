@@ -52,6 +52,35 @@ test('B1: pool isolates per-item errors (no batch poison)', async () => {
   assert.equal(results[2], 30)
 })
 
+// ---------- P1.8：Coordinator 解包 pool __poolError 信封 ----------
+
+test('P1.8: _runConcurrent 解包 __poolError 信封为失败结果（不静默丢错）', async () => {
+  const dir = join(tmpdir(), `chovy-p18-pool-${Date.now()}`)
+  mkdirSync(join(dir, '.chovy', 'memory', 'registry'), { recursive: true })
+  const registry = new ActorRegistry(join(dir, '.chovy', 'memory', 'registry'))
+  try {
+    const c = new Coordinator({
+      cwd: dir,
+      sessionId: 'ses-p18-pool',
+      baseDir: join(dir, '.chovy', 'memory'),
+      registry,
+      // _runOne 抛错（模拟 pool 包成 __poolError 的场景）
+      runAgentImpl: async function* () { throw new Error('worker exploded') },
+    })
+    const items = [{ index: 0, task: { agentType: 'general-purpose', prompt: 'x', readOnly: true } }]
+    const results = await c._runConcurrent(items, 2)
+    // 不应有 __poolError 信封泄漏；应是 {index, result} 形态
+    assert.equal(results.length, 1)
+    assert.ok(!results[0].__poolError, '__poolError 信封应被解包')
+    assert.equal(results[0].index, 0)
+    assert.ok(results[0].result, '应产出失败结果对象')
+    assert.equal(results[0].result.status, 'failed', '失败结果 status=failed')
+  } finally {
+    // Windows 下 better-sqlite3 句柄可能延迟释放，rmSync 用 force 容错
+    try { rmSync(dir, { recursive: true, force: true }) } catch {}
+  }
+})
+
 // ---------- B8：readOnly 工具集 clamp ----------
 
 test('B8: readOnly task with general-purpose agent gets clamped toolset', async () => {

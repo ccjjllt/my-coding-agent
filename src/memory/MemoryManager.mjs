@@ -109,6 +109,9 @@ export class MemoryManager {
 
   async loadContext(projectPath) {
     const parts = []
+    // P1.4：收集待记录访问的 id，循环结束后批量 recordAccessBatch，
+    // 把 N 次 UPDATE 压成 1 次（此前每条记忆单独 recordAccess）。
+    const accessedIds = []
 
     // Global memories
     const globals = this.store.getGlobal()
@@ -117,7 +120,7 @@ export class MemoryManager {
       parts.push('### User Preferences')
       for (const m of globals) {
         parts.push(`- [${m.category}] ${m.content}`)
-        this.store.recordAccess(m.id)
+        accessedIds.push(m.id)
       }
     }
 
@@ -144,7 +147,7 @@ export class MemoryManager {
         parts.push('### Project Context')
         for (const m of projectMems) {
           parts.push(`- [${m.category}] ${m.content}`)
-          this.store.recordAccess(m.id)
+          accessedIds.push(m.id)
         }
       }
 
@@ -171,6 +174,9 @@ export class MemoryManager {
     }
 
     const full = parts.join('\n')
+
+    // P1.4：批量记录访问（N 条记忆 1 次 UPDATE，替代此前 N 次单独 recordAccess）。
+    this.store.recordAccessBatch(accessedIds)
 
     // C5：UTF-8 安全截断（此前 slice(0,maxChars) 会劈开 CJK/emoji）。
     const maxChars = TOKEN_BUDGET * 4

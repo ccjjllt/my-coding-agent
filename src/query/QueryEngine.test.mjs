@@ -95,21 +95,84 @@ describe('QueryEngine maintenance hooks', () => {
     }
   })
 
-  it('invalidates persistent memory context after turn maintenance', async () => {
-    const engine = makeEngine({ sessionId: 'ses-memory-invalidate' })
+  it('P1.3: memory context is TTL-cached across turns (not invalidated every turn)', async () => {
+    const engine = makeEngine({ sessionId: 'ses-memory-ttl' })
     engine._memoryContext = 'stale project memory'
     engine._systemPrompt = 'stale prompt'
     engine.messages.push(createUserMessage('Remember this architecture decision.'))
     engine.stats.turnCount = 1
+    engine._memoryContextAge = 0
+    engine._memoryContextTtl = 5
 
-    await engine._afterTurnMaintenance('memory-write')
+    // 第一轮维护：_memoryContext 应被保留（TTL 内），_systemPrompt 每轮失效
+    await engine._afterTurnMaintenance('turn')
+    assert.equal(engine._memoryContext, 'stale project memory', 'TTL 内 _memoryContext 应保留')
+    assert.equal(engine._systemPrompt, null, '_systemPrompt 每轮失效')
 
-    assert.equal(engine._memoryContext, undefined)
-    assert.equal(engine._systemPrompt, null)
-    const events = bus.getEventLog('memory:context:invalidated')
-    assert.equal(events.length, 1)
-    assert.equal(events[0].data.sessionId, 'ses-memory-invalidate')
-    assert.equal(events[0].data.reason, 'memory-write')
+    // invalidateMemoryContext() 强制立即失效（MemoryWrite/dream/distill 写入后调用）
+    engine.invalidateMemoryContext()
+    assert.equal(engine._memoryContext, undefined, 'invalidateMemoryContext 立即失效')
+    assert.equal(engine._memoryContextAge, 0)
+  })
+
+  it('P1.3: memory context TTL 到期后重读（_afterTurnMaintenance 累积 age）', async () => {
+    const engine = makeEngine({ sessionId: 'ses-memory-expire' })
+    engine._memoryContext = 'cached memory'
+    engine._memoryContextAge = 5 // 已达 ttl(5)，下次维护 age→6 > 5 触发失效
+    engine._memoryContextTtl = 5
+    engine.messages.push(createUserMessage('next turn'))
+    engine.stats.turnCount = 1
+
+    await engine._afterTurnMaintenance('turn')
+    // age 从 5→6，超过 ttl(5)，应失效
+    assert.equal(engine._memoryContext, undefined, 'TTL 到期后 _memoryContext 失效')
+  })
+
+  it('P1.3: recall LRU cache 命中时复用，未命中时写入', async () => {
+    const engine = makeEngine({ sessionId: 'ses-recall-cache' })
+    const memDir = join(dir, '.chovy', 'memory')
+
+    // 首次查询：未命中，返回 undefined
+    const miss = await engine._recallCacheGet('how to handle errors', memDir)
+    assert.equal(miss, undefined, '首次查询未命中')
+
+    // 写入缓存
+    const cached = [{ header: { filename: 'errors.md' }, content: 'error handling rules' }]
+    await engine._recallCacheSet('how to handle errors', memDir, cached)
+
+    // 再次查询同一文本：命中，返回缓存值
+    const hit = await engine._recallCacheGet('how to handle errors', memDir)
+    assert.deepEqual(hit, cached, '同查询命中缓存')
+
+    // 不同查询：未命中
+    const miss2 = await engine._recallCacheGet('database setup', memDir)
+    assert.equal(miss2, undefined, '不同查询未命中')
+  })
+
+  it('P1.3: recall cache 容量淘汰最旧条目（LRU）', async () => {
+    const engine = makeEngine({ sessionId: 'ses-recall-lru' })
+    engine._recallCacheMaxSize = 2 // 小容量便于测试
+    const memDir = join(dir, '.chovy', 'memory')
+
+    await engine._recallCacheSet('query-a', memDir, 'a')
+    await engine._recallCacheSet('query-b', memDir, 'b')
+    // 命中 a，把 a 挪到最新
+    await engine._recallCacheGet('query-a', memDir)
+    // 插入 c，应淘汰最旧的 b（而非 a，因为 a 刚被命中）
+    await engine._recallCacheSet('query-c', memDir, 'c')
+
+    assert.notEqual(await engine._recallCacheGet('query-a', memDir), undefined, 'a 仍存在（刚命中）')
+    assert.notEqual(await engine._recallCacheGet('query-c', memDir), undefined, 'c 存在')
+    assert.equal(await engine._recallCacheGet('query-b', memDir), undefined, 'b 被淘汰（最旧未用）')
+  })
+
+  it('P1.3: _getRecallLlm 引擎级单例（重复调用返回同一实例或 null）', () => {
+    const engine = makeEngine({ sessionId: 'ses-llm-singleton' })
+    const a = engine._getRecallLlm()
+    const b = engine._getRecallLlm()
+    // 两次调用返回相同结果（同实例或同为 null），不会重复初始化
+    assert.equal(a, b, '重复调用返回同一引用')
+    assert.equal(engine._recallLlmInit, true, '初始化标记已置位')
   })
 
   it('schedules automatic Dream and Distill on configured turn intervals', () => {

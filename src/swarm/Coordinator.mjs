@@ -250,7 +250,57 @@ export class Coordinator {
       }
       return { index: item.index, result: await this._runOne(item.task) }
     }, limit, this.signal || undefined)
-    return results
+    // P1.8：workerPool 把 fn 抛错包成 {__poolError:true, error}（无 index/result 字段）。
+    // 此前 _runConcurrent 直接返回这些信封，调用方 for(const {index,result} of results)
+    // 会解构出 undefined，静默丢错。现在显式检测信封并把错误转为 worker 失败结果。
+    return results.map((entry, i) => {
+      if (entry && entry.__poolError) {
+        const item = items[i]
+        return {
+          index: item?.index ?? i,
+          // 复用 _definitionErrorResult 产出统一的失败结果结构（含 notification + 事件）
+          result: this._definitionErrorResult(item?.task || {}, entry.error),
+        }
+      }
+      return entry
+    })
+  }
+
+  /**
+   * P1.8：消费一个 worker agent 的事件流，把输出累积进 acc。
+   * 此前 try 块与 retry 块各自内联了一份事件 switch（text_delta/tool_use_start/
+   * tool_result/agent_error/agent_complete/aborted），是明显的复制粘贴。
+   * 抽取为单一方法，消除重复，保证两条路径行为一致。
+   *
+   * @param {object} runOpts - 传给 _runAgent 的参数
+   * @param {{output:string, toolCalls:number, error:null|string, status:string}} acc - 累加器（原地修改）
+   * @param {(text:string)=>Promise<void>} appendTranscript - transcript 追加函数
+   */
+  async _consumeWorkerEvents(runOpts, acc, appendTranscript) {
+    for await (const ev of this._runAgent(runOpts)) {
+      if (ev.type === 'aborted') {
+        acc.error = ev.data?.reason || abortReason(this.signal)
+        acc.status = 'cancelled'
+        break
+      }
+      if (ev.type === 'text_delta') {
+        acc.output += ev.data.text
+        await appendTranscript(ev.data.text)
+      } else if (ev.type === 'tool_use_start') {
+        acc.toolCalls++
+        await appendTranscript(`\n\n[tool_use: ${ev.data.name || ''}]\n`)
+      } else if (ev.type === 'tool_result') {
+        const t = (ev.data?.output || ev.data?.result || '').toString()
+        await appendTranscript(`\n[tool_result] ${truncate(t, 800)}\n`)
+      } else if (ev.type === 'agent_error') {
+        acc.error = ev.data.error
+        acc.status = 'failed'
+        break
+      } else if (ev.type === 'agent_complete') {
+        acc.status = 'completed'
+        break
+      }
+    }
   }
 
   /**
@@ -372,7 +422,8 @@ export class Coordinator {
       // 保证 resolveAgentRuntime 在 inherit 模式下也能拿到正确模型。
       const taskModel = task.model || this.model || undefined
       const taskProviderKey = task.providerKey || this.providerKey || undefined
-      for await (const ev of this._runAgent({
+      const acc = { output: '', toolCalls: 0, error: null, status: 'completed' }
+      await this._consumeWorkerEvents({
         prompt: task.prompt,
         agentDef: effectiveAgentDef,
         cwd: this.cwd,
@@ -383,30 +434,11 @@ export class Coordinator {
         config: this.runtimeConfig,
         signal: this.signal || undefined,
         permissionCtx: this.permissionCtx || undefined,
-      })) {
-        if (ev.type === 'aborted') {
-          error = ev.data?.reason || abortReason(this.signal)
-          status = 'cancelled'
-          break
-        }
-        if (ev.type === 'text_delta') {
-          output += ev.data.text
-          await appendTranscript(ev.data.text)
-        } else if (ev.type === 'tool_use_start') {
-          toolCalls++
-          await appendTranscript(`\n\n[tool_use: ${ev.data.name || ''}]\n`)
-        } else if (ev.type === 'tool_result') {
-          const t = (ev.data?.output || ev.data?.result || '').toString()
-          await appendTranscript(`\n[tool_result] ${truncate(t, 800)}\n`)
-        } else if (ev.type === 'agent_error') {
-          error = ev.data.error
-          status = 'failed'
-          break
-        } else if (ev.type === 'agent_complete') {
-          status = 'completed'
-          break
-        }
-      }
+      }, acc, appendTranscript)
+      output = acc.output
+      toolCalls = acc.toolCalls
+      error = acc.error
+      status = acc.status
     } catch (err) {
       error = err.message
       status = 'failed'
@@ -426,15 +458,12 @@ export class Coordinator {
             fallbackModel,
             error,
           })
-          // 用相邻档模型重跑一次
+          // P1.8：用相邻档模型重跑一次（复用 _consumeWorkerEvents，消除重复的事件 switch）
           try {
-            output = ''
-            toolCalls = 0
-            error = null
-            status = 'completed'
-            const retryTask = { ...task, model: fallbackModel, __retried: true }
             const retryDef = { ...effectiveAgentDef, model: fallbackModel }
-            for await (const ev of this._runAgent({
+            const retryTask = { ...task, model: fallbackModel, __retried: true }
+            const acc = { output: '', toolCalls: 0, error: null, status: 'completed' }
+            await this._consumeWorkerEvents({
               prompt: retryTask.prompt,
               agentDef: retryDef,
               cwd: this.cwd,
@@ -445,14 +474,11 @@ export class Coordinator {
               config: this.runtimeConfig,
               signal: this.signal || undefined,
               permissionCtx: this.permissionCtx || undefined,
-            })) {
-              if (ev.type === 'aborted') { status = 'cancelled'; error = abortReason(this.signal); break }
-              if (ev.type === 'text_delta') { output += ev.data.text; await appendTranscript(ev.data.text) }
-              else if (ev.type === 'tool_use_start') { toolCalls++; await appendTranscript(`\n\n[tool_use: ${ev.data.name || ''}]\n`) }
-              else if (ev.type === 'tool_result') { const t = (ev.data?.output || ev.data?.result || '').toString(); await appendTranscript(`\n[tool_result] ${truncate(t, 800)}\n`) }
-              else if (ev.type === 'agent_error') { status = 'failed'; error = ev.data.error; break }
-              else if (ev.type === 'agent_complete') { status = 'completed'; break }
-            }
+            }, acc, appendTranscript)
+            output = acc.output
+            toolCalls = acc.toolCalls
+            error = acc.error
+            status = acc.status
             if (status === 'completed') {
               // 重试成功：追加 transcript 标记，跳出错误处理
               await appendTranscript(`\n\n[recovered via fallback model: ${fallbackModel}]\n`)

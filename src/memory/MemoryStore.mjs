@@ -281,6 +281,29 @@ export class MemoryStore {
     `).run(id)
   }
 
+  /**
+   * P1.4：批量记录访问。此前 loadContext 对每条召回的记忆单独调用 recordAccess，
+   * N 条记忆 = N 次 UPDATE（每次都走 better-sqlite3 同步 prepare+run）。
+   * 现在合并为单条 `UPDATE ... WHERE id IN (...)`，把 N 次往返压成 1 次。
+   * @param {number[]} ids
+   */
+  recordAccessBatch(ids) {
+    if (!Array.isArray(ids) || ids.length === 0) return
+    // 防注入：只接受数字 id，分批避免 SQLite 变量数上限（SQLITE_MAX_VARIABLE_NUMBER，通常 999/32766）
+    const safeIds = ids.filter(id => Number.isFinite(id) && id > 0)
+    if (safeIds.length === 0) return
+    const BATCH = 500
+    for (let i = 0; i < safeIds.length; i += BATCH) {
+      const chunk = safeIds.slice(i, i + BATCH)
+      const placeholders = chunk.map(() => '?').join(',')
+      this.db.prepare(`
+        UPDATE memories
+        SET access_count = access_count + 1, last_accessed = CURRENT_TIMESTAMP
+        WHERE id IN (${placeholders})
+      `).run(...chunk)
+    }
+  }
+
   delete(id) {
     this.db.prepare('DELETE FROM memories WHERE id = ?').run(id)
   }

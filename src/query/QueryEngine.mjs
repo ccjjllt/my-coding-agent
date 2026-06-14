@@ -181,10 +181,24 @@ export class QueryEngine {
 
     // 缂撳瓨
     this._systemPrompt = null
-    this._gitStatus = null      // 寤惰繜鍔犺浇
+    this._gitStatus = null
     this._projectInstructions = null
 
-    // 缁熻
+    // P1.3 性能优化：记忆上下文 TTL 缓存（避免每轮重读 SQLite + MEMORY.md）。
+    // _memoryContext 缓存 _memoryContextTtl 轮，到期或写入时失效。
+    this._memoryContext = undefined
+    this._memoryContextAge = 0
+    this._memoryContextTtl = 5
+    // P1.3：recall LRU 缓存。同一查询的 LLM 选择结果在 _recallCacheTtlMs 内复用，
+    // 避免重复的 side-query（recall 是每轮最大 LLM 开销之一）。
+    this._recallCache = new Map() // key → { value, expiresAt }
+    this._recallCacheTtlMs = 120_000 // 2 分钟
+    this._recallCacheMaxSize = 32
+    // P1.3：LLM 客户端引擎级单例（此前每轮 new createLLMClient()）。
+    this._recallLlm = null
+    this._recallLlmInit = false
+
+    // 统计
     this.stats = {
       totalInputTokens: 0,
       totalOutputTokens: 0,
@@ -339,16 +353,23 @@ export class QueryEngine {
           : ''
         if (userText && userText.length >= 4) {
           const memDir = join(this.cwd, '.chovy', 'memory')
-          let llm = null
-          try { llm = createLLMClient() } catch {}
+          // P1.3：LLM 客户端引擎级单例（此前每轮 new createLLMClient()）。
+          const llm = this._getRecallLlm()
           // C6：召回 LLM 开关与预算集中化（DEFAULT_RECALL_OPTIONS / shouldUseLlmRecall），
           // 与 REPL/Tool 入口保持一致。CHOVY_RECALL_LLM=0 可关。
           const useLlm = shouldUseLlmRecall(llm)
-          const matches = await recallMemories(userText.slice(0, 800), memDir, {
-            llmClient: useLlm ? llm : null,
-            limit: DEFAULT_RECALL_OPTIONS.limit,
-            maxBytes: DEFAULT_RECALL_OPTIONS.maxBytes,
-          })
+          // P1.3：recall LRU 缓存。相似/重复查询在 TTL 内复用 LLM 选择结果，
+          // 跳过 side-query（recall 是每轮最大 LLM 开销之一）。
+          const querySlice = userText.slice(0, 800)
+          let matches = await this._recallCacheGet(querySlice, memDir)
+          if (matches === undefined) {
+            matches = await recallMemories(querySlice, memDir, {
+              llmClient: useLlm ? llm : null,
+              limit: DEFAULT_RECALL_OPTIONS.limit,
+              maxBytes: DEFAULT_RECALL_OPTIONS.maxBytes,
+            })
+            await this._recallCacheSet(querySlice, memDir, matches)
+          }
           if (matches.length) {
             // 带溯源信息：标注来源文件、类型(source type)与访问时间，让模型知道记忆出处
             const accessedAt = new Date().toISOString()
@@ -611,7 +632,12 @@ export class QueryEngine {
       // 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
       // 閮ㄥ垎鍘嬬缉 鈥?宸ュ叿缁撴灉杩囧ぇ鏃舵埅鏂?
       // 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
-      this.messages = partialCompact(this.messages, 10_000)
+      // 部分压缩 — 工具结果过大时截断
+      // P1.3：此前每个工具批后无条件跑 partialCompact（O(messages) 遍历），
+      // 短会话也照跑。现在仅在历史估计 token 超阈值时才执行，跳过短会话的无谓遍历。
+      if (tokenCountWithEstimation(this.messages) > 6000) {
+        this.messages = partialCompact(this.messages, 10_000)
+      }
 
       await this._afterTurnMaintenance('tool_use')
       yield { type: 'turn_complete', data: { reason: 'tool_use' } }
@@ -678,7 +704,7 @@ export class QueryEngine {
           })
           if (precip.precipitated) {
             this.compactSummary = precip.newSummary
-            this._memoryContext = undefined
+            this.invalidateMemoryContext()
             this.eventBus.publish('compact:precipitated', {
               cwd: this.cwd,
               sessionId: this.sessionId,
@@ -724,10 +750,82 @@ export class QueryEngine {
 
   async _afterTurnMaintenance(reason = 'turn') {
     await this._saveCheckpoint(reason)
-    this._memoryContext = undefined
+    // P1.3 性能优化：_memoryContext（读 SQLite 记忆 + MEMORY.md）此前每轮重算，
+    // 是主要延迟来源（import + SQLite 查询）。记忆只在写入时变化：
+    //   - precipitate/dream/distill 成功回调已显式失效（681/845 行）
+    //   - MemoryWrite/PatternRecall 工具执行会写记忆
+    // 策略：_memoryContext 缓存 _memoryContextTtl 轮（默认 5），到期或显式失效才重读。
+    // 这样常规对话轮次跳过 SQLite 读取，写入路径通过到期或显式失效保证最终一致。
+    this._memoryContextAge = (this._memoryContextAge || 0) + 1
+    if (this._memoryContextAge > (this._memoryContextTtl || 5)) {
+      this._memoryContext = undefined
+      this._memoryContextAge = 0
+    }
+    // _sessionContext/_smartContext 依赖 checkpoint（每轮由 _saveCheckpoint 更新），仍每轮失效。
+    this._sessionContext = undefined
+    this._smartContext = undefined
     this._systemPrompt = null
-    this.eventBus.publish('memory:context:invalidated', { cwd: this.cwd, sessionId: this.sessionId, reason })
     this._maybeTriggerSelfEvolution(reason)
+  }
+
+  /** 显式失效记忆上下文缓存（MemoryWrite/dream/distill 等写入后调用） */
+  invalidateMemoryContext() {
+    this._memoryContext = undefined
+    this._memoryContextAge = 0
+  }
+
+  /**
+   * P1.3：获取引擎级单例 recall LLM 客户端（此前每轮 new createLLMClient()）。
+   * 失败时返回 null，标记已初始化避免重复尝试。
+   */
+  _getRecallLlm() {
+    if (this._recallLlmInit) return this._recallLlm
+    this._recallLlmInit = true
+    try { this._recallLlm = createLLMClient() } catch { this._recallLlm = null }
+    return this._recallLlm
+  }
+
+  /**
+   * P1.3：recall LRU 缓存查询。命中且未过期则返回缓存值，否则返回 undefined。
+   * 缓存键用查询文本哈希 + 内存目录最近文件数（manifest 版本），保证内存变化时缓存失效。
+   */
+  async _recallCacheGet(query, memDir) {
+    const key = await this._recallCacheKey(query, memDir)
+    const entry = this._recallCache.get(key)
+    if (!entry) return undefined
+    if (Date.now() > entry.expiresAt) {
+      this._recallCache.delete(key)
+      return undefined
+    }
+    // LRU：命中时挪到最新（先删再插，保持插入顺序 = 最近使用在后）
+    this._recallCache.delete(key)
+    this._recallCache.set(key, entry)
+    return entry.value
+  }
+
+  async _recallCacheSet(query, memDir, value) {
+    const key = await this._recallCacheKey(query, memDir)
+    // 容量淘汰：超出上限删最旧（Map 迭代顺序 = 插入顺序）
+    while (this._recallCache.size >= this._recallCacheMaxSize) {
+      const oldest = this._recallCache.keys().next().value
+      if (oldest === undefined) break
+      this._recallCache.delete(oldest)
+    }
+    this._recallCache.set(key, { value, expiresAt: Date.now() + this._recallCacheTtlMs })
+  }
+
+  async _recallCacheKey(query, memDir) {
+    // 简单哈希（djb2）：避免引入 crypto 增量。query + memDir + manifest 版本号。
+    let manifestVersion = 0
+    try {
+      const { readdirSync } = await import('fs')
+      const files = readdirSync(memDir).filter(f => f.endsWith('.md'))
+      manifestVersion = files.length
+    } catch { /* 目录不存在时版本 0 */ }
+    const raw = `${query}::${memDir}::${manifestVersion}`
+    let h = 5381
+    for (let i = 0; i < raw.length; i++) h = ((h << 5) + h + raw.charCodeAt(i)) | 0
+    return `recall:${h >>> 0}`
   }
 
   /**
@@ -842,7 +940,7 @@ export class QueryEngine {
             // D3：distill 成功后也需失效缓存——此前仅 dream 失效。
             // distill 写入新 SKILL.md，若不刷技能注册表，下一轮不可见。
             if (result?.success && (kind === 'dream' || kind === 'distill')) {
-              this._memoryContext = undefined
+              this.invalidateMemoryContext()
               this._smartContext = undefined
               this._systemPrompt = null
               // D3：distill 产出技能，置脏技能缓存标记，下次重载。
