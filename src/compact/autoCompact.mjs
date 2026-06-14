@@ -8,7 +8,8 @@ import { getEffectiveContextWindow, getContextWindowForModel, getModelMaxOutputT
  * 关键常量
  */
 const AUTOCOMPACT_BUFFER_TOKENS = 13_000     // 缓冲区
-const WARNING_BUFFER_TOKENS = 20_000         // 警告阈值缓冲
+const WARNING_BUFFER_TOKENS = 20_000         // 警告阈值缓冲（距 threshold）
+const ERROR_BUFFER_TOKENS = 10_000           // 错误阈值缓冲（距 threshold，比 warning 更近）
 const MANUAL_COMPACT_BUFFER_TOKENS = 3_000   // 手动压缩缓冲
 const MAX_CONSECUTIVE_FAILURES = 3           // 熔断器：连续失败 3 次停止
 
@@ -50,7 +51,7 @@ export function getAutoCompactThresholds(model) {
 
   const threshold = effectiveContextWindow - AUTOCOMPACT_BUFFER_TOKENS
   const warningThreshold = threshold - WARNING_BUFFER_TOKENS
-  const errorThreshold = threshold - WARNING_BUFFER_TOKENS
+  const errorThreshold = threshold - ERROR_BUFFER_TOKENS
   const blockingLimit = effectiveContextWindow - MANUAL_COMPACT_BUFFER_TOKENS
 
   return {

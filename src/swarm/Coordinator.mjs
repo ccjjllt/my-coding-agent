@@ -16,17 +16,51 @@ import { getBuiltInAgent } from '../agents/builtInAgents.mjs'
 import { getAgentDefinition } from '../agents/loadAgentsDir.mjs'
 import { AgentLoader } from '../agents/AgentLoader.mjs'
 import { runAgent } from '../agents/runAgent.mjs'
+import { mergeAgentDef } from '../agents/agentToolUtils.mjs'
 import { getEventBus } from '../bus/index.mjs'
 import { atomicWriteFile } from '../memory/atomicWrite.mjs'
 import { Arbitrator, renderArbitration } from './Arbitrator.mjs'
+import { mapWithPool } from './workerPool.mjs'
+import { ModelRouter, resolveTierModel, inferTier } from '../services/model-router.mjs'
 
 const DEFAULT_AGENT_TYPE = 'general-purpose'
 const DEFAULT_MAX_WORKERS = 100
-// 提高默认并发度：原 4 过于保守，现代多 provider 场景 8 更平衡。
-// 仍可通过构造参数 maxConcurrentWorkers 或 env CHOVY_SWARM_CONCURRENCY 调整。
+
+// B8：readOnly worker 的工具白名单。任何 readOnly:true 的 task，
+// 其 worker 工具集被 clamp 到此集合，移除一切写/执行工具，
+// 保证并行 worker 真的只读（不依赖 agentType 自律）。
+const READ_ONLY_TOOL_WHITELIST = new Set([
+  'FileRead', 'Read', 'Glob', 'Grep', 'LSP',
+  'WebFetch', 'WebSearch',
+  'MemoryRead', 'MemorySearch', 'MemoryRecall', 'NoteRead',
+  'TodoWrite', 'AskUserQuestion',
+])
+const WRITE_TOOLS_TO_BLOCK = new Set(['FileWrite', 'FileEdit', 'NotebookEdit', 'Bash', 'Agent'])
+
+function clampToReadOnlyTools(agentDef) {
+  if (!agentDef) return agentDef
+  const tools = agentDef.tools
+  let clampedTools
+  if (!tools || (Array.isArray(tools) && tools.includes('*'))) {
+    // 通配工具集：替换为显式只读白名单
+    clampedTools = [...READ_ONLY_TOOL_WHITELIST]
+  } else if (Array.isArray(tools)) {
+    // 显式列表：移除写工具，保留只读工具
+    clampedTools = tools.filter(t => !WRITE_TOOLS_TO_BLOCK.has(t))
+  } else {
+    clampedTools = tools
+  }
+  // 同时确保 disallowedTools 显式列出写工具（双保险）
+  const existingDisallowed = Array.isArray(agentDef.disallowedTools) ? agentDef.disallowedTools : []
+  const disallowedTools = [...new Set([...existingDisallowed, ...WRITE_TOOLS_TO_BLOCK])]
+  return { ...agentDef, tools: clampedTools, disallowedTools }
+}
+// B1：默认并发提升到 24（原 8 过于保守）。100 是批量上限，真实并发由本值决定。
+// 多 provider 矩阵下 24 更平衡成本/吞吐；仍可经 CHOVY_SWARM_CONCURRENCY 调整，
+// 最大不超过 maxWorkers(=100)。要真正 100 并发需显式设 CHOVY_SWARM_CONCURRENCY=100。
 const DEFAULT_MAX_CONCURRENT_WORKERS = Math.max(
   1,
-  Number(process.env.CHOVY_SWARM_CONCURRENCY) || 8,
+  Math.min(100, Number(process.env.CHOVY_SWARM_CONCURRENCY) || 24),
 )
 
 function nowIso() { return new Date().toISOString() }
@@ -57,18 +91,27 @@ function abortReason(signal) {
   return signal?.reason?.message || signal?.reason || 'aborted'
 }
 
-function mergeAgentDef(base, override) {
-  if (!override) return base
-  if (!base) return override
-  return {
-    ...base,
-    ...override,
-    agentType: base.agentType || override.agentType,
-    whenToUse: override.whenToUse || override.description || base.whenToUse || '',
-    getSystemPrompt: override.hasPrompt ? override.getSystemPrompt : base.getSystemPrompt,
-    tools: override.tools || base.tools,
-    disallowedTools: override.disallowedTools || base.disallowedTools,
-  }
+/**
+ * B5：判断错误是否为可重试的 LLM 类错误（而非业务/权限错误）。
+ * 覆盖：HTTP 5xx、连接/超时、限流。不覆盖 abort 与业务异常。
+ */
+function isRetryableLlmError(err) {
+  const msg = String(err?.message || err || '').toLowerCase()
+  if (!msg) return false
+  // 明确不可重试的信号
+  if (msg.includes('abort') || msg.includes('cancel')) return false
+  // 可重试的信号
+  return (
+    msg.includes('5') && /\b5\d{2}\b/.test(msg)          // HTTP 5xx
+    || msg.includes('econn')                              // ECONNRESET/ECONNREFUSED
+    || msg.includes('etimedout') || msg.includes('timeout')
+    || msg.includes('rate') && msg.includes('limit')      // rate limit
+    || msg.includes('429')
+    || msg.includes('service unavailable')
+    || msg.includes('bad gateway')
+    || msg.includes('internal server error')
+    || msg.includes('overloaded')
+  )
 }
 
 export class Coordinator {
@@ -94,7 +137,10 @@ export class Coordinator {
     this.runtimeConfig = options.runtimeConfig || options.config || {}
     this.permissionCtx = options.permissionCtx || null
     this.maxWorkers = options.maxWorkers || DEFAULT_MAX_WORKERS
-    this.maxConcurrentWorkers = Math.max(1, Number(options.maxConcurrentWorkers || DEFAULT_MAX_CONCURRENT_WORKERS))
+    // 并发上限必须 ≤ 批量上限 maxWorkers，防止误配（如 maxConcurrentWorkers:1000）
+    // 导致瞬时 1000 个在飞 worker 触发 OOM 或 provider 限流封禁。
+    const requestedConcurrency = Math.max(1, Number(options.maxConcurrentWorkers || DEFAULT_MAX_CONCURRENT_WORKERS))
+    this.maxConcurrentWorkers = Math.min(this.maxWorkers, requestedConcurrency)
     this.signal = options.signal || null
     this.eventBus = options.eventBus || getEventBus()
     this._ownsRegistry = !options.registry
@@ -104,10 +150,13 @@ export class Coordinator {
     this._agentDefinitionsPromise = null
     this._baseAgentDefCache = new Map()
     this.notifications = []
-    // 裁判聚合器：可注入（测试），默认惰性创建。arbitrate 默认关闭，
-    // 由 runTasks({ arbitrate: true }) 或构造 arbitrate:true 启用。
+    // 裁判聚合器：可注入（测试），默认惰性创建。
+    // B2：arbitrate 默认跟随 env（CHOVY_ARBITRATE），与 CoordinatorTool 对齐。
+    // 由 runTasks({ arbitrate: true/false }) 或构造 arbitrate:true 显式启用/覆盖。
     this.arbitrator = options.arbitrator || null
-    this.arbitrate = options.arbitrate === true
+    const envArbitrate = process.env.CHOVY_ARBITRATE
+    const envArbitrateOn = envArbitrate !== '0' && envArbitrate !== 'false' && envArbitrate !== 'off'
+    this.arbitrate = options.arbitrate === true || (options.arbitrate === undefined && envArbitrateOn)
   }
 
   /**
@@ -132,7 +181,14 @@ export class Coordinator {
     const parallel = []
     const serial = []
     tasks.forEach((task, index) => {
-      ;(task.readOnly ? parallel : serial).push({ task, index })
+      // B7：尊重 background 语义。verification 等代理设 background:true，
+      // 此前因未标 readOnly 被塞进串行路径，忽略其 background 标志。
+      // 现在把 background 任务也归入并行（它们是异步/非阻塞的，可安全 fan-out）。
+      const isBackground = task.background === true
+        || task.agentDef?.background === true
+        || this._resolveBaseAgentDef(task.agentType || DEFAULT_AGENT_TYPE)?.background === true
+      const runInParallel = task.readOnly || isBackground
+      ;(runInParallel ? parallel : serial).push({ task, index })
     })
 
     const out = new Array(tasks.length)
@@ -154,7 +210,11 @@ export class Coordinator {
     if (wantArbitrate && results.length > 0) {
       const arbitrator = this.arbitrator || new Arbitrator({
         providerKey: this.providerKey || undefined,
-        model: undefined, // 让裁判用默认配置（可能不同于 worker），实现"裁判模型"分工
+        // B3：裁判模型分离——优先用 ModelRouter 选 verify 档模型（通常更强），
+        // 让裁判与 worker 不同模型，真正实现"裁判分工"。无可用 verify 模型时
+        // 回退到 undefined（用默认 provider）。Arbitrator 内部对单 worker/全员一致
+        // 有智能门控（B2），不浪费 judge 调用。
+        model: this._resolveJudgeModel(),
         eventBus: this.eventBus,
         signal: this.signal || undefined,
       })
@@ -183,20 +243,13 @@ export class Coordinator {
   }
 
   async _runConcurrent(items, limit) {
-    const results = []
-    let next = 0
-    const worker = async () => {
-      while (next < items.length) {
-        const item = items[next++]
-        if (this.signal?.aborted) {
-          results.push({ index: item.index, result: this._cancelledResult(item.task, abortReason(this.signal)) })
-          continue
-        }
-        results.push({ index: item.index, result: await this._runOne(item.task) })
+    // B1：使用有界并发池（mapWithPool），保持输入顺序、错误隔离、abort 感知。
+    const results = await mapWithPool(items, async (item) => {
+      if (this.signal?.aborted) {
+        return { index: item.index, result: this._cancelledResult(item.task, abortReason(this.signal)) }
       }
-    }
-    const width = Math.min(limit, items.length)
-    await Promise.all(Array.from({ length: width }, () => worker()))
+      return { index: item.index, result: await this._runOne(item.task) }
+    }, limit, this.signal || undefined)
     return results
   }
 
@@ -239,6 +292,13 @@ export class Coordinator {
         ...(task.model ? { model: task.model } : {}),
         ...(task.providerKey ? { providerKey: task.providerKey, provider: task.providerKey } : {}),
       }
+    }
+
+    // B8：readOnly 强制工具集 clamp。task.readOnly 决定并行/串行，但此前不校验
+    // 实际工具集——readOnly:true + general-purpose(工具['*']) 仍能在并行 worker 里写文件。
+    // 此处对 readOnly task 强制限定到只读白名单，移除写工具，保证并行 worker 真的只读。
+    if (task.readOnly) {
+      effectiveAgentDef = clampToReadOnlyTools(effectiveAgentDef)
     }
 
     const actor = await this.registry.register({
@@ -350,6 +410,60 @@ export class Coordinator {
     } catch (err) {
       error = err.message
       status = 'failed'
+      // B5：LLM 类失败（非 abort）时，尝试用相邻档模型重试 1 次。
+      // 仅在 autoRoute 启用、未 abort、且本任务未已重试时触发。
+      const shouldRetry = !task.__retried
+        && !this.signal?.aborted
+        && isRetryableLlmError(err)
+      if (shouldRetry) {
+        const fallbackModel = this._resolveFallbackModel(task)
+        if (fallbackModel) {
+          this.eventBus.publish('coordinator:worker:retry', {
+            sessionId: this.sessionId,
+            actorId: actor.actorId,
+            agentType,
+            originalModel: task.model || this.model,
+            fallbackModel,
+            error,
+          })
+          // 用相邻档模型重跑一次
+          try {
+            output = ''
+            toolCalls = 0
+            error = null
+            status = 'completed'
+            const retryTask = { ...task, model: fallbackModel, __retried: true }
+            const retryDef = { ...effectiveAgentDef, model: fallbackModel }
+            for await (const ev of this._runAgent({
+              prompt: retryTask.prompt,
+              agentDef: retryDef,
+              cwd: this.cwd,
+              parentModel: fallbackModel,
+              maxTurns: retryTask.maxTurns || effectiveAgentDef.maxTurns || 12,
+              provider: this.provider || undefined,
+              providerKey: this.providerKey || undefined,
+              config: this.runtimeConfig,
+              signal: this.signal || undefined,
+              permissionCtx: this.permissionCtx || undefined,
+            })) {
+              if (ev.type === 'aborted') { status = 'cancelled'; error = abortReason(this.signal); break }
+              if (ev.type === 'text_delta') { output += ev.data.text; await appendTranscript(ev.data.text) }
+              else if (ev.type === 'tool_use_start') { toolCalls++; await appendTranscript(`\n\n[tool_use: ${ev.data.name || ''}]\n`) }
+              else if (ev.type === 'tool_result') { const t = (ev.data?.output || ev.data?.result || '').toString(); await appendTranscript(`\n[tool_result] ${truncate(t, 800)}\n`) }
+              else if (ev.type === 'agent_error') { status = 'failed'; error = ev.data.error; break }
+              else if (ev.type === 'agent_complete') { status = 'completed'; break }
+            }
+            if (status === 'completed') {
+              // 重试成功：追加 transcript 标记，跳出错误处理
+              await appendTranscript(`\n\n[recovered via fallback model: ${fallbackModel}]\n`)
+            }
+          } catch (retryErr) {
+            // 重试也失败：保留重试错误信息
+            error = `${error} | retry(${fallbackModel}) also failed: ${retryErr.message}`
+            status = 'failed'
+          }
+        }
+      }
     }
 
     await this.registry.updateStatus(this.sessionId, actor.actorId, status, error || 'ok')
@@ -466,6 +580,48 @@ export class Coordinator {
       hasPrompt: !!agent.prompt,
       getSystemPrompt: () => agent.prompt || '',
     })
+  }
+
+  /**
+   * B3：为裁判选一个与 worker 不同的 verify 档模型。
+   * 优先 ModelRouter.selectVerifyModel()；若该模型恰好等于 worker 模型，
+   * 仍返回它（单 provider 安装下无更好选择），但 Arbitrator 的智能门控
+   * （单 worker/全员一致跳过 judge）会避免无谓成本。
+   * @returns {string|undefined}
+   */
+  _resolveJudgeModel() {
+    try {
+      const router = new ModelRouter({ config: this.runtimeConfig })
+      const verifyModel = router.selectVerifyModel()
+      return verifyModel || undefined
+    } catch {
+      return undefined
+    }
+  }
+
+  /**
+   * B5：为失败 worker 选一个相邻档回退模型（不同于当前 model）。
+   * 用 ModelRouter 解析 task 的 tier，取相邻档第一个可用模型。
+   * 若无可用回退（如单 provider），返回 null（不重试）。
+   * @returns {string|null}
+   */
+  _resolveFallbackModel(task) {
+    try {
+      // 用 inferTier + resolveTierModel 的回退链，取与当前 model 不同的第一个可用。
+      const taskTier = inferTier(task)
+      const { model } = resolveTierModel(taskTier, this.runtimeConfig)
+      const currentModel = task.model || this.model
+      if (model && model !== currentModel) return model
+      // 当前档命中就是 current model，尝试其他档取不同模型
+      for (const altTier of ['strong-reason', 'verify', 'standard', 'cheap-explore']) {
+        if (altTier === taskTier) continue
+        const { model: altModel } = resolveTierModel(altTier, this.runtimeConfig)
+        if (altModel && altModel !== currentModel) return altModel
+      }
+      return null
+    } catch {
+      return null
+    }
   }
 
   close() {

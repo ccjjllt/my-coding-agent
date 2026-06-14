@@ -20,6 +20,23 @@ const MAX_MEMORY_FILES = 200
 const FRONTMATTER_MAX_LINES = 30
 const ENTRYPOINT_NAME = 'MEMORY.md'
 
+// C6：召回默认预算，集中定义供所有调用方统一引用（此前 QueryEngine 用
+// limit:4/maxBytes:1500，REPL/Tool 用 limit:5/maxBytes:6000，不一致）。
+export const DEFAULT_RECALL_OPTIONS = Object.freeze({
+  limit: 5,
+  maxBytes: 6_000,
+})
+
+/**
+ * C6：判断是否应使用 LLM 召回。集中化 CHOVY_RECALL_LLM 逻辑（此前仅
+ * QueryEngine 一处查阅）。默认有可用 llm 时启用；CHOVY_RECALL_LLM=0 关闭。
+ */
+export function shouldUseLlmRecall(llmClient) {
+  if (!llmClient) return false
+  const flag = process.env.CHOVY_RECALL_LLM
+  return flag !== '0' && flag !== 'false' && flag !== 'off'
+}
+
 /**
  * @typedef {Object} MemoryHeader
  * @property {string} filename - 相对于 baseDir 的相对路径

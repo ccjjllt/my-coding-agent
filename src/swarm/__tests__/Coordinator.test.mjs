@@ -531,10 +531,13 @@ describe('Coordinator arbitration integration', () => {
     }
   })
 
-  it('does NOT invoke the arbitrator when arbitrate is not requested', async () => {
+  it('does NOT invoke the arbitrator when arbitrate:false is explicit', async () => {
     let called = false
+    // B2 后：arbitrate 默认 ON（CHOVY_ARBITRATE）。要测试"不调用裁判"，
+    // 必须显式传 arbitrate:false（或在 env 关闭）。此处显式传 false。
     const { c, registry } = makeCoord({
       arbitrator: { arbitrate: async () => { called = true; return { ok: true, mode: 'aggregated' } } },
+      arbitrate: false,
     })
     try {
       await c.runTasks([

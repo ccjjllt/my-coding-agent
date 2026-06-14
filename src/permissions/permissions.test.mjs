@@ -452,7 +452,10 @@ describe('PermissionContext config rules', () => {
 
     const result = await ctx.check(bashTool, { command: 'ls secret' })
     assert.strictEqual(result.allowed, false)
-    assert.strictEqual(result.reason, 'bash_check')
+    // A1 修复后，内容级 deny 规则在 Layer 1a 即命中（ruleContentKey 现在用真实命令串），
+    // 早于 Layer 1e 的 bashToolHasPermission。被拒绝的操作仍被拒绝，
+    // reason 从 'bash_check' 变为更精确的 'deny_rule'（用户显式规则优先报告其自身原因）。
+    assert.strictEqual(result.reason, 'deny_rule')
   })
 
   it('Bash ask rules force confirmation before read-only auto-allow behavior', async () => {

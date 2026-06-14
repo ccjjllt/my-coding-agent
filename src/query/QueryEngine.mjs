@@ -39,7 +39,7 @@ import { getGlobalState } from '../state/index.mjs'
 import { getCommandHistory } from '../history/index.mjs'
 import { deleteTurnFromMessages, recentTurnMessages } from './turns.mjs'
 
-import { recallMemories } from '../memory/MemoryRecall.mjs'
+import { recallMemories, DEFAULT_RECALL_OPTIONS, shouldUseLlmRecall } from '../memory/MemoryRecall.mjs'
 import { createLLMClient } from '../services/llmClient.mjs'
 import { JudgeSystem } from '../goal/JudgeSystem.mjs'
 
@@ -345,21 +345,21 @@ export class QueryEngine {
           const memDir = join(this.cwd, '.chovy', 'memory')
           let llm = null
           try { llm = createLLMClient() } catch {}
-          // 默认启用 LLM 智能召回（有可用 provider 时）；CHOVY_RECALL_LLM=0 显式关闭。
-          // 原行为是默认关闭、需 =1 开启，导致召回质量受限（只跑关键词 BM25）。
-          const recallLlmFlag = process.env.CHOVY_RECALL_LLM
-          const useLlm = !!llm && recallLlmFlag !== '0' && recallLlmFlag !== 'false'
+          // C6：召回 LLM 开关与预算集中化（DEFAULT_RECALL_OPTIONS / shouldUseLlmRecall），
+          // 与 REPL/Tool 入口保持一致。CHOVY_RECALL_LLM=0 可关。
+          const useLlm = shouldUseLlmRecall(llm)
           const matches = await recallMemories(userText.slice(0, 800), memDir, {
             llmClient: useLlm ? llm : null,
-            limit: 4,
-            maxBytes: 1500,
+            limit: DEFAULT_RECALL_OPTIONS.limit,
+            maxBytes: DEFAULT_RECALL_OPTIONS.maxBytes,
           })
           if (matches.length) {
-            // 带溯源信息：标注来源文件与访问时间，让模型知道记忆出处
+            // 带溯源信息：标注来源文件、类型(source type)与访问时间，让模型知道记忆出处
             const accessedAt = new Date().toISOString()
             const block = matches.map(m => {
               const src = m.header?.filename || m.header?.filePath || 'memory'
-              return `--- recalled: ${src} (accessed ${accessedAt}) ---\n${m.content.trim()}`
+              const sourceType = m.header?.source || m.header?.type || 'memory'
+              return `--- recalled: ${src} (source=${sourceType}, accessed ${accessedAt}) ---\n${m.content.trim()}`
             }).join('\n\n')
             prompt = prompt + '\n\n## Recalled memory (cross-session, source-tagged)\n\n' + block
           }
@@ -702,9 +702,31 @@ export class QueryEngine {
   async _saveCheckpoint(reason = 'turn') {
     try {
       const { CheckpointManager } = await import('../memory/CheckpointManager.mjs')
+      const { AutoCheckpoint } = await import('../context/AutoCheckpoint.mjs')
       const baseDir = join(this.cwd, '.chovy', 'memory')
-      const checkpointMgr = new CheckpointManager(baseDir)
-      await checkpointMgr.save(this.sessionId, renderCheckpoint(this.messages, {
+
+      // 懒构造 AutoCheckpoint：按"每 N 轮或压力≥阈值"决策，避免每轮无条件写。
+      // 之前 _saveCheckpoint 每轮都写，AutoCheckpoint 是死代码。此处接入。
+      // CHOVY_CHECKPOINT_EVERY=1 可还原为每轮写（向后兼容）。
+      if (!this._autoCheckpoint || this._autoCheckpoint._baseDir !== baseDir) {
+        const checkpointMgr = new CheckpointManager(baseDir)
+        const every = Math.max(1, Number(process.env.CHOVY_CHECKPOINT_EVERY) || 5)
+        this._autoCheckpoint = new AutoCheckpoint(checkpointMgr, every, { pressureThreshold: 0.8 })
+        this._autoCheckpoint._baseDir = baseDir
+      }
+
+      // 压缩前/强制场景总是 checkpoint；否则按间隔/压力决策。
+      const force = reason === 'compact' || reason === 'beforeCompaction'
+      const tokenUsage = this.getTokenUsage()
+      const should = await this._autoCheckpoint.shouldCheckpoint({
+        force,
+        tokenUsage,
+      })
+      if (!should) {
+        return false
+      }
+
+      await this._autoCheckpoint.save(this.sessionId, renderCheckpoint(this.messages, {
         turnCount: this.stats.turnCount,
         compactCount: this._compactCount,
         reason,
@@ -761,10 +783,16 @@ export class QueryEngine {
         .then(async mgr => {
           try {
             const result = await mgr.run(this.cwd)
-            if (kind === 'dream' && result?.success) {
+            // D3：distill 成功后也需失效缓存——此前仅 dream 失效。
+            // distill 写入新 SKILL.md，若不刷技能注册表，下一轮不可见。
+            if (result?.success && (kind === 'dream' || kind === 'distill')) {
               this._memoryContext = undefined
               this._smartContext = undefined
               this._systemPrompt = null
+              // D3：distill 产出技能，置脏技能缓存标记，下次重载。
+              if (kind === 'distill') {
+                this._skillsCacheStale = true
+              }
               this.eventBus.publish('memory:context:invalidated', { cwd: this.cwd, sessionId: this.sessionId, reason: `${eventName}:end` })
             }
             this.eventBus.publish(`${eventName}:end`, { cwd: this.cwd, sessionId: this.sessionId, turn, result })

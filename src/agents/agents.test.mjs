@@ -545,7 +545,9 @@ describe('Agent runtime provider selection', () => {
 
     const result = await child.check({ name: 'Bash', isReadOnly: () => true }, { command: 'ls secret' })
     assert.strictEqual(result.allowed, false)
-    assert.strictEqual(result.reason, 'bash_check')
+    // A1 修复后内容级 deny 规则在 Layer 1a 命中（ruleContentKey 用真实命令串），
+    // 早于 Layer 1e。被拒仍被拒，reason 从 'bash_check' 变为 'deny_rule'。
+    assert.strictEqual(result.reason, 'deny_rule')
   })
 
   it('lets explicit subagent permission modes override the inherited mode while keeping rules', () => {

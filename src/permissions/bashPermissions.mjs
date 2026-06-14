@@ -270,7 +270,11 @@ export function bashToolHasPermission(command, permissionCtx) {
   }
 
   // 4. 命令前缀匹配
-  for (const [prefix, rule] of Object.entries(COMMAND_PREFIX_RULES)) {
+  // 最长前缀优先：避免短前缀（如 'git push'）遮蔽更具体的规则
+  // （如 'git push --force'）。按 prefix 长度降序排序后再匹配。
+  const sortedPrefixes = Object.entries(COMMAND_PREFIX_RULES)
+    .sort((a, b) => b[0].length - a[0].length)
+  for (const [prefix, rule] of sortedPrefixes) {
     if (matchesCommandPrefix(stripped, prefix)) {
       return {
         behavior: rule.behavior,

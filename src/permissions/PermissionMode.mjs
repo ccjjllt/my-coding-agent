@@ -25,11 +25,16 @@ const PERMISSION_MODE_ALIASES = {
   bypass: 'bypassPermissions',
   'bypass-permissions': 'bypassPermissions',
   bypasspermissions: 'bypassPermissions',
+  // E4：补充常见约定别名。yolo = bypass（社区常见"全部放行"俚语）。
+  yolo: 'bypassPermissions',
   accept: 'acceptEdits',
   'accept-edits': 'acceptEdits',
   acceptedits: 'acceptEdits',
   dontask: 'dontAsk',
   'dont-ask': 'dontAsk',
+  // E4：dontAsk 的常见变体。
+  'dont-ask-me': 'dontAsk',
+  'no-ask': 'dontAsk',
 }
 
 /**

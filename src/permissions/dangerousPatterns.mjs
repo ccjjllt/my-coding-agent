@@ -17,17 +17,26 @@ export const CROSS_PLATFORM_CODE_EXEC = [
 
 /**
  * 危险的 Bash 命令模式
+ *
+ * 注意：裸 `env` 与 `xargs` 不再列入危险模式。
+ *   - `env VAR=val cmd` 是标准 Unix 惯用法（临时设置环境变量），
+ *     误判会阻塞大量正常操作。
+ *   - `xargs` 同理（如 `find . -name x | xargs rm` 已被 `rm` 危险模式覆盖）。
+ * 仅当 `env` 显式启动一个 shell 解释器时才视为代码执行逃逸。
  */
 export const DANGEROUS_BASH_PATTERNS = [
   ...CROSS_PLATFORM_CODE_EXEC,
   'zsh', 'fish',
   'eval', 'exec',
-  'env', 'xargs',
+  'env sh', 'env bash', 'env zsh', 'env fish',
   'sudo',
 ]
 
 /**
  * 危险的文件操作模式
+ *
+ * 注意：Bash 工具本身无 cwd 沙箱（path-safety 仅覆盖 FileWrite/Edit/Notebook），
+ * 仅靠命令 pattern 匹配挡 cd 逃逸。下列 cd 逃逸模式保守标记为危险（E5）。
  */
 export const DANGEROUS_FILE_PATTERNS = [
   'rm -rf',
@@ -37,6 +46,10 @@ export const DANGEROUS_FILE_PATTERNS = [
   'mkfs',
   'dd if=',
   'format',
+  // E5：cd 逃出工作区的危险模式（Bash 无 cwd 沙箱的补丁）
+  'cd / ',
+  'cd /;',
+  'cd /&&',
 ]
 
 /**

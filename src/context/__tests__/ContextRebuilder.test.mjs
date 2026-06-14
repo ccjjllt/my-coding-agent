@@ -155,12 +155,14 @@ describe('ContextRebuilder', () => {
   })
 
   it('fails explicitly when the task registry storage path cannot be opened', async () => {
+    // A9 修复后 loadTaskProgress 用 tasksDir(memoryRoot, sessionId) = sessions/<id>/tasks。
+    // 测试需在新的会话作用域路径下放置损坏的 tasks.db。
     const root = makeTempRoot('rebuilder-bad-task-store-')
     try {
       const memoryRoot = join(root, '.chovy', 'memory')
-      const tasksDir = join(memoryRoot, 'tasks')
-      mkdirSync(tasksDir, { recursive: true })
-      mkdirSync(join(tasksDir, 'tasks.db'))
+      const sessionTasksDir = join(memoryRoot, 'sessions', 'ses_bad_registry', 'tasks')
+      mkdirSync(sessionTasksDir, { recursive: true })
+      mkdirSync(join(sessionTasksDir, 'tasks.db'))
 
       const scoped = new ContextRebuilder(memoryRoot, { cwd: root })
       await assert.rejects(
@@ -173,13 +175,15 @@ describe('ContextRebuilder', () => {
   })
 
   it('renders task progress with stable ASCII status labels', async () => {
+    // A9：TaskRegistry 路径改为 sessions/<sessionId>/tasks（与 loadTaskProgress 一致）。
     const root = makeTempRoot('rebuilder-ascii-tasks-')
     let registry
     try {
       const memoryRoot = join(root, '.chovy', 'memory')
       const scoped = new ContextRebuilder(memoryRoot, { cwd: root })
       const { TaskRegistry } = await import('../../task/TaskRegistry.mjs')
-      registry = new TaskRegistry(join(memoryRoot, 'tasks'))
+      const sessionTasksDir = join(memoryRoot, 'sessions', 'ses_ascii_tasks', 'tasks')
+      registry = new TaskRegistry(sessionTasksDir)
 
       const task = await registry.create({ sessionId: 'ses_ascii_tasks', summary: 'ship context recovery' })
       await registry.start({ sessionId: 'ses_ascii_tasks', id: task.id })

@@ -75,6 +75,52 @@ function renderSkillMd(item) {
   return lines.join('\n')
 }
 
+/**
+ * D4：渲染 command 形态（斜杠命令）为 markdown 文件。
+ * 写入 .chovy/commands/<slug>.md，供命令加载器识别。
+ */
+function renderCommandMd(item) {
+  const desc = String(item.description || '').replace(/\n/g, ' ').trim()
+  const front = `---\nname: ${toSlug(item.name)}\ndescription: ${JSON.stringify(desc)}\nsource: distill\n---\n`
+  const lines = [front, `# ${item.title || item.name || 'Command'}`, '']
+  if (item.description) lines.push(item.description, '')
+  if (Array.isArray(item.steps) && item.steps.length) {
+    lines.push('## Steps')
+    item.steps.forEach((s, i) => lines.push(`${i + 1}. ${s}`))
+    lines.push('')
+  }
+  if (item.reason) lines.push(`Why this form: ${item.reason}`, '')
+  return lines.join('\n')
+}
+
+/**
+ * D4：把 extend-existing 项的步骤追加到既有 SKILL.md。
+ * 找不到目标技能则返回 null（调用方计 skipped）。
+ */
+async function appendStepToExistingSkill(skillsDir, item) {
+  const { readFile } = await import('fs/promises')
+  const targetSlug = toSlug(item.extends || item.name || '')
+  if (!targetSlug) return null
+  const targetPath = join(skillsDir, targetSlug, 'SKILL.md')
+  let existing = ''
+  try {
+    existing = await readFile(targetPath, 'utf-8')
+  } catch (err) {
+    if (err?.code === 'ENOENT') return null
+    throw err
+  }
+  // 追加新步骤到既有 Steps 段（简单追加到文件末尾的 Steps 列表）
+  const newSteps = Array.isArray(item.steps) ? item.steps : []
+  if (newSteps.length === 0) return null
+  // 找到现有步骤数，续编号
+  const stepMatches = existing.match(/^\d+\.\s/gm) || []
+  let nextNum = stepMatches.length + 1
+  const addition = newSteps.map(s => `${nextNum++}. ${s}`).join('\n')
+  const updated = existing.trimEnd() + '\n' + addition + '\n'
+  await atomicWriteFile(targetPath, updated, 'utf-8')
+  return targetPath
+}
+
 function wrapDistillSignalError(source, err) {
   const wrapped = new Error(`Failed to collect distill ${source} signals: ${err.message}`)
   wrapped.cause = err
@@ -198,14 +244,36 @@ export class DistillManager {
       for (const item of shortlist.slice(0, 5)) {
         if (!item || typeof item !== 'object') continue
         if (item.form === 'skip') { skipped.push(item.name || 'unnamed'); continue }
-        if (item.form !== 'skill') { skipped.push(`${item.name}(${item.form})`); continue }
 
-        const slug = toSlug(item.name || item.title)
-        const dir = join(skillsDir, slug)
-        await mkdir(dir, { recursive: true })
-        const path = join(dir, 'SKILL.md')
-        await atomicWriteFile(path, renderSkillMd(item), 'utf-8')
-        added.push(path)
+        // D4：实现三种形态——skill / command / extend-existing。
+        // 此前仅 skill 落地，command 和 extend-existing 被静默丢弃（prompt 却要求 LLM 提它们）。
+        try {
+          if (item.form === 'skill') {
+            const slug = toSlug(item.name || item.title)
+            const dir = join(skillsDir, slug)
+            await mkdir(dir, { recursive: true })
+            const path = join(dir, 'SKILL.md')
+            await atomicWriteFile(path, renderSkillMd(item), 'utf-8')
+            added.push(path)
+          } else if (item.form === 'command') {
+            // command → 写 .chovy/commands/<slug>.md
+            const commandsDir = join(skillsDir, '..', 'commands')
+            await mkdir(commandsDir, { recursive: true })
+            const slug = toSlug(item.name || item.title)
+            const path = join(commandsDir, `${slug}.md`)
+            await atomicWriteFile(path, renderCommandMd(item), 'utf-8')
+            added.push(path)
+          } else if (item.form === 'extend-existing') {
+            // extend-existing → 向既有 SKILL.md 追加步骤
+            const path = await appendStepToExistingSkill(skillsDir, item)
+            if (path) added.push(path)
+            else skipped.push(`${item.name}(extend:target-not-found)`)
+          } else {
+            skipped.push(`${item.name}(${item.form || 'unknown'})`)
+          }
+        } catch (err) {
+          skipped.push(`${item.name}(write-error:${err.message})`)
+        }
       }
 
       this.status = { running: false, finishedAt: Date.now() }

@@ -114,14 +114,29 @@ describe('Arbitrator', () => {
 
   it('degrades when judge LLM returns non-JSON / missing decision', async () => {
     const arb = new Arbitrator({ llm: makeLlm(null) })
+    // B2 后：全员一致会触发 consensus 门控跳过 judge。为真正测试 judge 返回
+    // 非 JSON 的降级路径，这里让两个 worker 输出分歧（低于 consensus 阈值）。
     const out = await arb.arbitrate([
-      { actorId: 'a', agent: 'g', status: 'completed', output: 'only answer', toolCalls: 1 },
-      { actorId: 'b', agent: 'g', status: 'completed', output: 'only answer', toolCalls: 1 },
+      { actorId: 'a', agent: 'g', status: 'completed', output: 'first answer about auth', toolCalls: 1 },
+      { actorId: 'b', agent: 'g', status: 'completed', output: 'second answer about caching', toolCalls: 1 },
     ])
     assert.equal(out.mode, 'degraded')
     assert.match(out.error || '', /no usable JSON/)
-    // 两个一致输出 → confidence 应较高
-    assert.ok(out.confidence >= 0.8)
+  })
+
+  it('B2: reaches consensus and skips judge when workers agree', async () => {
+    let called = 0
+    const arb = new Arbitrator({
+      llm: { model: 'm', generateJson: async () => { called++; return null } },
+    })
+    const out = await arb.arbitrate([
+      { actorId: 'a', agent: 'g', status: 'completed', output: 'the answer is 42', toolCalls: 1 },
+      { actorId: 'b', agent: 'g', status: 'completed', output: 'the answer is 42', toolCalls: 1 },
+      { actorId: 'c', agent: 'g', status: 'completed', output: 'the answer is 42', toolCalls: 1 },
+    ])
+    assert.equal(out.mode, 'consensus')
+    assert.equal(called, 0, 'judge LLM should not be called on consensus')
+    assert.ok(out.confidence >= 0.9)
   })
 
   it('honors an aborted signal path via injected throwing llm', async () => {

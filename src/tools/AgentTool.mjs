@@ -4,21 +4,8 @@
 
 import { buildTool } from '../types/index.mjs'
 import { acquireSpawnManager } from '../actor/sharedSpawnManager.mjs'
+import { mergeAgentDef } from '../agents/agentToolUtils.mjs'
 import { join } from 'path'
-
-function mergeAgentDef(base, override) {
-  if (!override) return base
-  if (!base) return override
-  return {
-    ...base,
-    ...override,
-    agentType: base.agentType || override.agentType,
-    whenToUse: override.whenToUse || override.description || base.whenToUse || '',
-    getSystemPrompt: override.hasPrompt ? override.getSystemPrompt : base.getSystemPrompt,
-    tools: override.tools || base.tools,
-    disallowedTools: override.disallowedTools || base.disallowedTools,
-  }
-}
 
 export const AgentTool = buildTool({
   name: 'Agent',

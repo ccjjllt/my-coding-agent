@@ -1,6 +1,11 @@
 // ============================================================
-// PermissionManager �?权限管理�?// ask/allow/deny 流程、审批跟踪、代理权限覆�?// ============================================================
-
+// PermissionManager — 权限管理（ask/allow/deny 流程、审批跟踪、代理权限覆盖）
+//
+// @deprecated E1：此 EventEmitter 版权限管理器是与活跃 PermissionContext.check
+// （src/permissions/permissions.mjs，由 src/services/tool-orchestration.mjs 调用）
+// 并行的第二套实现，dispatcher 从不使用它。仅保留以兼容既有测试与导出。
+// 新代码应使用 PermissionContext，不要扩展本类。
+// ============================================================
 import { EventEmitter } from 'events'
 import { PermissionAction, fromConfig, mergeRulesets } from './PermissionRules.mjs'
 import { checkPermission, evaluate, detectDoomLoop } from './PermissionEvaluator.mjs'

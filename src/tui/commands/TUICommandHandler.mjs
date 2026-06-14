@@ -10,7 +10,7 @@ import { PROVIDERS } from '../../services/providers.mjs'
 import { getMemoryManager } from '../../memory/sharedManager.mjs'
 import { DreamManager } from '../../dream/DreamManager.mjs'
 import { DistillManager } from '../../distill/DistillManager.mjs'
-import { ComposeRun } from '../../compose/Compose.mjs'
+import { ComposeRun, compose, createAgentImplementer } from '../../compose/Compose.mjs'
 import { createLLMClient } from '../../services/llmClient.mjs'
 import { BUILTIN_COMMANDS, listCommandsByCategory } from '../CommandCatalog.mjs'
 import { MAX_GIT_DIFF_BYTES, runGitDiff } from '../../git/safeDiff.mjs'
@@ -920,17 +920,27 @@ export class TUICommandHandler {
       return
     }
     this.app.startActivity('Running compose pipeline')
-    const compose = new ComposeRun({
+    // D1 修复：此前 TUI 路径 new ComposeRun() 不传 implementStep，导致 spec/plan/verify
+    // 真实跑但 implement 阶段是占位符（agent 从不真正写代码），却对用户显示 "Compose complete"。
+    // 现在接通 createAgentImplementer（与 REPL 路径一致），让 implement 真实执行。
+    const implementStep = createAgentImplementer({
       cwd: this.runtime.cwd,
-      llm: createLLMClient({
-        providerKey: this.runtime.resolved.providerKey,
-        model: this.runtime.resolved.model,
-        provider: this.runtime.resolved.provider,
-      }),
+      provider: this.runtime.resolved?.provider,
+      providerKey: this.runtime.resolved?.providerKey,
+      model: this.runtime.resolved?.model,
+      permissionCtx: this.runtime.permissionCtx,
+      config: this.runtime.runtimeConfig,
     })
-    const result = await compose.run(task)
-    this.app.addMessage('assistant', JSON.stringify(result, null, 2), { kind: 'compose' })
-    this.app.markSuccess('Compose complete')
+    const result = await compose(task, {
+      cwd: this.runtime.cwd,
+      providerKey: this.runtime.resolved?.providerKey,
+      model: this.runtime.resolved?.model,
+      implementStep,
+    })
+    const ok = result.verdict && result.verdict.ok
+    this.app.addMessage('assistant', `Compose ${ok ? 'PASS' : 'FAIL'} | ${result.dir}\n\n${JSON.stringify(result, null, 2)}`, { kind: 'compose' })
+    if (ok) this.app.markSuccess('Compose complete')
+    else this.app.addMessage('assistant', 'Compose verification did not pass; see artifacts above.', { kind: 'compose' })
   }
 
   agents() {

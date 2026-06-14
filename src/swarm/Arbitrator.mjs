@@ -16,6 +16,53 @@
 import { createLLMClient } from '../services/llmClient.mjs'
 import { getEventBus } from '../bus/index.mjs'
 
+// B2 智能门控：全员一致（consensus）时跳过 judge LLM 的相似度阈值。
+const CONSENSUS_THRESHOLD = 0.9
+
+/**
+ * 归一化输出用于一致性比较：去首尾空白、小写、压多空白、去标点末尾差异。
+ */
+function normalizeForConsensus(s) {
+  return String(s || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+}
+
+/**
+ * 把字符串拆成 token 集合（按空白分词）。
+ */
+function tokenize(s) {
+  return new Set(normalizeForConsensus(s).split(' ').filter(Boolean))
+}
+
+/**
+ * 两两 Jaccard 相似度的最小值（最保守的一致性度量）。
+ * 返回所有 worker 两两之间 Jaccard 的最小值——只要有一对差异大，整体就不算 consensus。
+ * @param {string[]} outputs 归一化后的输出数组
+ * @returns {number} 0..1
+ */
+function pairwiseAgreement(outputs) {
+  if (outputs.length < 2) return 1
+  const tokenSets = outputs.map(tokenize)
+  // 先检查精确相等（最便宜）
+  const allExact = outputs.every(o => o === outputs[0])
+  if (allExact) return 1
+  let minSim = 1
+  for (let i = 0; i < tokenSets.length; i++) {
+    for (let j = i + 1; j < tokenSets.length; j++) {
+      const a = tokenSets[i]
+      const b = tokenSets[j]
+      let inter = 0
+      for (const t of a) if (b.has(t)) inter++
+      const union = a.size + b.size - inter
+      const sim = union > 0 ? inter / union : 1
+      if (sim < minSim) minSim = sim
+    }
+  }
+  return minSim
+}
+
 /**
  * 裁判聚合的标准化输出。
  * @typedef {Object} ArbitrationResult
@@ -160,6 +207,32 @@ export class Arbitrator {
       }
       this._publish('arbitrator:single', single)
       return single
+    }
+
+    // B2 智能门控：全员输出归一化后高度一致（consensus）时，直接采信，
+    // 不调 judge LLM，省一次（最贵的）调用。归一化：去空白、小写、压多空格。
+    // 用 token Jaccard 相似度衡量一致度；阈值 0.9 视为 consensus。
+    if (usable.length >= 2) {
+      const normalized = usable.map(u => normalizeForConsensus(u.output))
+      const agreement = pairwiseAgreement(normalized)
+      if (agreement >= CONSENSUS_THRESHOLD) {
+        const primary = usable[0]
+        const consensus = {
+          mode: 'consensus',
+          decision: primary.output.slice(0, 160).replace(/\s+/g, ' '),
+          confidence: Number(Math.min(0.98, 0.8 + agreement * 0.18).toFixed(2)),
+          synthesis: `All ${usable.length} workers reached consensus (similarity=${agreement.toFixed(2)}). ` +
+            `Primary worker ${primary.actorId} output adopted without judge LLM call (cost saved).`,
+          contributions: usable.map(u => ({ actorId: u.actorId, agent: u.agent, note: u.output.slice(0, 100).replace(/\s+/g, ' ') })),
+          dissent: null,
+          inputs: inputs.map(({ output, ...rest }) => rest),
+          ok: true,
+          error: null,
+          judgeModel: null,
+        }
+        this._publish('arbitrator:consensus', consensus)
+        return consensus
+      }
     }
 
     // 无可用输入：直接降级返回 no-inputs

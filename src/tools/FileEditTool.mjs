@@ -43,6 +43,9 @@ export const FileEditTool = buildTool({
   },
 
   isReadOnly: () => false,
+  // FileEdit 通过 atomicWriteFile 覆写整个文件，与 FileWrite/NotebookEdit
+  // 一样属于破坏性操作（可能覆盖既有内容），标记 isDestructive 以保持一致。
+  isDestructive: () => true,
 
   call: async (input, context) => {
     const cwd = context?.cwd || process.cwd()

@@ -202,7 +202,7 @@ export class PermissionContext {
     // 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
 
     // 1a. 妫€鏌?deny 瑙勫垯
-    const denyMatch = findMatchingRule(toolName, this.denyRules, toolName)
+    const denyMatch = findMatchingRule(ruleContentKey(toolName, input), this.denyRules, toolName)
     if (denyMatch) {
       this.recordDenial()
       return {
@@ -213,7 +213,7 @@ export class PermissionContext {
     }
 
     // 1b. 妫€鏌?ask 瑙勫垯
-    const askMatch = findMatchingRule(toolName, this.askRules, toolName)
+    const askMatch = findMatchingRule(ruleContentKey(toolName, input), this.askRules, toolName)
     if (askMatch) {
       forcedConfirmation = {
         reason: 'ask_rule',
@@ -223,7 +223,7 @@ export class PermissionContext {
 
     // 1c. 宸ュ叿鑷韩鐨勫畨鍏ㄦ鏌?
     if (tool.checkPermission) {
-      const result = await tool.checkPermission(input)
+      const result = await tool.checkPermission(input, context)
       if (result && !result.allowed) {
         // 1d. 宸ュ叿鎷掔粷 鈥?瀵规墍鏈夋ā寮忓厤鐤?
         this.recordDenial()
@@ -318,7 +318,7 @@ export class PermissionContext {
     }
 
     // 3c. 妫€鏌?allow 瑙勫垯銆傛樉寮忕‘璁ゅ拰妯″紡闄愬埗宸茬粡鍦ㄤ笂鏂瑰鐞嗐€?
-    const allowMatch = findMatchingRule(toolName, this.allowRules, toolName)
+    const allowMatch = findMatchingRule(ruleContentKey(toolName, input), this.allowRules, toolName)
     if (allowMatch) {
       this.recordSuccess()
       return { allowed: true, reason: 'allow_rule' }
@@ -505,4 +505,32 @@ function ruleForToolInput(toolName, input = {}) {
     ruleBehavior: 'allow',
     ruleValue: { toolName, ruleContent: '*' },
   }
+}
+
+/**
+ * 为工具输入生成"命令样 key"，供 findMatchingRule 做内容级匹配。
+ *
+ * 背景：findMatchingRule(command, rules, toolName) 把首参当"命令串"对规则
+ * 的 ruleContent 做 parsePermissionRule + matchCommand。之前三处调用点
+ * (deny/ask/allow) 都把 toolName 当 command 传入，导致带 ruleContent 的
+ * 内容级规则（如 FileWrite(/etc/*)）对非 Bash 工具永不命中——只有"无
+ * content"的工具级规则会短路返回。本函数按工具从 input 派生一个命令样
+ * 串，使内容级规则能正确匹配。
+ *
+ * @param {string} toolName
+ * @param {object} input
+ * @returns {string} 用于匹配的命令样 key
+ */
+export function ruleContentKey(toolName, input = {}) {
+  // Bash：直接用命令串（保持既有行为，bashToolHasPermission 也用真实命令）
+  if (toolName === 'Bash' && input.command) return String(input.command)
+  // 文件类工具：用路径作为匹配 key
+  const filePath = input?.file_path || input?.path || input?.notebook_path
+  if (filePath) return String(filePath)
+  // Agent / 子代理：用 prompt 前缀（与 PermissionEvaluator.buildPattern 对齐）
+  if (toolName === 'Agent' && input?.prompt) return String(input.prompt).slice(0, 200)
+  // MemoryWrite 等：用 content 前缀
+  if (input?.content && typeof input.content === 'string') return input.content.slice(0, 200)
+  // 兜底：工具名（等价于工具级规则）
+  return toolName
 }

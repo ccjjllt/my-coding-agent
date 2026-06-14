@@ -80,8 +80,14 @@ function modelRefIsConfigured(modelRef, config = {}) {
   try {
     const resolved = resolveProvider(modelRef, config)
     if (!resolved) return false
-    // 解析出的 providerKey 必须与 ref 声明的一致（防止回退造成的误判）
-    if (resolved.providerKey !== providerKey) return false
+    // 解析出的 providerKey 必须与 ref 声明等价。
+    // mimo 与 mimo_anthropic 共享 MIMO_API_KEY，且裸 MiMo 模型名按设计路由到
+    // mimo_anthropic（已验证的 Anthropic 兼容端点）。故 mimo/* 引用解析到
+    // mimo_anthropic 视为等价命中（修 B4：否则 mimo/* 候选永不命中）。
+    const EQUIV_PROVIDERS = new Set(['mimo', 'mimo_anthropic'])
+    const sameProvider = resolved.providerKey === providerKey
+      || (EQUIV_PROVIDERS.has(resolved.providerKey) && EQUIV_PROVIDERS.has(providerKey))
+    if (!sameProvider) return false
     const apiKey = resolved?.provider?.options?.apiKey || process.env[resolved?.provider?.apiKeyEnv || '']
     return !!apiKey
   } catch {

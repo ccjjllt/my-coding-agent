@@ -323,9 +323,44 @@ export class ComposeRun {
     const transcript = transcripts.join('\n\n')
     await writeArtifact(this.dir, 'transcript.md', transcript || '(empty)')
 
-    const verdict = await this._verify(spec, transcript)
+    let verdict = await this._verify(spec, transcript)
     await writeArtifact(this.dir, 'verify.md', '# Verify\n\n' + JSON.stringify(verdict, null, 2))
     this._emit('verify', { verdict })
+
+    // D2：verify 闭环。此前 verdict.ok===false 仅报告，不重试。
+    // 现在失败时（且有 implementStep、未 abort、首次失败），把失败准则作为
+    // 一个补救 implement step 重跑，再 verify 一次（上限 1 次重试，控成本）。
+    if (!verdict.ok && this.implementStep && !this.signal?.aborted) {
+      const failedCriteria = Array.isArray(verdict.failed)
+        ? verdict.failed.map(f => `- ${f.criterion || '*'}: ${f.reason || '(no reason)'}`).join('\n')
+        : JSON.stringify(verdict.failed || [])
+      this._emit('verify_retry', { failedCriteria })
+      try {
+        const remediationTranscript = await this.implementStep({
+          step: {
+            id: 'remediation',
+            title: 'Address failed verification criteria',
+            deliverables: (verdict.failed || []).map(f => f.criterion || 'fix failures'),
+          },
+          spec,
+          plan,
+          cwd: this.cwd,
+          runId: this.runId,
+          previous: transcripts.slice(),
+          signal: this.signal,
+          failedCriteria,
+        })
+        transcripts.push(`## remediation: address failed criteria\n${remediationTranscript}`)
+        await writeArtifact(this.dir, 'transcript.md', transcripts.join('\n\n'))
+        // 重新验证
+        verdict = await this._verify(spec, transcripts.join('\n\n'))
+        verdict.retried = true
+        await writeArtifact(this.dir, 'verify.md', '# Verify (after retry)\n\n' + JSON.stringify(verdict, null, 2))
+        this._emit('verify_after_retry', { verdict })
+      } catch (err) {
+        this._emit('verify_retry_error', { error: err.message })
+      }
+    }
 
     this._emit('end', { ok: !!verdict.ok })
     return { runId: this.runId, spec, plan, results, verdict, dir: this.dir }

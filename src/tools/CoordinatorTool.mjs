@@ -21,6 +21,15 @@ import { buildTool } from '../types/index.mjs'
 import { Coordinator } from '../swarm/Coordinator.mjs'
 import { ModelRouter, renderRouteSummary } from '../services/model-router.mjs'
 
+// B2：裁判聚合与多模型路由默认开启（capability-first）。
+// 设 CHOVY_ARBITRATE=0 / CHOVY_AUTOROUTE=0 可关闭，回退到旧的 opt-in 行为。
+function envFlagDefaultOn(name) {
+  const v = process.env[name]
+  return v !== '0' && v !== 'false' && v !== 'off'
+}
+const DEFAULT_ARBITRATE = envFlagDefaultOn('CHOVY_ARBITRATE')
+const DEFAULT_AUTOROUTE = envFlagDefaultOn('CHOVY_AUTOROUTE')
+
 export const CoordinatorTool = buildTool({
   name: 'Coordinator',
   description: 'Fan out a batch of worker sub-agent tasks. Read-only tasks run in parallel; write tasks run sequentially. Set arbitrate=true to aggregate worker outputs via a judge model into one standardized conclusion; set autoRoute=true to let the model router pick a cost-appropriate model per task tier. Returns <task-notification> blocks for each worker.',
@@ -44,8 +53,8 @@ export const CoordinatorTool = buildTool({
           required: ['prompt'],
         },
       },
-      arbitrate: { type: 'boolean', description: 'Aggregate worker outputs via a judge model into one standardized conclusion.', default: false },
-      autoRoute: { type: 'boolean', description: 'Let the model router pick a cost-appropriate model per task tier (only fills model when the task does not specify one).', default: false },
+      arbitrate: { type: 'boolean', description: 'Aggregate worker outputs via a judge model into one standardized conclusion.', default: true },
+      autoRoute: { type: 'boolean', description: 'Let the model router pick a cost-appropriate model per task tier (only fills model when the task does not specify one).', default: true },
       task: { type: 'string', description: 'The original task description, passed to the judge for higher-quality aggregation.' },
       sessionId: { type: 'string' },
     },
@@ -62,9 +71,11 @@ export const CoordinatorTool = buildTool({
       return { output: `coordinator: at most 100 worker tasks are allowed per dispatch; got ${tasks.length}`, isError: true }
     }
 
-    // 多模型智能调度：可选地用 ModelRouter 给每个 task 填充 model（不覆盖显式 model）
+    // 多模型智能调度：默认用 ModelRouter 给每个 task 填充 model（不覆盖显式 model）。
+    // B2：autoRoute 默认 true（CHOVY_AUTOROUTE=0 可关）。显式 input.autoRoute 优先。
+    const wantAutoRoute = input.autoRoute === true || (input.autoRoute === undefined && DEFAULT_AUTOROUTE)
     let routeSummary = null
-    if (input.autoRoute === true) {
+    if (wantAutoRoute) {
       const router = new ModelRouter({ config: context.runtimeConfig || {} })
       const routed = router.routeTasks(tasks)
       tasks = routed.tasks
@@ -84,8 +95,10 @@ export const CoordinatorTool = buildTool({
     })
     let results
     try {
+      // B2：arbitrate 默认 true（CHOVY_ARBITRATE=0 可关）。显式 input.arbitrate 优先。
+      const wantArbitrate = input.arbitrate === true || (input.arbitrate === undefined && DEFAULT_ARBITRATE)
       results = await coord.runTasks(tasks, {
-        arbitrate: input.arbitrate === true,
+        arbitrate: wantArbitrate,
         task: input.task || '',
       })
     } finally {

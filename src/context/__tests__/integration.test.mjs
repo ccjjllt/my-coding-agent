@@ -81,12 +81,13 @@ describe('Smart Context Integration', () => {
   })
 
   it('injector respects priority under tight budget', () => {
+    // A8：priority 升序（数值越小优先级越高），与 ContextRebuilder 一致。
     const injector = new BudgetedInjector()
     const sections = [
-      { name: 'low', content: 'Low priority content here', priority: 1 },
-      { name: 'high', content: 'High priority content here', priority: 10 },
+      { name: 'low', content: 'Low priority content here', priority: 10 },
+      { name: 'high', content: 'High priority content here', priority: 1 },
     ]
-    
+
     // Tight budget - only room for one section
     const injected = injector.inject(sections, 5)
     assert.ok(injected.length > 0)

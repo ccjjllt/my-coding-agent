@@ -64,48 +64,120 @@ export async function precipitateToMemory({ compactSummary, memDir, llm, project
   if (!shouldPrecipitate(compactSummary)) {
     return { precipitated: false, newSummary: compactSummary || '', added: 0 }
   }
-  if (!llm || typeof llm.generateJson !== 'function') {
-    return { precipitated: false, newSummary: compactSummary || '', added: 0, error: 'no llm client' }
+
+  // C3：有 LLM 时走结构化提炼；无 LLM 或失败时走确定性兜底。
+  // 此前无 LLM 直接返回 error，compactSummary 无界增长（"无限上下文"降级）。
+  // 确定性兜底：正则抽章节标题/关键行，保证即使无 provider 也能沉淀瘦身。
+  const llmAvailable = llm && typeof llm.generateJson === 'function'
+
+  let facts = null
+  let remaining = null
+  let usedDeterministic = false
+
+  if (llmAvailable) {
+    let distilled = null
+    try {
+      distilled = await llm.generateJson(
+        `Project: ${projectName || '(unnamed)'}\n\nOld conversation summary to distill:\n\n${compactSummary}`,
+        { system: PRECIPITATE_SYSTEM, maxTokens: 1500, signal },
+      )
+    } catch (err) {
+      distilled = null // 落入确定性兜底
+    }
+    if (distilled && typeof distilled === 'object') {
+      facts = {
+        rules: Array.isArray(distilled.rules) ? distilled.rules.map(String) : [],
+        decisions: Array.isArray(distilled.decisions) ? distilled.decisions.map(String) : [],
+        facts: Array.isArray(distilled.facts) ? distilled.facts.map(String) : [],
+      }
+      remaining = typeof distilled.remaining === 'string' && distilled.remaining.trim()
+        ? distilled.remaining
+        : null
+    }
   }
 
-  let distilled = null
-  try {
-    distilled = await llm.generateJson(
-      `Project: ${projectName || '(unnamed)'}\n\nOld conversation summary to distill:\n\n${compactSummary}`,
-      { system: PRECIPITATE_SYSTEM, maxTokens: 1500, signal },
-    )
-  } catch (err) {
-    return { precipitated: false, newSummary: compactSummary, added: 0, error: `llm failed: ${err?.message || err}` }
+  if (!facts) {
+    // 确定性兜底：从 compactSummary 抽章节标题与关键行
+    usedDeterministic = true
+    facts = deterministicDistill(compactSummary)
+    // 确定性 remaining：保留摘要的最后一段（最新连续性）
+    remaining = deterministicRemaining(compactSummary)
   }
 
-  if (!distilled || typeof distilled !== 'object') {
-    return { precipitated: false, newSummary: compactSummary, added: 0, error: 'llm returned no json' }
-  }
-
-  // 把提炼出的事实写入 MEMORY.md（跨会话复用）
-  const facts = {
-    rules: Array.isArray(distilled.rules) ? distilled.rules.map(String) : [],
-    decisions: Array.isArray(distilled.decisions) ? distilled.decisions.map(String) : [],
-    facts: Array.isArray(distilled.facts) ? distilled.facts.map(String) : [],
-  }
   const added = facts.rules.length + facts.decisions.length + facts.facts.length
+  if (added === 0) {
+    // 没抽出任何可沉淀内容，不写空文件，但仍瘦身 compactSummary
+    return {
+      precipitated: false,
+      newSummary: remaining || truncateToEstimatedTokens(compactSummary, KEEP_RECENT_SUMMARY_TOKENS),
+      added: 0,
+      error: usedDeterministic ? 'deterministic distill found nothing durable' : 'llm returned no json',
+    }
+  }
 
   try {
-    await writePrecipitatedMemory(memDir, facts, projectName)
+    await writePrecipitatedMemory(memDir, facts, projectName, usedDeterministic)
   } catch (err) {
     return { precipitated: false, newSummary: compactSummary, added: 0, error: `memory write failed: ${err?.message || err}` }
   }
 
-  // 精简后的 compactSummary：用 distilled.remaining（最新连续性）替代整个旧摘要
-  const remaining = typeof distilled.remaining === 'string' && distilled.remaining.trim()
-    ? distilled.remaining
-    : truncateToEstimatedTokens(compactSummary, KEEP_RECENT_SUMMARY_TOKENS)
-  return { precipitated: true, newSummary: remaining, added, facts }
+  return {
+    precipitated: true,
+    newSummary: remaining || truncateToEstimatedTokens(compactSummary, KEEP_RECENT_SUMMARY_TOKENS),
+    added,
+    facts,
+    deterministic: usedDeterministic,
+  }
 }
 
-async function writePrecipitatedMemory(memDir, facts, projectName) {
+/**
+ * C3 确定性兜底：无 LLM 时从 compactSummary 抽取可沉淀事实。
+ * 启发式：章节标题（## / ###）、含"决定/decision/rule/gotcha/path/file"的行。
+ */
+function deterministicDistill(summary) {
+  const lines = String(summary || '').split('\n')
+  const rules = []
+  const decisions = []
+  const facts = []
+  for (const raw of lines) {
+    const line = raw.trim()
+    if (!line) continue
+    // 章节标题 → facts
+    if (/^#{1,3}\s+\S/.test(line)) {
+      facts.push(line.replace(/^#+\s*/, ''))
+      continue
+    }
+    const lower = line.toLowerCase()
+    // 决定性语句 → decisions
+    if (/( decid|chose|select|will use|adopt|rather than)/.test(lower)) {
+      decisions.push(line)
+      continue
+    }
+    // 规则/约束 → rules
+    if (/( rule|must|never|always|should not|gotcha|caveat|pitfall)/.test(lower)) {
+      rules.push(line)
+      continue
+    }
+    // 文件路径/架构事实 → facts
+    if (/([a-z_\/]+\.(mjs|js|ts|json|md)|\/[\w\-\/]+|architecture|module|directory)/.test(lower)) {
+      facts.push(line)
+    }
+  }
+  // 上限：各分类最多 15 条，避免单个沉淀文件过大
+  const cap = arr => arr.slice(0, 15)
+  return { rules: cap(rules), decisions: cap(decisions), facts: cap(facts) }
+}
+
+/**
+ * C3 确定性 remaining：保留摘要的最后 ~KEEP_RECENT_SUMMARY_TOKENS tokens（最新连续性）。
+ */
+function deterministicRemaining(summary) {
+  return truncateToEstimatedTokens(String(summary || ''), KEEP_RECENT_SUMMARY_TOKENS)
+}
+
+async function writePrecipitatedMemory(memDir, facts, projectName, deterministic = false) {
   const { join } = await import('path')
-  const { mkdir, appendFile } = await import('fs/promises')
+  const { mkdir } = await import('fs/promises')
   const { atomicWriteFile } = await import('../memory/atomicWrite.mjs')
 
   await mkdir(memDir, { recursive: true })
@@ -114,7 +186,8 @@ async function writePrecipitatedMemory(memDir, facts, projectName) {
   lines.push(`---`)
   lines.push(`description: precipitated conversation facts (${stamp})`)
   lines.push(`type: knowledge`)
-  lines.push(`source: hierarchical-compact`)
+  // C3：确定性兜底用不同 source 标记，便于溯源
+  lines.push(`source: ${deterministic ? 'precipitate-deterministic' : 'hierarchical-compact'}`)
   lines.push(`project: ${projectName || ''}`)
   lines.push(`---`)
   lines.push('')

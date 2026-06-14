@@ -2,7 +2,9 @@ import { estimateTokens, truncateToEstimatedTokens } from './TokenEstimator.mjs'
 
 export class BudgetedInjector {
   inject(sections, tokenBudget) {
-    const sorted = [...sections].sort((a, b) => b.priority - a.priority)
+    // 升序：priority 数值越小优先级越高（与 ContextRebuilder 及全代码库约定一致）。
+    // 此前是降序（b.priority - a.priority），会把低优先级段先填满，与约定相反。
+    const sorted = [...sections].sort((a, b) => a.priority - b.priority)
     const result = []
     let used = 0
 

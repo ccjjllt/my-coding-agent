@@ -27,6 +27,7 @@ import { createLLMClient } from '../services/llmClient.mjs'
 import { findConfiguredProvider } from '../services/providers.mjs'
 import { atomicWriteFile } from '../memory/atomicWrite.mjs'
 import { WorkspaceLockBusyError, withWorkspaceLock } from '../memory/workspaceLock.mjs'
+import { sliceUtf8Bytes } from '../utils/utf8slice.mjs'
 
 const DREAM_SYSTEM = `You are the Dream agent for a coding assistant.
 You consolidate durable project memory from recent sessions + existing notes.
@@ -83,6 +84,46 @@ function renderMemory(sections, { previous = '' } = {}) {
     out.push(previous.slice(idx))
   }
 
+  // D5：保留所有"非生成段"的手写笔记。此前仅保留 ## Manual Notes，
+  // 任何其他自定义段落（## 我的笔记、## TODO 等）在每次固化时被静默丢弃。
+  // 现在按 ## 切段，凡标题不在生成段名表的既有段落都原样 carry-forward。
+  if (previous) {
+    const generatedTitles = new Set(['Rules', 'Architecture', 'Knowledge', 'Patterns', 'Gotchas'])
+    // 按行扫描，收集顶层段落（## 开头）
+    const prevLines = previous.split('\n')
+    let currentTitle = null
+    let currentBody = []
+    const sections = []
+    const flush = () => {
+      if (currentTitle !== null) {
+        sections.push({ title: currentTitle, body: currentBody.join('\n') })
+      }
+      currentTitle = null
+      currentBody = []
+    }
+    for (const line of prevLines) {
+      const m = line.match(/^##\s+(.+?)\s*$/)
+      if (m) {
+        flush()
+        currentTitle = m[1].trim()
+      } else if (currentTitle !== null) {
+        currentBody.push(line)
+      }
+    }
+    flush()
+    // 仅保留：非生成段、且非已处理的 Manual Notes（避免重复）
+    const preserved = sections.filter(s =>
+      !generatedTitles.has(s.title)
+      && s.title !== 'Manual Notes'
+      && s.body.trim()
+    )
+    for (const s of preserved) {
+      out.push(`## ${s.title}`)
+      out.push(s.body.trimEnd())
+      out.push('')
+    }
+  }
+
   return out.join('\n')
 }
 
@@ -93,8 +134,11 @@ function clampMemory(text, { maxBytes = DEFAULT_MAX_BYTES, maxLines = DEFAULT_MA
     s = lines.slice(0, maxLines).join('\n')
   }
   if (Buffer.byteLength(s, 'utf-8') > maxBytes) {
-    s = s.slice(0, maxBytes)
-    s = s.slice(0, s.lastIndexOf('\n'))
+    // C5：UTF-8 安全截断（此前 slice(0,maxBytes) 会劈开 CJK/emoji）。
+    // 先按字节安全截到字符边界，再回退到最近的换行（避免半行）。
+    s = sliceUtf8Bytes(s, maxBytes)
+    const lastNl = s.lastIndexOf('\n')
+    if (lastNl > 0) s = s.slice(0, lastNl)
   }
   return s
 }

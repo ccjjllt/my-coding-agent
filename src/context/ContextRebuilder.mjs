@@ -61,7 +61,10 @@ export class ContextRebuilder {
     const hash = projectHash(this.cwd)
     const scoped = await this._readFile(join(this.memoryRoot, 'projects', hash, 'MEMORY.md'))
     if (scoped) return scoped
-    return this._readFile(join(this.memoryRoot, 'projects', 'global', 'MEMORY.md'))
+    // 兜底：项目级缺失时读全局 MEMORY.md。
+    // 此前误用 'projects/global/MEMORY.md'（不存在），应为 'global/MEMORY.md'
+    // （与 buildSystemPrompt 的 globalMdPath、MemoryManager 写入路径一致）。
+    return this._readFile(join(this.memoryRoot, 'global', 'MEMORY.md'))
   }
 
   async _readTaskProgress(sessionId) {
@@ -87,8 +90,9 @@ export class ContextRebuilder {
   async loadTaskProgress(sessionId, budget) {
     let registry
     try {
-      tasksDir(this.memoryRoot, sessionId)
-      registry = new TaskRegistry(join(this.memoryRoot, 'tasks'))
+      // 此前用 join(this.memoryRoot, 'tasks')（与 sessions/<id>/tasks 不相交，
+      // 恒读空）。改为按会话作用域的 tasksDir，与 tasksDir/progressPath 一致。
+      registry = new TaskRegistry(tasksDir(this.memoryRoot, sessionId))
       const tasks = await registry.list({ sessionId })
       if (tasks.length === 0) return null
 

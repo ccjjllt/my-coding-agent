@@ -84,6 +84,8 @@ export class MemoryStore {
       ['updated_at', 'DATETIME'],
       ['last_accessed', 'DATETIME'],
       ['access_count', 'INTEGER DEFAULT 0'],
+      // C2：记忆来源标签列。向后兼容（既有行 source 为 NULL，视为 'manual'）。
+      ['source', 'TEXT'],
     ]
 
     this.db.transaction(() => {
@@ -99,6 +101,7 @@ export class MemoryStore {
         UPDATE memories SET access_count = COALESCE(access_count, 0);
         UPDATE memories SET created_at = COALESCE(created_at, CURRENT_TIMESTAMP);
         UPDATE memories SET updated_at = COALESCE(updated_at, created_at, CURRENT_TIMESTAMP);
+        UPDATE memories SET source = COALESCE(source, 'manual');
       `)
 
       if (this._shouldRebuildMemoriesTable(existingBefore)) {
@@ -110,7 +113,7 @@ export class MemoryStore {
   _shouldRebuildMemoriesTable(existingBefore) {
     const requiredColumns = new Set([
       'id', 'category', 'content', 'project_hash', 'session_id', 'created_at',
-      'updated_at', 'last_accessed', 'access_count',
+      'updated_at', 'last_accessed', 'access_count', 'source',
     ])
     if ([...requiredColumns].some(name => !existingBefore.has(name))) return true
 
@@ -122,6 +125,7 @@ export class MemoryStore {
 
   _rebuildMemoriesTable(existingBefore) {
     const idExpression = existingBefore.has('id') ? 'id' : 'NULL'
+    const sourceExpression = existingBefore.has('source') ? 'source' : "'manual'"
     this.db.exec(`
       CREATE TABLE memories__migration (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -132,11 +136,12 @@ export class MemoryStore {
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         last_accessed DATETIME,
-        access_count INTEGER DEFAULT 0
+        access_count INTEGER DEFAULT 0,
+        source TEXT
       );
 
       INSERT INTO memories__migration (
-        id, category, content, project_hash, session_id, created_at, updated_at, last_accessed, access_count
+        id, category, content, project_hash, session_id, created_at, updated_at, last_accessed, access_count, source
       )
       SELECT
         ${idExpression},
@@ -147,13 +152,16 @@ export class MemoryStore {
         COALESCE(created_at, CURRENT_TIMESTAMP),
         COALESCE(updated_at, created_at, CURRENT_TIMESTAMP),
         last_accessed,
-        COALESCE(access_count, 0)
+        COALESCE(access_count, 0),
+        COALESCE(${sourceExpression}, 'manual')
       FROM memories
       WHERE category IS NOT NULL AND content IS NOT NULL;
 
       DROP TABLE memories;
       ALTER TABLE memories__migration RENAME TO memories;
     `)
+    // DROP/RENAME 后 FTS 外部内容表漂移（指向已删除的表），必须强制 rebuild。
+    this._forceFtsRebuild = true
   }
 
   _mapRow(row) {
@@ -168,15 +176,16 @@ export class MemoryStore {
       updatedAt: row.updated_at,
       lastAccessed: row.last_accessed,
       accessCount: row.access_count,
+      source: row.source || 'manual',
     }
   }
 
-  create({ category, content, projectHash = null, sessionId = null }) {
+  create({ category, content, projectHash = null, sessionId = null, source = 'manual' }) {
     const stmt = this.db.prepare(`
-      INSERT INTO memories (category, content, project_hash, session_id)
-      VALUES (?, ?, ?, ?)
+      INSERT INTO memories (category, content, project_hash, session_id, source)
+      VALUES (?, ?, ?, ?, ?)
     `)
-    const result = stmt.run(category, content, projectHash, sessionId)
+    const result = stmt.run(category, content, projectHash, sessionId, source)
     return result.lastInsertRowid
   }
 
@@ -185,7 +194,21 @@ export class MemoryStore {
     return this._mapRow(stmt.get(id))
   }
 
-  search(query, { category = null, limit = 10 } = {}) {
+  /**
+   * 搜索记忆。C1：默认走 FTS5（此前用 LIKE 全表扫描，FTS5 建好却从不查）。
+   * FTS5 出错时回退 LIKE，保证可用性。
+   * 设 options.useFts=false 或 env CHOVY_MEMORY_SEARCH=like 可强制 LIKE。
+   */
+  search(query, { category = null, limit = 10, useFts } = {}) {
+    const wantFts = useFts !== false
+      && process.env.CHOVY_MEMORY_SEARCH !== 'like'
+    if (wantFts) {
+      try {
+        return this.ftsSearch(query, { category, limit })
+      } catch {
+        // FTS 出错（如查询语法）回退 LIKE
+      }
+    }
     let sql = 'SELECT * FROM memories WHERE content LIKE ?'
     const params = [`%${query}%`]
     if (category) {
@@ -245,11 +268,30 @@ export class MemoryStore {
     return this.db.prepare(sql).all(...params).map(r => this._mapRow(r))
   }
 
+  /**
+   * C1：同步 FTS 索引。此前每次启动都无条件 rebuild（O(N) 启动税）。
+   * 改为：仅当 memories 表行数与 memories_fts 行数不一致，或发生了表重建
+   *（_rebuildMemoriesTable 置 _forceFtsRebuild）时才 rebuild。
+   */
   reconcileSync() {
-    const memories = this.db.prepare('SELECT id, content FROM memories').all()
-
-    this.db.prepare("INSERT INTO memories_fts(memories_fts) VALUES('rebuild')").run()
-    return { indexed: memories.length }
+    if (this._forceFtsRebuild) {
+      this.db.prepare("INSERT INTO memories_fts(memories_fts) VALUES('rebuild')").run()
+      this._forceFtsRebuild = false
+      const memCount = this.db.prepare('SELECT COUNT(*) AS n FROM memories').get().n
+      return { indexed: memCount, rebuilt: true }
+    }
+    const memCount = this.db.prepare('SELECT COUNT(*) AS n FROM memories').get().n
+    let ftsCount = 0
+    try {
+      ftsCount = this.db.prepare('SELECT COUNT(*) AS n FROM memories_fts').get().n
+    } catch {
+      // FTS 表不存在或损坏 → 需要 rebuild
+      ftsCount = -1
+    }
+    if (memCount !== ftsCount) {
+      this.db.prepare("INSERT INTO memories_fts(memories_fts) VALUES('rebuild')").run()
+    }
+    return { indexed: memCount, rebuilt: memCount !== ftsCount }
   }
 
   close() {

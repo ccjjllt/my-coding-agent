@@ -4,6 +4,8 @@ import { dirname, join } from 'path'
 import { MemoryStore } from './MemoryStore.mjs'
 import { memoryDir, projectHash } from './projectHash.mjs'
 import { atomicWriteFile } from './atomicWrite.mjs'
+import { withWorkspaceLock } from './workspaceLock.mjs'
+import { sliceUtf8 } from '../utils/utf8slice.mjs'
 
 const TOKEN_BUDGET = 2000
 const CATEGORY_PRIORITY = {
@@ -43,7 +45,7 @@ export class MemoryManager {
     this.store = new MemoryStore(join(baseDir, 'memories.db'))
   }
 
-  async write({ category, content, scope = 'project', projectPath = null }) {
+  async write({ category, content, scope = 'project', projectPath = null, source = 'manual' }) {
     const projectHashValue = scope === 'project' && projectPath
       ? projectHash(projectPath)
       : null
@@ -53,6 +55,8 @@ export class MemoryManager {
       content,
       projectHash: projectHashValue,
       sessionId: `manual-${Date.now()}`,
+      // C2：记忆来源标签（manual/dream/distill/precipitate/recall）
+      source,
     })
 
     // Also write to markdown
@@ -143,28 +147,33 @@ export class MemoryManager {
 
     const full = parts.join('\n')
 
-    // Truncate to token budget (~4 chars per token)
+    // C5：UTF-8 安全截断（此前 slice(0,maxChars) 会劈开 CJK/emoji）。
     const maxChars = TOKEN_BUDGET * 4
     if (full.length > maxChars) {
-      return full.slice(0, maxChars) + '\n\n[... truncated]'
+      return sliceUtf8(full, maxChars) + '\n\n[... truncated]'
     }
     return full
   }
 
   async _appendToMarkdown(filePath, line) {
-    const dir = dirname(filePath)
-    await mkdir(dir, { recursive: true })
+    // C4：用 workspaceLock 包裹 read-modify-write，防止并发写丢失条目。
+    // 此前两个并发 write() 后写者覆盖前写者（atomicWrite 只保证单次写原子）。
+    // 锁目录用 filePath + '.lock'，避免与真实文件冲突。
+    return withWorkspaceLock(filePath + '.lock', async () => {
+      const dir = dirname(filePath)
+      await mkdir(dir, { recursive: true })
 
-    let existing = ''
-    try {
-      existing = await readFile(filePath, 'utf-8')
-    } catch (err) {
-      if (!isMissingFileError(err)) throw wrapMemoryReadError(err, filePath)
-    }
+      let existing = ''
+      try {
+        existing = await readFile(filePath, 'utf-8')
+      } catch (err) {
+        if (!isMissingFileError(err)) throw wrapMemoryReadError(err, filePath)
+      }
 
-    const timestamp = new Date().toISOString().split('T')[0]
-    const entry = `${existing ? '\n' : ''}- ${line} (${timestamp})`
-    await atomicWriteFile(filePath, existing + entry, 'utf-8')
+      const timestamp = new Date().toISOString().split('T')[0]
+      const entry = `${existing ? '\n' : ''}- ${line} (${timestamp})`
+      await atomicWriteFile(filePath, existing + entry, 'utf-8')
+    })
   }
 
   close() {

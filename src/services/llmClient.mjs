@@ -71,16 +71,132 @@ export function createLLMClient(options = {}) {
     },
 
     /**
-     * 让模型返回 JSON。从输出中提取第一个 JSON 对象。
+     * 让模型返回 JSON。
+     *
+     * B6 修复：优先用结构化输出路径——
+     *   - OpenAI 兼容 provider：直接调 chat.completions.create 并传
+     *     response_format:{type:'json_object'}，强制模型返回合法 JSON，
+     *     不再依赖正则从散文里抠花括号。
+     *   - Anthropic provider：用 tool_use 强制结构化（定义一个 emit 工具，
+     *     其 input_schema 即目标 JSON 形状，tool_choice 强制调用）。
+     *   - 兜底：回退到 generate()+正则提取（原行为）。
+     * 这样即使模型输出含花括号的散文，结构化路径也能拿到合法 JSON。
      */
     async generateJson(prompt, opts = {}) {
-      const sys = opts.system || 'You only respond with a valid JSON object. Do not include markdown, prose, or commentary.'
+      const sys = opts.system
+        || 'You only respond with a valid JSON object. Do not include markdown, prose, or commentary.'
+
+      // 路径 1：OpenAI 兼容 provider 的原生 JSON 模式
+      const openaiResult = await this._generateJsonOpenAI(prompt, sys, opts)
+      if (openaiResult !== null) return openaiResult
+
+      // 路径 2：Anthropic 的 tool-use 强制结构化
+      const anthropicResult = await this._generateJsonAnthropic(prompt, sys, opts)
+      if (anthropicResult !== null) return anthropicResult
+
+      // 路径 3：兜底——generate + 正则提取（原行为，最后手段）
       const out = await this.generate(prompt, { ...opts, system: sys })
       if (!out.ok) return null
-      const raw = (out.text || '').trim()
-      const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/i)
-      const body = fenced ? fenced[1] : raw
-      // try to locate the first {...} block
+      return this._extractJsonLoose(out.text || '')
+    },
+
+    /**
+     * OpenAI 兼容路径：用 response_format 强制 JSON。
+     * 仅当 provider 是 OpenAI 协议且 OpenAI SDK 可用时尝试。
+     * 返回 null 表示该路径不适用（让上层兜底）。
+     */
+    async _generateJsonOpenAI(prompt, sys, opts) {
+      try {
+        // 判断是否 OpenAI 兼容协议（非 anthropic 协议）
+        const isOpenAIProtocol = providerKey
+          && providerKey !== 'anthropic'
+          && providerKey !== 'mimo_anthropic'
+          && provider?.baseUrl
+        if (!isOpenAIProtocol) return null
+        const OpenAIMod = await import('openai').catch(() => null)
+        if (!OpenAIMod || !OpenAIMod.default) return null
+        const OpenAI = OpenAIMod.default
+        const client = new OpenAI({
+          apiKey: provider.options?.apiKey || process.env[provider.apiKeyEnv || ''] || 'sk-placeholder',
+          baseURL: provider.baseUrl,
+          maxRetries: 0,
+        })
+        const completion = await client.chat.completions.create({
+          model: opts.model || model,
+          messages: [
+            { role: 'system', content: sys },
+            { role: 'user', content: String(prompt) },
+          ],
+          max_tokens: opts.maxTokens || 1024,
+          response_format: { type: 'json_object' },
+        }, { signal: opts.signal })
+        const raw = completion?.choices?.[0]?.message?.content || ''
+        const parsed = this._extractJsonLoose(raw)
+        return parsed
+      } catch {
+        return null
+      }
+    },
+
+    /**
+     * Anthropic 路径：用 tool_use 强制结构化 JSON。
+     * 定义一个 emit 工具，其 input_schema 接受任意对象，tool_choice 强制调用，
+     * 模型必须以工具入参形式返回结构化 JSON。
+     * 返回 null 表示该路径不适用。
+     */
+    async _generateJsonAnthropic(prompt, sys, opts) {
+      try {
+        const isAnthropicProtocol = providerKey === 'anthropic' || providerKey === 'mimo_anthropic'
+        if (!isAnthropicProtocol) return null
+        const AnthropicMod = await import('@anthropic-ai/sdk').catch(() => null)
+        if (!AnthropicMod || !AnthropicMod.default) return null
+        const Anthropic = AnthropicMod.default
+        const client = new (Anthropic.messages?.bind ? Anthropic : Anthropic.default)({
+          apiKey: provider.options?.apiKey || process.env[provider.apiKeyEnv || ''] || 'sk-placeholder',
+          baseURL: provider.baseUrl,
+          maxRetries: 0,
+        })
+        const response = await client.messages.create({
+          model: opts.model || model,
+          max_tokens: opts.maxTokens || 1024,
+          system: sys,
+          messages: [{ role: 'user', content: String(prompt) }],
+          tools: [{
+            name: 'emit_json',
+            description: 'Emit the structured JSON result.',
+            input_schema: {
+              type: 'object',
+              additionalProperties: true,
+              properties: {
+                decision: { type: 'string' },
+                confidence: { type: 'number' },
+                synthesis: { type: 'string' },
+                contributions: { type: 'array', items: { type: 'object', additionalProperties: true } },
+                dissent: { type: ['string', 'null'] },
+              },
+            },
+          }],
+          tool_choice: { type: 'tool', name: 'emit_json' },
+        }, { signal: opts.signal })
+        // 从 tool_use 块提取 input
+        for (const block of response?.content || []) {
+          if (block.type === 'tool_use' && block.input) {
+            return block.input
+          }
+        }
+        return null
+      } catch {
+        return null
+      }
+    },
+
+    /**
+     * 宽松 JSON 提取（兜底）：去 markdown 围栏，取第一个 {...} 块。
+     */
+    _extractJsonLoose(raw) {
+      const text = (raw || '').trim()
+      const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i)
+      const body = fenced ? fenced[1] : text
       const first = body.indexOf('{')
       const last = body.lastIndexOf('}')
       const candidate = first >= 0 && last > first ? body.slice(first, last + 1) : body

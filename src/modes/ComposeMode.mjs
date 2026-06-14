@@ -1,4 +1,4 @@
-﻿// ============================================================
+// ============================================================
 // ComposeMode 锟?缁勫悎妯″紡鎶€鑳界紪锟?// 绠＄悊鎶€鑳藉簱銆佹妧鑳介€夋嫨銆佸伐浣滄祦鎵ц
 // ============================================================
 
@@ -39,7 +39,7 @@ const BUILTIN_SKILLS = {
     'Offer several viable approaches with tradeoffs.',
     'Recommend the smallest useful next step.',
   ], ['AskUserQuestion']),
-  'compose:plan': skill('compose:plan', 'Implementation planning workflow', 'collaborate', ['plan', 'strategy', 'approach', '制定', '实施', '实施计', '鍒跺畾', '瀹炴柦', '疄鏂借', '鍒跺畾涓€涓疄鏂借'], [
+  'compose:plan': skill('compose:plan', 'Implementation planning workflow', 'collaborate', ['plan', 'strategy', 'approach', '制定', '实施', '计划', '实施计划', '制定计划', '制定实施计划'], [
     'Analyze the request and the current code shape.',
     'Break the work into ordered tasks.',
     'Identify risks, tests, and rollback points.',

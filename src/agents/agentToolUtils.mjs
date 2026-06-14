@@ -104,3 +104,24 @@ function formatTokens(n) {
   if (n >= 1000) return `${(n / 1000).toFixed(1)}k`
   return String(n)
 }
+
+/**
+ * E2：合并 base 与 override 代理定义（此前在 Coordinator.mjs 与 AgentTool.mjs
+ * 各有一份完全相同的拷贝，维护漂移风险）。统一在此导出，两处 import。
+ * @param {object} base
+ * @param {object} override
+ * @returns {object}
+ */
+export function mergeAgentDef(base, override) {
+  if (!override) return base
+  if (!base) return override
+  return {
+    ...base,
+    ...override,
+    agentType: base.agentType || override.agentType,
+    whenToUse: override.whenToUse || override.description || base.whenToUse || '',
+    getSystemPrompt: override.hasPrompt ? override.getSystemPrompt : base.getSystemPrompt,
+    tools: override.tools || base.tools,
+    disallowedTools: override.disallowedTools || base.disallowedTools,
+  }
+}

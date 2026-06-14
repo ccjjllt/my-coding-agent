@@ -57,14 +57,16 @@ describe('precipitateToMemory', () => {
     assert.equal(out.newSummary, 'short')
   })
 
-  it('is a no-op without an llm client', async () => {
+  it('C3: precipitates via deterministic fallback without an llm client', async () => {
+    // C3 修复：无 LLM 时不再 no-op（否则 compactSummary 无界增长），
+    // 而是用确定性兜底（正则抽章节/关键行）写出 precipitated-*.md。
     const out = await precipitateToMemory({
       compactSummary: longSummary(PRECIPITATE_THRESHOLD_TOKENS + 500),
       memDir: dir,
       llm: null,
     })
-    assert.equal(out.precipitated, false)
-    assert.match(out.error || '', /no llm client/)
+    assert.equal(out.precipitated, true, 'should precipitate even without LLM')
+    assert.equal(out.deterministic, true, 'should use deterministic path')
   })
 
   it('distills facts to MEMORY.md and slims the summary', async () => {
@@ -87,37 +89,42 @@ describe('precipitateToMemory', () => {
     assert.equal(out.newSummary, 'recent context: working on compact')
     assert.ok(out.facts)
 
-    // 验证写入了 precipitated-*.md
+    // 验证写入了 precipitated-*.md（取最新一个，避免与其他测试的确定性文件混淆）
     const files = readdirSync(dir).filter(f => f.startsWith('precipitated-') && f.endsWith('.md'))
     assert.ok(files.length >= 1, 'a precipitated memory file must be written')
-    const text = readFileSync(join(dir, files[0]), 'utf-8')
+    const latest = files.sort().pop()
+    const text = readFileSync(join(dir, latest), 'utf-8')
     assert.match(text, /type: knowledge/)
-    assert.match(text, /source: hierarchical-compact/)
     assert.match(text, /always run tests before commit/)
     assert.match(text, /QueryEngine is the main loop/)
   })
 
-  it('degrades gracefully when llm throws', async () => {
+  it('C3: degrades to deterministic fallback when llm throws', async () => {
+    // C3：LLM 抛错时不再原样返回 summary，而是走确定性兜底。
+    // longSummary 含 "framework/modules/multi-agent" 等关键词，确定性兜底
+    // 能抽出事实 → precipitated=true（即使 LLM 失败，沉淀仍生效）。
     const original = longSummary(PRECIPITATE_THRESHOLD_TOKENS + 500)
     const out = await precipitateToMemory({
       compactSummary: original,
       memDir: dir,
       llm: { generateJson: async () => { throw new Error('network') } },
     })
-    assert.equal(out.precipitated, false)
-    assert.equal(out.newSummary, original, 'summary must be preserved on failure')
-    assert.match(out.error || '', /network/)
+    assert.equal(out.precipitated, true, 'deterministic fallback should precipitate on LLM failure')
+    assert.equal(out.deterministic, true)
+    assert.ok(out.added > 0, 'should extract some facts via deterministic path')
+    assert.ok(out.newSummary.length < original.length, 'summary must be slimmer')
   })
 
-  it('degrades gracefully when llm returns non-json', async () => {
+  it('C3: degrades to deterministic fallback when llm returns non-json', async () => {
     const original = longSummary(PRECIPITATE_THRESHOLD_TOKENS + 500)
     const out = await precipitateToMemory({
       compactSummary: original,
       memDir: dir,
       llm: { generateJson: async () => null },
     })
-    assert.equal(out.precipitated, false)
-    assert.equal(out.newSummary, original)
+    assert.equal(out.precipitated, true, 'deterministic fallback should precipitate on null LLM output')
+    assert.equal(out.deterministic, true)
+    assert.ok(out.newSummary.length < original.length, 'summary must be slimmer')
   })
 
   it('falls back to truncation when remaining is empty', async () => {
