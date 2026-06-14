@@ -11,6 +11,7 @@ export const NoteWriteTool = buildTool({
     type: 'object',
     properties: {
       content: { type: 'string', description: 'Note content to write' },
+      sessionId: { type: 'string', description: 'Session ID to write note for' },
     },
     required: ['content'],
   },
@@ -23,7 +24,7 @@ export const NoteWriteTool = buildTool({
     const baseDir = join(context.cwd, '.chovy', 'memory')
     const manager = new NotesManager(baseDir)
 
-    const sessionId = 'current'
+    const sessionId = input.sessionId || context.sessionId || 'current'
 
     await manager.write(sessionId, input.content)
 

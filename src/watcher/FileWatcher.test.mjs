@@ -86,6 +86,34 @@ describe('FileWatcher', () => {
     assert.equal(changes[1].path, existingPath)
   })
 
+  it('treats rename events for newly-created files as add events', async () => {
+    const cwd = await tempProject()
+    let handler = null
+    const changes = []
+
+    const watcher = new FileWatcher({
+      cwd,
+      debounce: 5,
+      watchImpl: (_path, _options, callback) => {
+        handler = callback
+        return new EventEmitter()
+      },
+    })
+    watcher.on('change', event => changes.push(event))
+
+    await watcher.start([cwd])
+
+    const newPath = join(cwd, 'created-by-rename.txt')
+    await writeFile(newPath, 'new', 'utf-8')
+    handler('rename', 'created-by-rename.txt')
+    await wait(25)
+
+    assert.equal(changes.length, 1)
+    assert.equal(changes[0].type, 'add')
+    assert.equal(changes[0].path, newPath)
+    assert.equal(watcher.isWatching(newPath), true)
+  })
+
   it('emits unlink when a watched file disappears', async () => {
     const cwd = await tempProject()
     const filePath = join(cwd, 'gone.txt')

@@ -49,10 +49,20 @@ async function main() {
 
   process.on('SIGINT', () => app.emit('exit'))
   process.on('SIGTERM', () => app.emit('exit'))
-  process.on('exit', () => app.stop())
+  process.on('exit', () => {
+    try { runtime.persist() } catch {}
+    app.stop()
+  })
+  process.on('uncaughtException', (err) => {
+    console.error(Style.TEXT_DANGER + `Uncaught: ${err.message}` + Style.RESET)
+    try { runtime.persist() } catch {}
+    app.stop()
+    process.exit(1)
+  })
 
   runtime.updateRuntimeStatus()
   runtime.getEngine()
+  await runtime.startControlServer()
   app.start()
 }
 

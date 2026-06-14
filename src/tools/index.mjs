@@ -31,6 +31,7 @@ export { DistillTool } from './DistillTool.mjs'
 export { ComposeTool } from './ComposeTool.mjs'
 export { CoordinatorTool } from './CoordinatorTool.mjs'
 export { MemoryRecallTool } from './MemoryRecallTool.mjs'
+export { SkillTool } from '../skills/SkillRegistry.mjs'
 
 export {
   ToolGroups,
@@ -74,6 +75,7 @@ import { DistillTool } from './DistillTool.mjs'
 import { ComposeTool } from './ComposeTool.mjs'
 import { CoordinatorTool } from './CoordinatorTool.mjs'
 import { MemoryRecallTool } from './MemoryRecallTool.mjs'
+import { SkillTool } from '../skills/SkillRegistry.mjs'
 import { assembleToolPool as assembleGivenToolPool } from './ToolPool.mjs'
 
 export const FEATURE_FLAGS = {
@@ -132,6 +134,7 @@ export function getAllTools() {
     ComposeTool,
     CoordinatorTool,
     MemoryRecallTool,
+    SkillTool,
   ].filter(Boolean)
 }
 

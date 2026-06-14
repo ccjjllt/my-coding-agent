@@ -8,7 +8,9 @@ export const NoteReadTool = buildTool({
 - Returns all notes for the current session.`,
   inputSchema: {
     type: 'object',
-    properties: {},
+    properties: {
+      sessionId: { type: 'string', description: 'Session ID to read notes from' },
+    },
   },
 
   isReadOnly: () => true,
@@ -19,7 +21,7 @@ export const NoteReadTool = buildTool({
     const baseDir = join(context.cwd, '.chovy', 'memory')
     const manager = new NotesManager(baseDir)
 
-    const sessionId = 'current'
+    const sessionId = input.sessionId || context.sessionId || 'current'
     const content = await manager.read(sessionId)
 
     return {

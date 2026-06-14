@@ -468,6 +468,53 @@ describe('PermissionContext config rules', () => {
     assert.strictEqual(result.reason, 'bash_ask')
   })
 
+  it('allows confirmPermission to approve a confirmable operation once', async () => {
+    const seen = []
+    const ctx = new PermissionContext('default', {
+      confirmPermission: async (request) => {
+        seen.push([request.tool.name, request.input.command, request.decision.reason])
+        return { action: 'allow' }
+      },
+    })
+
+    const result = await ctx.check(bashTool, { command: 'echo hi > out.txt' })
+
+    assert.strictEqual(result.allowed, true)
+    assert.strictEqual(result.reason, 'allow')
+    assert.deepStrictEqual(seen, [['Bash', 'echo hi > out.txt', 'bash_ask']])
+  })
+
+  it('caches allow_session confirmations for the same tool input', async () => {
+    let prompts = 0
+    const ctx = new PermissionContext('default', {
+      confirmPermission: async () => {
+        prompts++
+        return { action: 'allow_session' }
+      },
+    })
+
+    const first = await ctx.check(bashTool, { command: 'echo hi > out.txt' })
+    const second = await ctx.check(bashTool, { command: 'echo hi > out.txt' })
+
+    assert.strictEqual(first.allowed, true)
+    assert.strictEqual(second.allowed, true)
+    assert.strictEqual(first.reason, 'allow_session')
+    assert.strictEqual(second.reason, 'allow_session')
+    assert.strictEqual(prompts, 1)
+  })
+
+  it('treats denied confirmations as user_denied', async () => {
+    const ctx = new PermissionContext('default', {
+      confirmPermission: async () => ({ action: 'deny', message: 'Nope' }),
+    })
+
+    const result = await ctx.check(bashTool, { command: 'echo hi > out.txt' })
+
+    assert.strictEqual(result.allowed, false)
+    assert.strictEqual(result.reason, 'user_denied')
+    assert.strictEqual(result.message, 'Nope')
+  })
+
   it('tool safety checks override config allow and bypass modes', async () => {
     const rejectingTool = {
       name: 'DangerousTool',

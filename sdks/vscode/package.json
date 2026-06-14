@@ -1,0 +1,69 @@
+{
+  "name": "chovy-code-vscode",
+  "displayName": "Chovy Code",
+  "description": "Open Chovy Code in VS Code and append active editor file references to the TUI prompt.",
+  "version": "0.1.0",
+  "publisher": "chovy-code",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "vscode": "^1.94.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onCommand:chovy.openTerminal",
+    "onCommand:chovy.openNewTerminal",
+    "onCommand:chovy.addFilepathToTerminal"
+  ],
+  "main": "./extension.mjs",
+  "contributes": {
+    "commands": [
+      {
+        "command": "chovy.openTerminal",
+        "title": "Open Chovy Code"
+      },
+      {
+        "command": "chovy.openNewTerminal",
+        "title": "Open Chovy Code in New Terminal"
+      },
+      {
+        "command": "chovy.addFilepathToTerminal",
+        "title": "Chovy Code: Add Filepath to Terminal"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "chovy.openNewTerminal",
+          "group": "navigation"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "chovy.openTerminal",
+        "key": "cmd+escape",
+        "mac": "cmd+escape",
+        "win": "ctrl+escape",
+        "linux": "ctrl+escape"
+      },
+      {
+        "command": "chovy.openNewTerminal",
+        "key": "cmd+shift+escape",
+        "mac": "cmd+shift+escape",
+        "win": "ctrl+shift+escape",
+        "linux": "ctrl+shift+escape"
+      },
+      {
+        "command": "chovy.addFilepathToTerminal",
+        "key": "cmd+alt+k",
+        "mac": "cmd+alt+k",
+        "win": "ctrl+alt+k",
+        "linux": "ctrl+alt+k"
+      }
+    ]
+  }
+}
+

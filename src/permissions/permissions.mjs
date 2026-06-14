@@ -12,6 +12,8 @@ import { fromConfig, PermissionAction } from './PermissionRules.mjs'
 import { checkPermission as evaluateConfiguredPermission, checkExternalDirectory } from './PermissionEvaluator.mjs'
 import { permissionModeFromString } from './PermissionMode.mjs'
 
+const CONFIRMABLE_REASONS = new Set(['needs_confirmation', 'bash_ask', 'ask_rule', 'external_directory', 'auto_circuit_breaker'])
+
 /**
  * @typedef {Object} PermissionContextConfig
  * @property {string} mode - 鏉冮檺妯″紡
@@ -57,6 +59,9 @@ export class PermissionContext {
 
     /** @type {Object} 鎷掔粷鐔旀柇鍣ㄧ姸鎬?*/
     this.denialState = createDenialTrackingState()
+
+    this.confirmPermission = typeof options.confirmPermission === 'function' ? options.confirmPermission : null
+    this.sessionApprovals = new Set()
   }
 
   /**
@@ -304,12 +309,12 @@ export class PermissionContext {
     }
 
     if (forcedConfirmation) {
-      return {
+      return await this._resolveConfirmation(tool, input, context, {
         allowed: false,
         reason: forcedConfirmation.reason,
         message: forcedConfirmation.message,
         suggestions: getSuggestedRules(input?.command || ''),
-      }
+      })
     }
 
     // 3c. 妫€鏌?allow 瑙勫垯銆傛樉寮忕‘璁ゅ拰妯″紡闄愬埗宸茬粡鍦ㄤ笂鏂瑰鐞嗐€?
@@ -356,11 +361,11 @@ export class PermissionContext {
       // 4d. 鐔旀柇妫€鏌?
       if (shouldFallbackToPrompting(this.denialState)) {
         // 鍥為€€鍒扮敤鎴风‘璁?
-        return {
+        return await this._resolveConfirmation(tool, input, context, {
           allowed: false,
           reason: 'auto_circuit_breaker',
           message: 'Auto mode circuit breaker: too many denials, manual confirmation required',
-        }
+        })
       }
 
       // 4e. 榛樿鎷掔粷锛圓uto 妯″紡涓嬬殑瀹夊叏绛栫暐锛?
@@ -403,11 +408,46 @@ export class PermissionContext {
     }
 
     // 杩斿洖闇€瑕佽闂殑鐘舵€?
-    return {
+    return await this._resolveConfirmation(tool, input, context, {
       allowed: false,
       reason: 'needs_confirmation',
       message: `User confirmation required: ${toolName}`,
       suggestions: getSuggestedRules(input?.command || ''),
+    })
+  }
+
+  async _resolveConfirmation(tool, input, context, decision) {
+    const sessionKey = confirmationCacheKey(tool.name, input, decision.reason)
+    if (this.sessionApprovals.has(sessionKey)) {
+      this.recordSuccess()
+      return { allowed: true, reason: 'allow_session' }
+    }
+
+    if (!this.confirmPermission || !CONFIRMABLE_REASONS.has(decision.reason)) return decision
+
+    const response = await this.confirmPermission({
+      tool,
+      input,
+      decision,
+      mode: this.mode,
+      cwd: this.cwd,
+      context,
+    })
+
+    const action = normalizeConfirmationAction(response)
+    if (action === 'allow' || action === 'allow_session') {
+      if (action === 'allow_session') this.sessionApprovals.add(sessionKey)
+      if (action === 'allow_session') this.addAllowRule(ruleForToolInput(tool.name, input))
+      this.recordSuccess()
+      return { allowed: true, reason: action, message: response?.message || decision.message }
+    }
+
+    this.recordDenial()
+    return {
+      allowed: false,
+      reason: action === 'deny' ? 'user_denied' : decision.reason,
+      message: response?.message || decision.message,
+      suggestions: decision.suggestions,
     }
   }
 
@@ -431,5 +471,38 @@ export class PermissionContext {
       askRules: this.askRules.length,
       denialState: this.denialState,
     }
+  }
+}
+
+function normalizeConfirmationAction(response) {
+  if (response === true) return 'allow'
+  const value = typeof response === 'string' ? response : response?.action
+  if (value === 'allow' || value === 'allow_once') return 'allow'
+  if (value === 'allow_session') return 'allow_session'
+  return 'deny'
+}
+
+function confirmationCacheKey(toolName, input, reason) {
+  return `${toolName}:${reason}:${safeStringify(input)}`
+}
+
+function safeStringify(value) {
+  try {
+    return JSON.stringify(value || {})
+  } catch {
+    return String(value)
+  }
+}
+
+function ruleForToolInput(toolName, input = {}) {
+  if (toolName === 'Bash' && input.command) {
+    return {
+      ruleBehavior: 'allow',
+      ruleValue: { toolName: 'Bash', ruleContent: String(input.command) },
+    }
+  }
+  return {
+    ruleBehavior: 'allow',
+    ruleValue: { toolName, ruleContent: '*' },
   }
 }

@@ -182,7 +182,10 @@ export class FileWatcher extends EventEmitter {
   }
 
   async _processEvent(type, fullPath, relativePath) {
-    const normalizedType = this._normalizeEventType(type)
+    let normalizedType = this._normalizeEventType(type)
+    if (normalizedType === 'rename') {
+      normalizedType = existsSync(fullPath) ? 'change' : 'unlink'
+    }
     const now = Date.now()
 
     if (normalizedType === 'unlink') {
@@ -233,7 +236,6 @@ export class FileWatcher extends EventEmitter {
   }
 
   _normalizeEventType(eventType) {
-    if (eventType === 'rename') return 'unlink'
     return eventType
   }
 

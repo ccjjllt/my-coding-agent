@@ -16,19 +16,19 @@ export class TUILayoutRenderer {
     const app = this.app
     const inputLines = Math.min(app.input.maxHeight + 2, Math.max(3, app.input.lines.length + 2))
     const suggestionLines = app.suggestions.visible ? Math.min(8, app.suggestions.items.length + 2) : 0
+    const dialogText = app.dialog?.detailVisible && app.dialog?.detail ? app.dialog.detail : app.dialog?.message
+    const dialogCap = app.dialog?.detailVisible ? Math.min(20, Math.max(12, Math.floor(height * 0.55))) : 12
+    const dialogLines = app.dialog?.visible ? Math.min(dialogCap, Math.max(5, String(dialogText || '').split('\n').length + app.dialog.options.length + 4)) : 0
     const statusHeight = 1
     const spinnerLines = app.spinner.visible ? 1 : 0
-    const fixedBottom = inputLines + suggestionLines + statusHeight + spinnerLines
-    const compactHeader = width >= 100 && height >= 28 ? 8 : 4
-    const roomyHeader = width >= 100 && height >= 34
-      ? Math.min(14, Math.max(8, height - fixedBottom - 12))
-      : compactHeader
-    const headerLines = Math.min(roomyHeader, Math.max(2, height - fixedBottom - 3))
+    const fixedBottom = inputLines + suggestionLines + dialogLines + statusHeight + spinnerLines
+    const headerLines = 3
     const bodyHeight = Math.max(1, height - headerLines - fixedBottom)
 
     const parts = []
     parts.push(...this.renderHeader(width, headerLines))
     parts.push(...this.renderBody(width, bodyHeight))
+    if (app.dialog?.visible) parts.push(...this.renderDialog(width, dialogLines))
     if (app.spinner.visible) parts.push(app.spinner.render())
     parts.push(...this.renderSuggestions(width))
     parts.push(...this.renderInput(width, inputLines))
@@ -39,31 +39,23 @@ export class TUILayoutRenderer {
 
   renderHeader(width, targetLines) {
     const app = this.app
-    const mascotImage = app.mascot.renderInlineImage({ widthCells: 16 })
     const mascot = app.mascot.renderTextBadge()
-    if (width < 100) {
-      return [
-        `${Style.TEXT_HIGHLIGHT_BOLD}Chovy Code${Style.RESET} ${Style.TEXT_DIM}v${app.version}${Style.RESET}`,
-        `${mascotImage}${Style.TEXT_DIM}${mascot}${Style.RESET}`,
-        this.rule(width),
-        ...Array(Math.max(0, targetLines - 3)).fill(''),
-      ]
-    }
 
-    const logo = app.logo.render().split('\n').filter(Boolean).slice(0, 6)
-    const status = this.renderSidePanel(36)
-    const rows = []
-    for (let i = 0; i < Math.max(logo.length, status.length, targetLines - 1); i++) {
-      const left = padVisible(logo[i] || '', width - 40)
-      const right = status[i] || ''
-      rows.push(`${left}${right}`)
-    }
-    rows.splice(1, 0, `${mascotImage}${Style.TEXT_DIM}${mascot}${Style.RESET}`)
-    while (rows.length < targetLines - 1) rows.push('')
-    return rows.slice(0, targetLines - 1).concat(this.rule(width))
+    // ClaudeCode-style compact header: brand + status + rule
+    const brand = Style.TEXT_HIGHLIGHT_BOLD + 'Chovy Code' + Style.RESET + ' ' + Style.TEXT_DIM + 'v' + app.version + Style.RESET + '  ' + Style.TEXT_DIM + mascot + Style.RESET
+    const provider = app.provider?.name || app.provider?.id || 'provider'
+    const session = app.sessionId ? app.sessionId.slice(0, 8) : 'new'
+    const ctx = app.metrics.contextPercent || 0
+    const tokens = app.metrics.tokens || 0
+    const statusText = app.model + ' ' + provider + ' ' + app.mode + ' ' + app.permissionMode + ' ctx:' + ctx + '% tok:' + tokens + ' s:' + session
+    const status = Style.TEXT_DIM + truncateVisible(statusText, width) + Style.RESET
+
+    const rows = [brand, status, this.rule(width)]
+    while (rows.length < targetLines) rows.push('')
+    return rows.slice(0, targetLines)
   }
 
-  renderSidePanel(width) {
+    renderSidePanel(width) {
     const app = this.app
     const provider = app.provider?.name || app.provider?.id || 'provider'
     const session = app.sessionId ? app.sessionId.slice(0, 12) : 'new'
@@ -144,6 +136,14 @@ export class TUILayoutRenderer {
     }
     rows.push(`${Style.TEXT_DIM}Tab accept | Esc close${Style.RESET}`)
     return rows
+  }
+
+  renderDialog(width, dialogLines) {
+    const dialogWidth = Math.min(width, 76)
+    this.app.dialog.setBounds(0, 0, dialogWidth, dialogLines)
+    const rows = this.app.dialog.render().split('\n').map(row => truncateVisible(row, width))
+    while (rows.length < dialogLines) rows.push('')
+    return rows.slice(0, dialogLines)
   }
 
   rule(width) {

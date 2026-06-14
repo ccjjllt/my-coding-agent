@@ -41,6 +41,7 @@ export const TOOL_ALIASES = Object.freeze({
   goal: ['Goal'],
   dream: ['Dream'],
   distill: ['Distill'],
+  skill: ['Skill'],
 })
 
 const TOOL_GROUPS = Object.freeze({
@@ -75,6 +76,7 @@ const TOOL_GROUPS = Object.freeze({
   Goal: [ToolGroups.TASK],
   Dream: [ToolGroups.AI],
   Distill: [ToolGroups.AI],
+  Skill: [ToolGroups.AI],
 })
 
 export function getToolGroups(toolName) {

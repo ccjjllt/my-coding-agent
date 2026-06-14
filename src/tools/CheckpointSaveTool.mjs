@@ -17,6 +17,7 @@ export const CheckpointSaveTool = buildTool({
       files: { type: 'string', description: 'Related files' },
       learnings: { type: 'string', description: 'Lessons learned' },
       errors: { type: 'string', description: 'Errors encountered' },
+      sessionId: { type: 'string', description: 'Session ID to save checkpoint for' },
     },
     required: ['activeIntent'],
   },
@@ -29,7 +30,7 @@ export const CheckpointSaveTool = buildTool({
     const baseDir = join(context.cwd, '.chovy', 'memory')
     const manager = new CheckpointManager(baseDir)
     
-    const sessionId = `ses_${Date.now().toString(36)}`
+    const sessionId = input.sessionId || context.sessionId || 'current'
     
     await manager.save(sessionId, input)
 

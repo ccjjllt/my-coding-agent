@@ -3,8 +3,9 @@
 // ============================================================
 
 import { createInterface } from 'readline'
+import { existsSync } from 'fs'
 import { readFile, mkdir, stat } from 'fs/promises'
-import { join, resolve } from 'path'
+import { dirname, extname, join, relative, resolve } from 'path'
 import { c, box, cursor, color, getTerminalWidth } from '../utils/ansi.mjs'
 import { copyToClipboard } from '../utils/clipboard.mjs'
 import { renderToolUse, renderToolResult, renderHeader } from '../utils/render.mjs'
@@ -24,10 +25,41 @@ import { getModeRegistry } from '../modes/index.mjs'
 import { BUILTIN_COMMANDS, listCommandsByCategory, normalizeCommandName } from '../tui/CommandCatalog.mjs'
 import { getEventBus } from '../bus/index.mjs'
 import { runGitDiff } from '../git/safeDiff.mjs'
-import { permissionModeFromString } from '../permissions/PermissionMode.mjs'
 import { atomicWriteFile } from '../memory/atomicWrite.mjs'
 import { listEditableTurns } from '../query/turns.mjs'
 import { checkPathSafety } from '../permissions/filesystem.mjs'
+import { getActiveAgents } from '../agents/loadAgentsDir.mjs'
+import { SkillRegistry } from '../skills/SkillRegistry.mjs'
+import { PluginRegistry } from '../plugins/Plugin.mjs'
+import { Worktree } from '../worktree/Worktree.mjs'
+import { getMCPManager } from '../mcp/MCPManager.mjs'
+import { applyTheme, listThemes } from '../tui/core/styled.mjs'
+import { VoiceInput } from '../voice/Voice.mjs'
+import { FileWatcher } from '../watcher/FileWatcher.mjs'
+import {
+  parseActorCommand,
+  parseCheckpointCommand,
+  parseLspCommand,
+  parseMcpCommand,
+  parseNoteCommand,
+  parsePermissionCommand,
+  parseSkillCommand,
+  parseTaskCommand,
+  parseVoiceCommand,
+  parseWatchCommand,
+  parseWorkflowCommand,
+  parseWorktreeCommand,
+  applyPermissionRuleConfig,
+  deletePermissionRuleConfig,
+  loadJsonConfig,
+  permissionConfigPath,
+  renderPermissionRules,
+  renderMcpStatus,
+  renderWatchChanges,
+  renderWatchFiles,
+  renderWatchStatus,
+  renderWorktrees,
+} from '../tui/commands/TUICommandHandler.mjs'
 
 export function renderWorkerEvent(type, data = {}) {
   const label = data.actorId || data.agentType || 'worker'
@@ -102,9 +134,10 @@ export class REPL {
     this.sessionId = `session_${Date.now().toString(36)}`
     this.lastAgentResponse = ''
     this.planMode = this.currentMode === 'plan'
-    this.theme = 'dark'
+    this.theme = 'terminal'
     this.vimMode = false
     this.eventBus = getEventBus()
+    this.mcpManager = options.mcpManager || getMCPManager()
     this.workerUnsubscribers = []
     this.selectList = options.selectList || selectList
     this.confirm = options.confirm || confirm
@@ -792,6 +825,275 @@ export class REPL {
     }
   }
 
+  cmdAgents() {
+    const agents = getActiveAgents(this.cwd || process.cwd()).filter(agent => !agent.hidden)
+    if (!agents.length) { console.log(c.gray('\nNo agents available.\n')); return }
+    console.log(c.yellow('\nAgents:'))
+    for (const agent of agents) {
+      const type = agent.agentType || agent.name
+      const mode = agent.background ? 'background' : (agent.mode || 'agent')
+      const source = agent.source || 'builtin'
+      const summary = agent.whenToUse || agent.description || ''
+      console.log(`  ${c.cyan(type.padEnd(20))} ${c.gray(mode.padEnd(12))} ${source.padEnd(10)} ${summary}`)
+    }
+    console.log()
+  }
+
+  async cmdSkill(args) {
+    const parsed = parseSkillCommand(args)
+    if (!parsed) { console.log(c.gray('\nUsage: /skill [list|search <query>|run <name> [args]]\n')); return }
+
+    if (parsed.action === 'list' || parsed.action === 'search') {
+      const registry = new SkillRegistry(this.cwd || process.cwd())
+      registry.load()
+      const skills = parsed.action === 'search' && parsed.query ? registry.search(parsed.query) : registry.list()
+      if (!skills.length) { console.log(c.gray('\nNo skills found.\n')); return }
+      console.log(c.yellow('\nSkills:'))
+      for (const skill of skills) {
+        const aliases = skill.aliases?.length ? c.gray(` /${skill.aliases.join(',/')}`) : ''
+        const mode = skill.context === 'fork' ? `fork:${skill.agent || 'agent'}` : 'inline'
+        console.log(`  ${c.cyan('/' + skill.name)}${aliases} ${c.gray(mode)} ${skill.description || skill.whenToUse || ''}`)
+      }
+      console.log()
+      return
+    }
+
+    await this.callRuntimeTool('Skill', { skill: parsed.skill, args: parsed.args }, `Skill ${parsed.skill}`)
+  }
+
+  async cmdActor(args) {
+    const op = parseActorCommand(args, this.sessionId)
+    if (!op) { console.log(c.gray('\nUsage: /actor [list|status <id>|get <id>|cancel <id>|spawn <agent> <task> [--background]]\n')); return }
+    await this.callRuntimeTool('Actor', { operation: op }, `Actor ${op.action}`)
+  }
+
+  async cmdTask(args) {
+    const op = parseTaskCommand(args, this.sessionId)
+    if (!op) { console.log(c.gray('\nUsage: /task [list [--all]|create <summary>|start <id>|done <id>|block <id>|get <id>|rename <id> <summary>]\n')); return }
+    await this.callRuntimeTool('Task', { operation: op }, `Task ${op.action}`)
+  }
+
+  async cmdNote(args) {
+    const parsed = parseNoteCommand(args, this.sessionId)
+    if (!parsed) { console.log(c.gray('\nUsage: /note [read|write <text>]\n')); return }
+    await this.callRuntimeTool(parsed.toolName, parsed.input, parsed.toolName)
+  }
+
+  async cmdCheckpoint(args) {
+    const parsed = parseCheckpointCommand(args, this.sessionId)
+    if (!parsed) { console.log(c.gray('\nUsage: /checkpoint [save [summary]|load [session-id]]\n')); return }
+    await this.callRuntimeTool(parsed.toolName, parsed.input, parsed.toolName)
+  }
+
+  async cmdWorkflow(args) {
+    const op = parseWorkflowCommand(args)
+    if (!op) { console.log(c.gray('\nUsage: /workflow [run <task>|status <run-id>|wait <run-id> [--timeout ms]|cancel <run-id>]\n')); return }
+    await this.callRuntimeTool('Workflow', { operation: op }, `Workflow ${op.action}`)
+  }
+
+  async cmdLsp(args) {
+    const input = parseLspCommand(args)
+    if (!input) { console.log(c.gray('\nUsage: /lsp [diagnostics|definitions|references|hover] <file> [line] [column]\n')); return }
+    await this.callRuntimeTool('LSP', input, `LSP ${input.action}`)
+  }
+
+  async cmdWatch(args) {
+    const parsed = parseWatchCommand(args)
+    if (!parsed) { console.log(c.gray('\nUsage: /watch [status|start [path...]|stop|changes [limit]|files [limit]]\n')); return }
+    const cwd = this.cwd || process.cwd()
+
+    if (parsed.action === 'start') {
+      const paths = parsed.paths.length ? parsed.paths : ['.']
+      const roots = []
+      for (const item of paths) {
+        const target = resolve(cwd, item)
+        const safety = checkPathSafety(target, cwd)
+        if (!safety.safe) { console.log(c.red(`\n${safety.message || 'Watch path is not safe'}\n`)); return }
+        let info
+        try {
+          info = await stat(target)
+        } catch {
+          console.log(c.red(`\nWatch path not found: ${target}\n`))
+          return
+        }
+        if (!info.isDirectory()) { console.log(c.red(`\nWatch path must be a directory: ${target}\n`)); return }
+        roots.push(target)
+      }
+
+      const watcher = this.ensureFileWatcher()
+      await watcher.start(roots)
+      const rootList = roots.map(path => relative(cwd, path).replaceAll('\\', '/') || '.').join(', ')
+      console.log(c.green(`\n[watch] started: ${rootList}\n`))
+      return
+    }
+
+    if (parsed.action === 'stop') {
+      if (!this.fileWatcher) { console.log(c.gray('\nWorkspace watcher is already stopped.\n')); return }
+      await this.fileWatcher.stop()
+      console.log(c.green('\n[watch] stopped\n'))
+      return
+    }
+
+    if (parsed.action === 'changes') {
+      console.log('\n' + renderWatchChanges(this.watchChanges || [], cwd, parsed.limit || 10) + '\n')
+      return
+    }
+
+    if (parsed.action === 'files') {
+      console.log('\n' + renderWatchFiles(this.fileWatcher, cwd, parsed.limit || 40) + '\n')
+      return
+    }
+
+    console.log('\n' + renderWatchStatus(this.fileWatcher, this.watchChanges || [], cwd) + '\n')
+  }
+
+  ensureFileWatcher() {
+    if (this.fileWatcher) return this.fileWatcher
+    const cwd = this.cwd || process.cwd()
+    const watcher = this.createFileWatcher?.({ cwd }) || new FileWatcher({ cwd })
+    this.watchChanges = this.watchChanges || []
+    watcher.on('change', event => {
+      this.watchChanges.push(event)
+      if (this.watchChanges.length > 100) this.watchChanges.splice(0, this.watchChanges.length - 100)
+    })
+    watcher.on('watcherError', event => {
+      this.watchChanges.push({ type: 'error', path: event.path, relativePath: relative(cwd, event.path || '').replaceAll('\\', '/'), timestamp: Date.now(), message: event.message })
+      if (this.watchChanges.length > 100) this.watchChanges.splice(0, this.watchChanges.length - 100)
+    })
+    this.fileWatcher = watcher
+    return watcher
+  }
+
+  async cmdVoice(args) {
+    const parsed = parseVoiceCommand(args)
+    if (!parsed) { console.log(c.gray('\nUsage: /voice transcribe <audio-file> [--lang <code>] [--submit]\n')); return }
+    if (parsed.action === 'status') {
+      console.log(c.gray('\nVoice file transcription is available with /voice transcribe <audio-file> [--lang <code>] [--submit]. Real-time microphone dictation is not enabled in this REPL build.\n'))
+      return
+    }
+
+    const audioPath = resolve(this.cwd || process.cwd(), parsed.audioPath)
+    const safety = checkPathSafety(audioPath, this.cwd || process.cwd())
+    if (!safety.safe) { console.log(c.red(`\n${safety.message || 'Audio path is not safe'}\n`)); return }
+    const ext = extname(audioPath).toLowerCase()
+    const audioExtensions = new Set(['.wav', '.mp3', '.m4a', '.aac', '.flac', '.ogg', '.opus', '.webm'])
+    if (!audioExtensions.has(ext)) { console.log(c.red(`\nUnsupported audio file type: ${ext || '(none)'}\n`)); return }
+
+    const voice = this.voiceInput || new VoiceInput({ language: parsed.language || 'en' })
+    const result = await voice.transcribe(audioPath)
+    const text = String(result?.text || '').trim()
+    if (!text) { console.log(c.gray('\nVoice transcription returned no text.\n')); return }
+    if (parsed.submit) {
+      console.log(c.green('\n[voice submitted]\n'))
+      await this.runAgent(text)
+      return
+    }
+    console.log(c.green('\nVoice transcript:\n') + text + '\n')
+  }
+
+  loadMCPConfigOnce() {
+    if (this._mcpConfigLoaded) return
+    this._mcpConfigLoaded = true
+    const config = this.engine.runtimeConfig?.mcp
+    if (config) this.mcpManager.loadConfigSync(config)
+  }
+
+  refreshRuntimeTools() {
+    const mcpTools = this.mcpManager.getAllTools()
+    this.engine.tools = assembleToolPool({ baseTools: [...this.baseTools, ...mcpTools], mode: this.currentMode })
+    return this.engine.tools
+  }
+
+  async cmdMcp(args) {
+    const parsed = parseMcpCommand(args)
+    if (!parsed) { console.log(c.gray('\nUsage: /mcp [status|tools|connect <server>|disconnect <server>]\n')); return }
+    this.loadMCPConfigOnce()
+
+    if (parsed.action === 'connect') {
+      await this.mcpManager.connect(parsed.server)
+      this.refreshRuntimeTools()
+      console.log('\n' + renderMcpStatus({ [parsed.server]: this.mcpManager.getServerStatus(parsed.server) }) + '\n')
+      return
+    }
+    if (parsed.action === 'disconnect') {
+      await this.mcpManager.disconnect(parsed.server)
+      this.refreshRuntimeTools()
+      console.log(c.green(`\n[ok] Disconnected MCP server: ${parsed.server}\n`))
+      return
+    }
+    if (parsed.action === 'tools') {
+      const tools = this.mcpManager.getAllTools().filter(tool => !parsed.server || tool.mcpInfo?.serverName === parsed.server)
+      if (!tools.length) { console.log(c.gray('\nNo connected MCP tools.\n')); return }
+      console.log(c.yellow('\nMCP tools:'))
+      for (const tool of tools) {
+        const mode = tool.isReadOnly?.({}) ? 'read' : (tool.isDestructive?.({}) ? 'danger' : 'write')
+        console.log(`  ${c.cyan(tool.name.padEnd(32))} ${c.gray(mode.padEnd(7))} ${tool.description || ''}`)
+      }
+      console.log()
+      return
+    }
+    console.log('\n' + renderMcpStatus(this.mcpManager.getStatus()) + '\n')
+  }
+
+  async cmdPlugin() {
+    const registry = new PluginRegistry({ cwd: this.cwd || process.cwd() })
+    await registry.load()
+    const plugins = registry.list()
+    if (!plugins.length) { console.log(c.gray('\nNo plugins loaded.\n')); return }
+    console.log(c.yellow('\nPlugins:'))
+    for (const plugin of plugins) {
+      const hooks = Object.keys(plugin.hooks || {}).length
+      console.log(`  ${c.cyan(plugin.name.padEnd(22))} ${String(plugin.version || '').padEnd(10)} ${c.gray(`hooks:${hooks}`)} ${plugin.path || 'runtime'}`)
+    }
+    console.log()
+  }
+
+  async cmdWorktree(args) {
+    const parsed = parseWorktreeCommand(args, this.sessionId)
+    if (!parsed) { console.log(c.gray('\nUsage: /worktree [list|get <id>|session [session-id]]\n')); return }
+    const baseDir = resolve(this.cwd || process.cwd(), '.cc', 'worktrees')
+    const manager = new Worktree({ baseDir })
+    if (parsed.action === 'get') {
+      const info = await manager.getMetadata(parsed.id)
+      console.log('\n' + (info ? renderWorktrees([info]) : `Worktree not found: ${parsed.id}`) + '\n')
+      return
+    }
+    if (!existsSync(baseDir)) {
+      console.log('\n' + (parsed.action === 'session' ? `No worktree for session: ${parsed.sessionId}` : renderWorktrees([])) + '\n')
+      return
+    }
+    if (parsed.action === 'session') {
+      const info = await manager.getBySession(parsed.sessionId)
+      console.log('\n' + (info ? renderWorktrees([info]) : `No worktree for session: ${parsed.sessionId}`) + '\n')
+      return
+    }
+    console.log('\n' + renderWorktrees(await manager.list()) + '\n')
+  }
+
+  async callRuntimeTool(toolName, input, label = toolName) {
+    const tool = this.engine.tools.find(t => t.name === toolName)
+    if (!tool) { console.log(c.red(`\n${toolName} tool is not available in the current mode\n`)); return null }
+    const permission = await this.engine.permissionCtx?.check?.(tool, input, { autoApprove: true })
+    if (permission && !permission.allowed) {
+      const message = permission.message || permission.reason || 'Permission denied'
+      console.log(c.red(`\n${toolName} denied: ${message}\n`))
+      return null
+    }
+    const result = await tool.call(input, {
+      cwd: this.cwd || process.cwd(),
+      model: this.engine.model,
+      providerKey: this.engine.providerKey,
+      provider: this.engine.provider,
+      messages: this.engine.messages,
+      sessionId: this.sessionId,
+      runtimeConfig: this.engine.runtimeConfig,
+      permissionCtx: this.engine.permissionCtx,
+    })
+    const output = result?.output || '(no output)'
+    console.log((result?.isError ? c.red(`\n${label} failed:\n`) : c.green(`\n${label}:\n`)) + output + '\n')
+    return result
+  }
+
 
   cmdConfig() {
     const u = this.engine.getTokenUsage()
@@ -804,26 +1106,71 @@ export class REPL {
     console.log()
   }
 
-  async cmdPermissions(mode) {
-    if (!mode) {
-      console.log(c.yellow(`\nPermission: ${c.cyan(this.engine.permissionCtx.mode)}`))
-      console.log(c.gray('  Modes: default, auto, acceptEdits, dontAsk, bypassPermissions\n'))
+  async cmdPermissions(args) {
+    const parsed = parsePermissionCommand(args)
+    if (!parsed) {
+      console.log(c.red('\nUsage: /permissions [mode|list [--project|--global]|add|set <tool> <pattern> [allow|ask|deny] [--global]|delete <tool> <pattern> [--global]]\n'))
       return
     }
-    const normalized = permissionModeFromString(mode)
-    if (normalized === 'default' && mode !== 'default') { console.log(c.red('\nInvalid\n')); return }
-    this.engine.permissionCtx.setMode(normalized)
-    console.log(c.green(`\n[ok] ${normalized}\n`))
+    if (parsed.action === 'list') {
+      const sourceConfig = parsed.scope
+        ? await loadJsonConfig(permissionConfigPath(this.cwd || this.engine.cwd || process.cwd(), parsed.scope))
+        : { permission: this.engine.runtimeConfig?.permission }
+      const scopeLabel = parsed.scope ? `${parsed.scope} config` : 'effective runtime config'
+      console.log(c.yellow(`\nPermission: ${c.cyan(this.engine.permissionCtx.mode)}`))
+      console.log(c.gray('  Modes: default, auto, acceptEdits, dontAsk, bypassPermissions'))
+      console.log(c.gray(`  Rules (${scopeLabel}):`))
+      console.log(renderPermissionRules(sourceConfig.permission))
+      console.log()
+      return
+    }
+    if (parsed.action === 'mode') {
+      this.engine.permissionCtx.setMode(parsed.mode)
+      console.log(c.green(`\n[ok] ${parsed.mode}\n`))
+      return
+    }
+
+    const configPath = permissionConfigPath(this.cwd || this.engine.cwd || process.cwd(), parsed.scope)
+    const config = await loadJsonConfig(configPath)
+    let nextConfig
+    if (parsed.action === 'delete') {
+      const deleted = deletePermissionRuleConfig(config, parsed)
+      if (!deleted.removed) {
+        console.log(c.yellow(`\nPermission rule not found (${parsed.scope}): ${parsed.tool} ${parsed.pattern}\n`))
+        return
+      }
+      nextConfig = deleted.config
+    } else {
+      nextConfig = applyPermissionRuleConfig(config, parsed)
+    }
+    await mkdir(dirname(configPath), { recursive: true })
+    await atomicWriteFile(configPath, JSON.stringify(nextConfig, null, 2), 'utf-8')
+    const runtimeConfig = parsed.action === 'delete'
+      ? deletePermissionRuleConfig({ permission: this.engine.runtimeConfig?.permission }, parsed).config
+      : applyPermissionRuleConfig({ permission: this.engine.runtimeConfig?.permission }, parsed)
+    this.engine.runtimeConfig = { ...(this.engine.runtimeConfig || {}), permission: runtimeConfig.permission }
+    this.engine.permissionCtx.loadPermissionConfig(runtimeConfig.permission)
+    this.engine.tools = assembleToolPool({ baseTools: this.baseTools, mode: this.currentMode, permissionRules: runtimeConfig.permission })
+    console.log(c.green(parsed.action === 'delete'
+      ? `\n[ok] ${parsed.scope} permission rule deleted: ${parsed.tool} ${parsed.pattern}`
+      : `\n[ok] ${parsed.scope} permission rule ${parsed.action === 'set' ? 'updated' : 'added'}: ${parsed.tool} ${parsed.pattern} -> ${parsed.ruleAction}`))
+    console.log(c.gray(configPath + '\n'))
   }
 
   cmdTheme(n) {
-    if (!n) { console.log(c.gray(`\nTheme: ${this.theme} (dark|light|mono)\n`)); return }
-    if (['dark','light','mono'].includes(n)) { this.theme = n; console.log(c.green(`\n[ok] ${n}\n`)) }
+    const available = listThemes()
+    if (!n) { console.log(c.gray(`\nTheme: ${this.theme}\nAvailable: ${available.join(', ')}\n`)); return }
+    const applied = applyTheme(n)
+    if (!applied) {
+      console.log(c.red(`\nUnknown theme: ${n}\nAvailable: ${available.join(', ')}\n`))
+      return
+    }
+    this.theme = applied
+    console.log(c.green(`\n[ok] Theme: ${applied}\n`))
   }
 
   cmdVim() {
-    this.vimMode = !this.vimMode
-    console.log(`\n${this.vimMode ? c.green('[ok] Vim ON') : c.gray('Vim OFF')}\n`)
+    console.log(c.gray('\nVim key mode is not enabled in this REPL build. Existing readline-style shortcuts remain active.\n'))
   }
 
   async cmdInit() {

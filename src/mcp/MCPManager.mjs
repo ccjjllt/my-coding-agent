@@ -12,6 +12,10 @@ export class MCPManager extends EventEmitter {
   }
 
   async loadConfig(mcpConfig) {
+    return this.loadConfigSync(mcpConfig)
+  }
+
+  loadConfigSync(mcpConfig) {
     if (mcpConfig === undefined || mcpConfig === null) return
     if (typeof mcpConfig !== 'object' || Array.isArray(mcpConfig)) {
       throw new Error('MCP config must be an object')

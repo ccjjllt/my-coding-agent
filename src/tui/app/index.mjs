@@ -4,7 +4,7 @@
 
 import { EventEmitter } from 'events'
 import { Container } from '../core/index.mjs'
-import { Logo, Spinner, StatusBar, Dialog, Message } from '../core/styled.mjs'
+import { applyTheme, listThemes, Logo, Spinner, StatusBar, Dialog, Message } from '../core/styled.mjs'
 import { ScreenManager } from '../ScreenManager.mjs'
 import { InputBox } from '../InputBox.mjs'
 import { SlashCommands } from '../SlashCommands.mjs'
@@ -28,6 +28,7 @@ export class TUIApp extends EventEmitter {
     this.provider = options.provider || null
     this.mode = options.mode || 'build'
     this.permissionMode = options.permissionMode || 'default'
+    this.theme = applyTheme(options.theme || 'terminal') || 'terminal'
     this.sessionId = options.sessionId || null
     this.version = options.version || '2.0.0'
 
@@ -41,7 +42,7 @@ export class TUIApp extends EventEmitter {
     this.logo = new Logo()
     this.spinner = new Spinner({ onFrame: () => this._render() })
     this.statusBar = new StatusBar()
-    this.dialog = new Dialog()
+    this.dialog = new Dialog({ visible: false })
     this.root = new Container({ layout: 'vertical' })
     this.messageArea = new Container({ layout: 'vertical' })
     this.messageArea.id = 'message-area'
@@ -74,6 +75,12 @@ export class TUIApp extends EventEmitter {
       lastTool: null,
       lastEvent: 'Ready',
     }
+    this.toolEvents = []
+    this.maxToolEvents = options.maxToolEvents || 80
+    this._toolSeq = 0
+    this._toolStack = []
+    this.dialogQueue = []
+    this._activeDialog = null
     this.leftStatus = []
     this.rightStatus = []
     this.started = false
@@ -125,6 +132,16 @@ export class TUIApp extends EventEmitter {
     this.metrics.lastEvent = 'Streaming response'
     this.mascot.setScene('thinking')
     this._render()
+  }
+
+  appendPromptText(text, { submit = false } = {}) {
+    const next = this.input.appendText(String(text || ''), { separator: this.input.getText().trim() ? ' ' : '' })
+    this.metrics.lastEvent = submit ? 'Prompt appended and submitted' : 'Prompt appended'
+    this._clearSuggestions()
+    this._render()
+    if (submit) this._handleSubmit(next)
+    else void this.updateSuggestions(next)
+    return next
   }
 
   async updateSuggestions(text = this.input.getText()) {
@@ -186,16 +203,55 @@ export class TUIApp extends EventEmitter {
     this._render()
   }
 
-  startTool(message = 'Using tool...') {
+  startTool(message = 'Using tool...', details = {}) {
     this.metrics.toolsRunning++
+    const event = this._recordToolStart(message, details)
     this.showExecuting(message)
+    return event.id
   }
 
-  finishTool(message = 'Tool completed') {
+  finishTool(message = 'Tool completed', details = {}) {
     this.metrics.toolsRunning = Math.max(0, this.metrics.toolsRunning - 1)
     this.metrics.toolsDone++
     this.metrics.lastEvent = message
+    this._recordToolFinish(message, details)
     this._render()
+  }
+
+  _recordToolStart(message, details = {}) {
+    const event = {
+      id: ++this._toolSeq,
+      name: details.name || inferToolName(message),
+      label: message,
+      status: 'running',
+      startedAt: Date.now(),
+      durationMs: null,
+      input: compactPreview(details.input),
+      rawInput: rawPreview(details.input),
+      output: '',
+      rawOutput: '',
+    }
+    this.toolEvents.push(event)
+    this._toolStack.push(event.id)
+    while (this.toolEvents.length > this.maxToolEvents) this.toolEvents.shift()
+    return event
+  }
+
+  _recordToolFinish(message, details = {}) {
+    const id = details.id || this._toolStack.pop()
+    const event = this.toolEvents.find(item => item.id === id)
+    if (!event) return
+    event.status = details.status || (/fail|error|denied/i.test(message) ? 'failed' : 'done')
+    if (details.input !== undefined) {
+      event.input = compactPreview(details.input)
+      event.rawInput = rawPreview(details.input)
+    }
+    event.output = compactPreview(details.result || details.output)
+    event.rawOutput = rawPreview(details.result || details.output)
+    event.endedAt = Date.now()
+    event.durationMs = event.endedAt - event.startedAt
+    event.label = message || event.label
+    this._toolStack = this._toolStack.filter(item => item !== id)
   }
 
   startActivity(message = 'Working...') {
@@ -253,6 +309,18 @@ export class TUIApp extends EventEmitter {
     this._render()
   }
 
+  setTheme(name) {
+    const applied = applyTheme(name)
+    if (!applied) return null
+    this.theme = applied
+    this._render()
+    return applied
+  }
+
+  getThemes() {
+    return listThemes()
+  }
+
   setStatus(left, right) {
     this.leftStatus = Array.isArray(left) ? left : [left]
     this.rightStatus = Array.isArray(right) ? right : [right]
@@ -262,19 +330,36 @@ export class TUIApp extends EventEmitter {
   }
 
   async showDialog(options) {
-    this.dialog = new Dialog(options)
+    return new Promise((resolve) => {
+      this.dialogQueue.push({ options, resolve })
+      this._showNextDialog()
+    })
+  }
+
+  _showNextDialog() {
+    if (this._activeDialog || this.dialog.visible) return
+    const request = this.dialogQueue.shift()
+    if (!request) return
+
+    const previousState = this.state
+    this._activeDialog = { ...request, previousState }
+    this.dialog = new Dialog(request.options)
     this.dialog.visible = true
     this.state = AppState.DIALOG
     this._render()
-    return new Promise((resolve) => {
-      const timer = setInterval(() => {
-        if (this.dialog.result !== null || !this.dialog.visible) {
-          clearInterval(timer)
-          this.state = AppState.IDLE
-          resolve(this.dialog.result)
-        }
-      }, 50)
-    })
+
+    const timer = setInterval(() => {
+      if (this.dialog.result !== null || !this.dialog.visible) {
+        clearInterval(timer)
+        const active = this._activeDialog
+        const result = this.dialog.result
+        this._activeDialog = null
+        this.state = active?.previousState || AppState.IDLE
+        active?.resolve(result)
+        this._render()
+        this._showNextDialog()
+      }
+    }, 50)
   }
 
   clearMessages() {
@@ -366,7 +451,7 @@ export class TUIApp extends EventEmitter {
         this.emit('command', { command: 'status', args: '' })
         return true
       case 'editor_open':
-        this.emit('command', { command: 'help', args: '' })
+        this.emit('command', { command: 'watch', args: '' })
         return true
       case 'input_clear':
       case 'clearInput':
@@ -471,5 +556,34 @@ export class TUIApp extends EventEmitter {
     const height = Math.max(20, stdout.rows || 30)
     stdout.write('\x1b[2J\x1b[H')
     stdout.write(this.layout.render({ width, height }))
+  }
+}
+
+function inferToolName(message) {
+  const text = String(message || '').trim()
+  const using = text.match(/^Using\s+([^:]+)(?::|\s|$)/i)
+  if (using) return using[1].trim()
+  const done = text.match(/^Tool done:\s*(.+)$/i)
+  if (done) return done[1].trim()
+  return text.split(/\s+/)[0] || 'tool'
+}
+
+function compactPreview(value, max = 220) {
+  if (value == null || value === '') return ''
+  const text = typeof value === 'string' ? value : safeStringify(value)
+  return text.length > max ? text.slice(0, max - 3) + '...' : text
+}
+
+function rawPreview(value, max = 12000) {
+  if (value == null || value === '') return ''
+  const text = typeof value === 'string' ? value : safeStringify(value)
+  return text.length > max ? text.slice(0, max - 3) + '...' : text
+}
+
+function safeStringify(value) {
+  try {
+    return JSON.stringify(value)
+  } catch {
+    return String(value)
   }
 }

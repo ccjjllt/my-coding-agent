@@ -12,11 +12,11 @@ export const DEFAULT_PROVIDER_CONNECT_RETRIES = 2
 
 /**
  * @typedef {Object} ProviderConfig
- * @property {string} name - 提供商名称
+ * @property {string} name - 提供商名�?
  * @property {string} baseUrl - API 基础 URL
- * @property {string} apiKeyEnv - 环境变量名
+ * @property {string} apiKeyEnv - 环境变量�?
  * @property {'anthropic'|'openai'} protocol - API 协议类型
- * @property {string[]} models - 支持的模型列表
+ * @property {string[]} models - 支持的模型列�?
  * @property {string} defaultModel - 默认模型
  * @property {Object} [extra] - 额外配置
  */
@@ -257,8 +257,8 @@ export function findConfiguredProvider(config = {}) {
 }
 
 /**
- * 根据 provider 名称或 model 名称自动解析提供商
- * @param {string} providerOrModel - 如 "deepseek", "deepseek-chat", "mimo", "mimo-v2.5-pro"
+ * 根据 provider 名称�?model 名称自动解析提供�?
+ * @param {string} providerOrModel - �?"deepseek", "deepseek-chat", "mimo", "mimo-v2.5-pro"
  * @returns {{ provider: ProviderConfig, model: string }}
  */
 export function resolveProvider(providerOrModel = '', config = {}) {
@@ -291,7 +291,7 @@ export function resolveProvider(providerOrModel = '', config = {}) {
     return { provider: withConfig(input, p, config), model: p.defaultModel, providerKey: input }
   }
 
-  // 2. 模糊匹配（如 "deepseek-chat" → deepseek）
+  // 2. 模糊匹配（如 "deepseek-chat" �?deepseek�?
   const providerEntries = Object.entries(PROVIDERS).sort(([a], [b]) => {
     if (a === 'mimo') return -1
     if (b === 'mimo') return 1
@@ -305,7 +305,7 @@ export function resolveProvider(providerOrModel = '', config = {}) {
     }
   }
 
-  // 3. 匹配 model 名称中的关键字
+  // 3. 匹配 model 名称中的关键�?
   const keywordMap = {
     'deepseek': 'deepseek',
     'glm': 'glm',
@@ -326,7 +326,7 @@ export function resolveProvider(providerOrModel = '', config = {}) {
     }
   }
 
-  // 4. 默认：自动检测已配置 Key 的提供商，都没有则 fallback Anthropic
+  // 4. 默认：自动检测已配置 Key 的提供商，都没有�?fallback Anthropic
   const configured = findConfiguredProvider(config)
   return configured || { provider: withConfig('anthropic', PROVIDERS.anthropic, config), model: rawInput || PROVIDERS.anthropic.defaultModel, providerKey: 'anthropic' }
 }
@@ -403,6 +403,7 @@ function createProviderFetch(provider) {
 }
 
 function toolsToAnthropicSchema(tools) {
+  if (!tools || !tools.length) return []
   return tools.map(tool => {
     assertSafeToolName(tool?.name, 'Tool name')
     return {
@@ -414,6 +415,7 @@ function toolsToAnthropicSchema(tools) {
 }
 
 function toolsToOpenAISchema(tools) {
+  if (!tools || !tools.length) return []
   return tools.map(tool => {
     assertSafeToolName(tool?.name, 'Tool name')
     return {
@@ -441,7 +443,7 @@ function assertSafeToolUseHistory(messages) {
 }
 
 /**
- * 创建 Anthropic 协议客户端
+ * 创建 Anthropic 协议客户�?
  */
 function createAnthropicStream(provider, model, messages, systemPrompt, tools, maxTokens, signal) {
   assertSafeToolUseHistory(messages)
@@ -460,12 +462,12 @@ function createAnthropicStream(provider, model, messages, systemPrompt, tools, m
     max_tokens: maxTokens,
     system: systemPrompt,
     messages,
-    tools: apiTools,
+    ...(apiTools.length ? { tools: apiTools } : {}),
   }, { signal })
 }
 
 /**
- * 创建 OpenAI 协议客户端
+ * 创建 OpenAI 协议客户�?
  */
 async function createOpenAIStream(provider, model, messages, systemPrompt, tools, maxTokens, signal) {
   assertSafeToolUseHistory(messages)
@@ -477,11 +479,11 @@ async function createOpenAIStream(provider, model, messages, systemPrompt, tools
     maxRetries: 0,
   })
 
-  // 转换 messages 格式：将 tool_result 块转为 OpenAI 格式
+  // 转换 messages 格式：将 tool_result 块转�?OpenAI 格式
   const openaiMessages = [{ role: 'system', content: systemPrompt }]
-  for (const msg of messages) {
+  for (const msg of messages || []) {
     if (msg.role === 'assistant') {
-      // 助手消息：OpenAI 要求工具调用通过 tool_calls 字段回放。
+      // 助手消息：OpenAI 要求工具调用通过 tool_calls 字段回放
       const textParts = []
       const toolCalls = []
       for (const block of msg.content) {
@@ -504,7 +506,7 @@ async function createOpenAIStream(provider, model, messages, systemPrompt, tools
         ...(toolCalls.length ? { tool_calls: toolCalls } : {}),
       })
     } else if (msg.role === 'user') {
-      // 用户消息：处理 tool_result 和 text
+      // 用户消息：处�?tool_result �?text
       const content = []
       for (const block of msg.content) {
         if (block.type === 'text') {
@@ -556,7 +558,7 @@ async function createProviderStreamWithRetry(createStream, provider, signal) {
 }
 
 /**
- * 统一流式调用接口（适配 Anthropic 和 OpenAI 协议）
+ * 统一流式调用接口（适配 Anthropic �?OpenAI 协议�?
  * @returns {AsyncGenerator<{type: string, data: any}>}
  */
 export async function* streamWithProvider({

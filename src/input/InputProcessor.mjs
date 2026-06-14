@@ -2,6 +2,7 @@ import { readFile, stat } from 'fs/promises'
 import { isAbsolute, relative, resolve } from 'path'
 
 const DEFAULT_MAX_FILE_BYTES = 64 * 1024
+const LINE_REF_PATTERN = /#L(\d+)(?:-(?:L)?(\d+))?$/i
 
 /**
  * 将终端输入归一化为可执行意图。
@@ -50,7 +51,13 @@ export class InputProcessor {
       if (!token || seen.has(token)) continue
       seen.add(token)
 
-      const path = this._resolveSafePath(token)
+      const refToken = parseFileReferenceToken(token)
+      if (!refToken.ok) {
+        refs.push({ token, ok: false, error: refToken.error })
+        continue
+      }
+
+      const path = this._resolveSafePath(refToken.pathToken)
       if (!path) {
         refs.push({ token, ok: false, error: 'outside workspace' })
         continue
@@ -63,12 +70,20 @@ export class InputProcessor {
           continue
         }
 
-        const content = await readFile(path, 'utf-8')
+        const fullContent = await readFile(path, 'utf-8')
+        const selected = selectLineRange(fullContent, refToken.range)
+        if (!selected.ok) {
+          refs.push({ token, path, ok: false, error: selected.error })
+          continue
+        }
+
+        const content = selected.content
         const truncated = Buffer.byteLength(content, 'utf-8') > this.maxFileBytes
         refs.push({
           token,
           path,
           relativePath: relative(this.cwd, path),
+          range: selected.range,
           ok: true,
           truncated,
           content: truncated ? content.slice(0, this.maxFileBytes) : content,
@@ -101,13 +116,48 @@ export class InputProcessor {
       }
 
       const suffix = ref.truncated ? '\n[truncated]' : ''
+      const range = formatLineRange(ref.range)
       blocks.push({
         type: 'text',
-        text: `\n\n[Referenced file: ${ref.relativePath}]\n\`\`\`\n${ref.content}${suffix}\n\`\`\``,
+        text: `\n\n[Referenced file: ${ref.relativePath}${range}]\n\`\`\`\n${ref.content}${suffix}\n\`\`\``,
       })
     }
 
     return blocks
   }
+}
+
+export function parseFileReferenceToken(token) {
+  const raw = String(token || '')
+  if (!raw) return { ok: false, error: 'empty file reference' }
+  const match = raw.match(LINE_REF_PATTERN)
+  if (!match) return { ok: true, pathToken: raw, range: null }
+
+  const start = Number(match[1])
+  const end = match[2] ? Number(match[2]) : start
+  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < start) {
+    return { ok: false, error: 'invalid line range' }
+  }
+
+  const pathToken = raw.slice(0, match.index)
+  if (!pathToken) return { ok: false, error: 'missing file path' }
+  return { ok: true, pathToken, range: { start, end } }
+}
+
+function selectLineRange(content, range) {
+  if (!range) return { ok: true, content, range: null }
+  const lines = String(content || '').split(/\r?\n/)
+  if (range.start > lines.length) return { ok: false, error: `line ${range.start} is outside file` }
+  const end = Math.min(range.end, lines.length)
+  return {
+    ok: true,
+    range: { start: range.start, end },
+    content: lines.slice(range.start - 1, end).join('\n'),
+  }
+}
+
+function formatLineRange(range) {
+  if (!range) return ''
+  return range.start === range.end ? `#L${range.start}` : `#L${range.start}-L${range.end}`
 }
 

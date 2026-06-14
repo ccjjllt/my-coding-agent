@@ -83,11 +83,11 @@ describe('TUI app key action routing', () => {
     const commands = []
     app.on('command', payload => commands.push(payload.command))
 
-    for (const action of ['session_export', 'messages_undo', 'messages_redo', 'messages_copy', 'theme_list', 'help_show', 'init_project']) {
+    for (const action of ['session_export', 'messages_undo', 'messages_redo', 'messages_copy', 'theme_list', 'help_show', 'init_project', 'editor_open']) {
       assert.equal(app._handleAction(action), true, action)
     }
 
-    assert.deepEqual(commands, ['export', 'rewind', 'redo', 'copy', 'theme', 'help', 'init'])
+    assert.deepEqual(commands, ['export', 'rewind', 'redo', 'copy', 'theme', 'help', 'init', 'watch'])
   })
 })
 

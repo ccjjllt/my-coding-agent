@@ -32,6 +32,7 @@ MINIMAX_API_KEY=your-key
 node bin/tui.mjs
 node bin/tui.mjs --model minimax/MiniMax-M2.7
 node bin/tui.mjs --mode build --permission acceptEdits D:/work/project
+node bin/tui.mjs --port 27654
 ```
 
 Installed package bins:
@@ -90,6 +91,7 @@ The default provider smoke path is offline and deterministic. The live path is o
 ## Architecture
 
 - `bin/tui.mjs`: the only product entrypoint; all workflows start in the full-screen terminal UI.
+- `src/ide/`: editor bridge helpers for `--port`, `/app`, `/tui/append-prompt`, and `@file#Lx-Ly` references.
 - `src/query/QueryEngine.mjs`: main runtime loop used by the TUI and sub-agent runtime.
 - `src/query/query.mjs`: shared provider stream parser.
 - `src/services/providers.mjs`: Anthropic and OpenAI-compatible provider adapters.
@@ -99,6 +101,25 @@ The default provider smoke path is offline and deterministic. The live path is o
 - `src/agents/`: built-in and custom sub-agent loading/runtime.
 - `src/session/`: persisted session bridge and stores.
 - `src/mcp/`: local stdio MCP runtime support. Remote MCP config is parsed for compatibility, but HTTP/SSE transports fail explicitly until a real remote transport is implemented.
+
+## Editor Bridge
+
+Start Chovy with a local control port to let an editor integration append prompt text into the active TUI input buffer:
+
+```bash
+node bin/tui.mjs --port 27654
+```
+
+The localhost-only control surface exposes:
+
+```bash
+GET  http://localhost:27654/app
+POST http://localhost:27654/tui/append-prompt
+```
+
+`POST /tui/append-prompt` accepts JSON such as `{ "text": "In @src/app.mjs#L12-L20" }`. Add `{ "submit": true }` only when automation should submit through the normal TUI path immediately. File references and editor line ranges are expanded by the shared `InputProcessor`, so manual prompts, REPL prompts, voice submission, and editor appends use the same safety and context rules.
+
+A first-party VS Code adapter lives in `sdks/vscode/`. It opens or focuses a Chovy terminal, starts `chovy --port <port>`, and appends the active editor file reference through the same local bridge. The current adapter is source-tree oriented; a standalone VSIX bundle can be layered on top without changing the `src/ide/` protocol code.
 
 ## Safety Notes
 

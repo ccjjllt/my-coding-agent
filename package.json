@@ -21,6 +21,7 @@
     "docs/*.md",
     "docs/compose/plans/*.md",
     "docs/compose/specs/*.md",
+    "sdks/vscode/",
     "scripts/",
     "src/",
     "!src/**/*.test.mjs",

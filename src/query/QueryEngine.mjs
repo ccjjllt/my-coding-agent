@@ -555,7 +555,7 @@ export class QueryEngine {
         }
         if (event.type === 'tool_result') {
           this.messages.push(event.data.message)
-          yield { type: 'tool_result', data: { name: event.data.block.name, result: event.data.message } }
+          yield { type: 'tool_result', data: { id: event.data.block.id, name: event.data.block.name, input: event.data.block.input, result: event.data.message } }
         }
       }
 

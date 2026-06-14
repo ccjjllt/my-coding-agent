@@ -1,4 +1,4 @@
-// ============================================================
+﻿// ============================================================
 // TUI styled components
 // ============================================================
 
@@ -23,6 +23,67 @@ export const Style = {
   BG_SECONDARY: '\x1b[48;5;238m',
   BG_ACCENT: '\x1b[48;5;68m',
   RESET: '\x1b[0m',
+}
+
+const DEFAULT_STYLE = { ...Style }
+
+const THEMES = {
+  terminal: DEFAULT_STYLE,
+  mono: {
+    ...DEFAULT_STYLE,
+    TEXT_HIGHLIGHT: '\x1b[37m',
+    TEXT_HIGHLIGHT_BOLD: '\x1b[37m\x1b[1m',
+    TEXT_WARNING: '\x1b[37m',
+    TEXT_WARNING_BOLD: '\x1b[37m\x1b[1m',
+    TEXT_DANGER: '\x1b[37m',
+    TEXT_DANGER_BOLD: '\x1b[37m\x1b[1m',
+    TEXT_SUCCESS: '\x1b[37m',
+    TEXT_SUCCESS_BOLD: '\x1b[37m\x1b[1m',
+    TEXT_INFO: '\x1b[37m',
+    TEXT_INFO_BOLD: '\x1b[37m\x1b[1m',
+    BG_PRIMARY: '',
+    BG_SECONDARY: '',
+    BG_ACCENT: '',
+  },
+  contrast: {
+    ...DEFAULT_STYLE,
+    TEXT_HIGHLIGHT: '\x1b[97m',
+    TEXT_HIGHLIGHT_BOLD: '\x1b[97m\x1b[1m',
+    TEXT_DIM: '\x1b[37m',
+    TEXT_DIM_BOLD: '\x1b[37m\x1b[1m',
+    TEXT_SUCCESS: '\x1b[92m',
+    TEXT_SUCCESS_BOLD: '\x1b[92m\x1b[1m',
+    TEXT_INFO: '\x1b[96m',
+    TEXT_INFO_BOLD: '\x1b[96m\x1b[1m',
+    BG_PRIMARY: '\x1b[48;5;240m',
+  },
+}
+
+const THEME_ALIASES = {
+  default: 'terminal',
+  dark: 'terminal',
+  classic: 'terminal',
+  gray: 'mono',
+  grey: 'mono',
+  monochrome: 'mono',
+  highcontrast: 'contrast',
+  'high-contrast': 'contrast',
+}
+
+export function normalizeThemeName(name = 'terminal') {
+  const key = String(name || 'terminal').trim().toLowerCase()
+  return THEME_ALIASES[key] || key
+}
+
+export function listThemes() {
+  return Object.keys(THEMES)
+}
+
+export function applyTheme(name = 'terminal') {
+  const key = normalizeThemeName(name)
+  if (!THEMES[key]) return false
+  Object.assign(Style, THEMES[key])
+  return key
 }
 
 export function stripAnsi(text) {
@@ -71,18 +132,9 @@ export function wrapText(text, width, { indent = '' } = {}) {
 
 export class Logo extends Component {
   _render() {
-    const rows = [
-      '   ________                   __              ______          __',
-      '  / ____/ /_  ____ _   ____  / /   __  __    / ____/___  ____/ /__',
-      ' / /   / __ \/ __ \ | / / / / /   / / / /   / /   / __ \/ __  / _ \\',
-      '/ /___/ / / / /_/ / |/ / /_/ /   / /_/ /   / /___/ /_/ / /_/ /  __/',
-      '\____/_/ /_/\____/|___/\____/    \__, /    \____/\____/\__,_/\___/',
-      '                                /____/',
-    ]
     return [
       '',
-      ...rows.map(row => `${Style.TEXT_HIGHLIGHT_BOLD}${row}${Style.RESET}`),
-      `${Style.TEXT_DIM}  AI coding agent for build, plan, compose, memory, tasks, tools, and sub-agents.${Style.RESET}`,
+      `${Style.TEXT_HIGHLIGHT_BOLD}  Chovy Code${Style.RESET}  ${Style.TEXT_DIM}AI coding agent${Style.RESET}`,
       '',
     ].join('\n')
   }
@@ -91,7 +143,7 @@ export class Logo extends Component {
 export class Spinner extends Component {
   constructor(options = {}) {
     super(options)
-    this.frames = options.frames || ['-', '\\', '|', '/']
+    this.frames = options.frames || ['⠋','⠙','⠹','⠸','⠼','⠴','⠦','⠧','⠇','⠏']
     this.frame = 0
     this.message = options.message || ''
     this._interval = null
@@ -154,6 +206,8 @@ export class Dialog extends Component {
     super(options)
     this.title = options.title || ''
     this.message = options.message || ''
+    this.detail = options.detail || options.details || ''
+    this.detailVisible = false
     this.options = options.options || []
     this.selectedIndex = 0
     this.result = null
@@ -173,6 +227,10 @@ export class Dialog extends Component {
       this.visible = false
       return true
     }
+    if (key.name === 'd' && this.detail) {
+      this.detailVisible = !this.detailVisible
+      return true
+    }
     if (key.name === 'escape') {
       this.result = null
       this.visible = false
@@ -187,12 +245,14 @@ export class Dialog extends Component {
     const line = '-'.repeat(width)
     const parts = [line]
     if (this.title) parts.push(`${Style.TEXT_HIGHLIGHT_BOLD}${this.title}${Style.RESET}`)
-    if (this.message) parts.push(...wrapText(this.message, width - 2))
+    const body = this.detailVisible && this.detail ? this.detail : this.message
+    if (body) parts.push(...wrapText(body, width - 2))
     for (let i = 0; i < this.options.length; i++) {
       const selected = i === this.selectedIndex
       parts.push(`${selected ? Style.TEXT_HIGHLIGHT_BOLD + '>' : ' '} ${this.options[i]}${selected ? Style.RESET : ''}`)
     }
-    parts.push(`${Style.TEXT_DIM}Up/Down navigate, Enter select, Esc cancel${Style.RESET}`)
+    const detailHint = this.detail ? ' | D details' : ''
+    parts.push(`${Style.TEXT_DIM}Up/Down navigate, Enter select, Esc cancel${detailHint}${Style.RESET}`)
     parts.push(line)
     return parts.join('\n')
   }
@@ -212,18 +272,20 @@ export class Message extends Component {
   _render() {
     const isUser = this.role === 'user'
     const isSystem = this.role === 'system'
+    // ClaudeCode-style compact message: icon + role, indented content, dimmed meta
+    const icon = isUser ? '\u25b8' : isSystem ? '\u25cc' : '\u25c2'
     const roleStyle = isUser ? Style.TEXT_SUCCESS_BOLD : isSystem ? Style.TEXT_DIM_BOLD : Style.TEXT_HIGHLIGHT_BOLD
     const roleName = isUser ? 'You' : isSystem ? 'System' : 'Chovy'
     const prefix = this.kind ? ` ${Style.TEXT_DIM}[${this.kind}]${Style.RESET}` : ''
     const width = Math.max(40, (this.bounds.width || process.stdout.columns || 80) - 4)
-    const lines = [`${roleStyle}${roleName}${Style.RESET}${prefix}`]
+    const lines = [`${roleStyle}${icon} ${roleName}${Style.RESET}${prefix}`]
     for (const line of wrapText(this.content, width, { indent: '  ' })) {
       lines.push(`  ${line}`)
     }
     const meta = []
     if (this.model) meta.push(this.model)
-    if (this.tokens) meta.push(`${this.tokens} tokens`)
-    if (meta.length) lines.push(`${Style.TEXT_DIM}  ${meta.join(' | ')}${Style.RESET}`)
+    if (this.tokens) meta.push(`${this.tokens} tok`)
+    if (meta.length) lines.push(`${Style.TEXT_DIM}  ${meta.join(' \u00b7 ')}${Style.RESET}`)
     return lines.join('\n')
   }
 }

@@ -35,6 +35,16 @@ export class InputBox {
     this._dirty = true
   }
 
+  appendText(text, { separator = ' ' } = {}) {
+    const addition = String(text || '')
+    if (!addition) return this.getText()
+    const current = this.getText()
+    const glue = current.trim() && separator ? separator : ''
+    this.setText(current + glue + addition)
+    this.onChange(this.getText())
+    return this.getText()
+  }
+
   clear() {
     this.lines = ['']
     this.cursorRow = 0

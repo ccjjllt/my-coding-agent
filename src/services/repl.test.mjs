@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { access, mkdir, mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
+import { EventEmitter } from 'node:events'
+import { access, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { REPL, listEditableTurns, renderEngineStatusEvent, renderWorkerEvent } from './repl.mjs'
@@ -58,6 +59,136 @@ describe('REPL runtime status rendering', () => {
       error: 'parent aborted',
     }))
     assert.match(rendered, /\[worker\] actor-1 cancelled: parent aborted/)
+  })
+
+  it('keeps REPL theme and vim commands aligned with the product TUI surface', async () => {
+    const repl = makeReplCommandInstance({ theme: 'terminal', vimMode: false })
+
+    const themeOutput = await captureConsole(() => repl.cmdTheme('dark'))
+    assert.equal(repl.theme, 'terminal')
+    assert.match(stripAnsi(themeOutput), /Theme: terminal/)
+
+    const unknownOutput = await captureConsole(() => repl.cmdTheme('light'))
+    assert.equal(repl.theme, 'terminal')
+    assert.match(stripAnsi(unknownOutput), /Unknown theme: light/)
+    assert.match(stripAnsi(unknownOutput), /terminal, mono, contrast/)
+
+    const vimOutput = await captureConsole(() => repl.cmdVim())
+    assert.equal(repl.vimMode, false)
+    assert.match(stripAnsi(vimOutput), /Vim key mode is not enabled/)
+  })
+
+  it('transcribes voice files in the REPL and can submit the transcript', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'chovy-repl-voice-'))
+    const cwd = join(root, 'workspace')
+    await mkdir(cwd, { recursive: true })
+    await writeFile(join(cwd, 'audio.wav'), 'fake audio')
+
+    try {
+      const calls = []
+      const submitted = []
+      const repl = makeReplCommandInstance({
+        cwd,
+        voiceInput: {
+          transcribe: async (audioPath) => {
+            calls.push(audioPath)
+            return { text: 'tighten error handling' }
+          },
+        },
+        runAgent: async (text) => { submitted.push(text) },
+      })
+
+      const output = await captureConsole(() => repl.cmdVoice('transcribe audio.wav --lang zh'))
+      assert.deepEqual(calls, [join(cwd, 'audio.wav')])
+      assert.match(stripAnsi(output), /Voice transcript:/)
+      assert.match(stripAnsi(output), /tighten error handling/)
+
+      const submitOutput = await captureConsole(() => repl.cmdVoice('transcribe audio.wav --submit'))
+      assert.deepEqual(submitted, ['tighten error handling'])
+      assert.match(stripAnsi(submitOutput), /\[voice submitted\]/)
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('reports REPL voice status and rejects unsupported files', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'chovy-repl-voice-reject-'))
+    const cwd = join(root, 'workspace')
+    await mkdir(cwd, { recursive: true })
+    await writeFile(join(cwd, 'notes.txt'), 'not audio')
+
+    try {
+      let called = false
+      const repl = makeReplCommandInstance({
+        cwd,
+        voiceInput: { transcribe: async () => { called = true; return { text: 'nope' } } },
+      })
+
+      const statusOutput = await captureConsole(() => repl.cmdVoice(''))
+      assert.match(stripAnsi(statusOutput), /Voice file transcription is available/)
+
+      const rejectOutput = await captureConsole(() => repl.cmdVoice('transcribe notes.txt'))
+      assert.equal(called, false)
+      assert.match(stripAnsi(rejectOutput), /Unsupported audio file type: \.txt/)
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('starts the workspace watcher in the REPL and renders tracked changes', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'chovy-repl-watch-'))
+    const cwd = join(root, 'workspace')
+    await mkdir(join(cwd, 'src'), { recursive: true })
+
+    try {
+      const watcher = makeFakeWatcher(cwd)
+      const repl = makeReplCommandInstance({ cwd, createFileWatcher: () => watcher })
+
+      const startOutput = await captureConsole(() => repl.cmdWatch('start src'))
+      watcher.emit('change', { type: 'change', path: join(cwd, 'src', 'index.mjs'), relativePath: 'src/index.mjs', size: 42, timestamp: Date.now() })
+      const statusOutput = await captureConsole(() => repl.cmdWatch(''))
+      const changesOutput = await captureConsole(() => repl.cmdWatch('changes 1'))
+      const filesOutput = await captureConsole(() => repl.cmdWatch('files --limit 1'))
+      const stopOutput = await captureConsole(() => repl.cmdWatch('stop'))
+
+      assert.deepEqual(watcher.startedRoots, [join(cwd, 'src')])
+      assert.match(stripAnsi(startOutput), /\[watch\] started: src/)
+      assert.match(stripAnsi(statusOutput), /Workspace watcher is running/)
+      assert.match(stripAnsi(statusOutput), /change src\/index\.mjs 42b/)
+      assert.match(stripAnsi(changesOutput), /change src\/index\.mjs 42b/)
+      assert.match(stripAnsi(filesOutput), /src\/index\.mjs/)
+      assert.match(stripAnsi(stopOutput), /\[watch\] stopped/)
+      assert.equal(watcher.stopped, true)
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects invalid REPL watch roots before creating a watcher', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'chovy-repl-watch-reject-'))
+    const cwd = join(root, 'workspace')
+    const outside = join(root, 'outside')
+    await mkdir(cwd, { recursive: true })
+    await mkdir(outside, { recursive: true })
+    await writeFile(join(cwd, 'file.txt'), 'not a dir', 'utf-8')
+
+    try {
+      let created = false
+      const repl = makeReplCommandInstance({
+        cwd,
+        createFileWatcher: () => { created = true; return makeFakeWatcher(cwd) },
+      })
+
+      const fileOutput = await captureConsole(() => repl.cmdWatch('start file.txt'))
+      assert.equal(created, false)
+      assert.match(stripAnsi(fileOutput), /must be a directory/)
+
+      const outsideOutput = await captureConsole(() => repl.cmdWatch(`start ${outside}`))
+      assert.equal(created, false)
+      assert.match(stripAnsi(outsideOutput), /outside (the )?workspace/i)
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
   })
 
   it('lists only real user prompt turns for history editing', () => {
@@ -274,11 +405,45 @@ function makeRuntimeEngine(overrides = {}) {
   }
 }
 
+function makeFakeWatcher(cwd) {
+  const watcher = new EventEmitter()
+  watcher._running = false
+  watcher.startedRoots = []
+  watcher.stopped = false
+  watcher.watchers = new Map()
+  watcher.files = new Map()
+  watcher.start = async (roots) => {
+    watcher._running = true
+    watcher.startedRoots = roots
+    watcher.watchers = new Map(roots.map(root => [root, { close() {} }]))
+    watcher.files = new Map([[join(cwd, 'src', 'index.mjs'), { path: join(cwd, 'src', 'index.mjs'), relativePath: 'src/index.mjs', size: 42 }]])
+  }
+  watcher.stop = async () => {
+    watcher._running = false
+    watcher.stopped = true
+    watcher.watchers.clear()
+  }
+  watcher.getFiles = () => [...watcher.files.keys()]
+  return watcher
+}
+
 async function withMutedConsole(fn) {
   const original = console.log
   console.log = () => {}
   try {
     return await fn()
+  } finally {
+    console.log = original
+  }
+}
+
+async function captureConsole(fn) {
+  const original = console.log
+  const output = []
+  console.log = (...args) => output.push(args.join(' '))
+  try {
+    await fn()
+    return output.join('\n')
   } finally {
     console.log = original
   }

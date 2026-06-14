@@ -11,6 +11,18 @@ import { SlashCommands } from './SlashCommands.mjs'
 import { TUIConfig } from './TUIConfig.mjs'
 
 describe('InputBox', () => {
+  it('appendText appends external prompt text and notifies changes', () => {
+    const changes = []
+    const input = new InputBox({ onChange: text => changes.push(text) })
+    input.setText('Review')
+
+    const next = input.appendText('@src/app.mjs')
+
+    assert.strictEqual(next, 'Review @src/app.mjs')
+    assert.strictEqual(input.getText(), 'Review @src/app.mjs')
+    assert.deepStrictEqual(changes, ['Review @src/app.mjs'])
+  })
+
   it('初始状态态应为空', () => {
     const input = new InputBox()
     assert.strictEqual(input.getText(), '')
