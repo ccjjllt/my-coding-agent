@@ -13,6 +13,7 @@
 // ============================================================
 
 import { streamWithProvider } from '../services/providers.mjs'
+import { proxyStream } from '../proxy/proxyStream.mjs'
 import { estimateMessagesTokens } from './tokenCounter.mjs'
 import { createAssistantMessage } from './messageUtils.mjs'
 import { assertSafeToolName, assertSafeToolUseId } from '../utils/extensionNames.mjs'
@@ -72,16 +73,20 @@ export async function* query({ messages, systemPrompt, tools, providerKey, model
   let usage = null
   let finalMessage = null
 
-  for await (const event of streamWithProvider({
-    providerKey,
-    model,
-    messages,
-    systemPrompt,
-    tools,
-    maxTokens,
-    provider,
-    signal,
-  })) {
+  // P2.1：协议翻译代理 + 引擎级 failover。CHOVY_PROXY 默认开启（=0 关闭走直连）。
+  // proxyStream 在首个实质事件前遇瞬时错误时 failover 到备用 provider，冷却期内跳过。
+  // 它透传 streamWithProvider 的所有事件，并额外发 proxy:failover 元事件。
+  const useProxy = process.env.CHOVY_PROXY !== '0'
+  const stream = useProxy
+    ? proxyStream({ providerKey, model, messages, systemPrompt, tools, maxTokens, provider, signal })
+    : streamWithProvider({ providerKey, model, messages, systemPrompt, tools, maxTokens, provider, signal })
+
+  for await (const event of stream) {
+    // proxy:failover 是元事件（记录用），不影响消息累积
+    if (event.type === 'proxy:failover') {
+      yield event
+      continue
+    }
     switch (event.type) {
       case 'text_start':
         currentText = ''
