@@ -54,6 +54,9 @@ export function defineSkill(def) {
     source: def.source || 'bundled',
     hooks: def.hooks,
     paths: def.paths || [],
+    // P2.5：条件激活与延迟加载字段
+    searchHint: def.searchHint || '',
+    lazy: def.lazy || false,
     version: def.version || '1.0.0',
     getPromptForCommand: def.getPromptForCommand || (() => []),
     files: def.files,
@@ -100,6 +103,18 @@ export function parseSkillFromMarkdown(content, skillDir, filePath = null) {
           // aliases 在 frontmatter 里通常是 JSON 数组字面量，如 ["a", "b"]，
           // 或逗号分隔的 a, b。解析成真正的数组，否则 defineSkill 会拒绝字符串。
           meta.aliases = parseStringList(value)
+          break
+        case 'paths':
+          // P2.5：条件激活——paths frontmatter（gitignore 式 glob），命中文件才激活
+          meta.paths = parseStringList(value)
+          break
+        case 'search-hint':
+          // P2.5：searchHint 关键词，用于延迟加载时的关键词匹配
+          meta.searchHint = value
+          break
+        case 'lazy':
+          // P2.5：lazy:true 表示默认不加载正文，仅加载索引，命中查询才加载
+          meta.lazy = value === 'true'
           break
         default:
           meta[key.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = value
