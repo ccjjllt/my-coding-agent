@@ -97,6 +97,22 @@ export async function* query({ messages, systemPrompt, tools, providerKey, model
         yield { type: 'text_delta', data: event.data }
         break
 
+      // D5：推理/思考块透传。provider 流（或 proxy 转换）发出 thinking_* 事件时，
+      // query.mjs 透传给上层（QueryEngine → TUI）。当前多数 provider 未发出，
+      // 但 GLM/Kimi/MiniMax 的 OpenAI-compatible 协议在 reasoning 字段里携带推理，
+      // 由 transforms.mjs 解析为 thinking_delta。
+      case 'thinking_start':
+        yield { type: 'thinking_start', data: event.data || {} }
+        break
+
+      case 'thinking_delta':
+        yield { type: 'thinking_delta', data: event.data }
+        break
+
+      case 'thinking_stop':
+        yield { type: 'thinking_stop', data: event.data || {} }
+        break
+
       case 'tool_use_start':
         assertSafeToolUseId(event.data.id, 'Query tool use id')
         assertSafeToolName(event.data.name, 'Query tool use name')

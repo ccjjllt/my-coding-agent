@@ -776,8 +776,17 @@ export class TUICommandHandler {
     this.app.addMessage('system', `Exported: ${out}`, { kind: 'session' })
   }
 
-  model(name) {
+  async model(name) {
     if (!name) {
+      // Phase 4b：React 层支持交互式模型选择器；旧 TUI 回退文本展示。
+      if (typeof this.app.openModelPicker === 'function') {
+        const picked = await this.app.openModelPicker()
+        if (picked) {
+          const resolved = this.runtime.setModel(picked)
+          this.app.addMessage('system', `Model changed to ${resolved.model}`, { kind: 'model' })
+        }
+        return
+      }
       this.app.addMessage('assistant', `Current model: ${this.runtime.resolved.model}`, { kind: 'model' })
       return
     }
@@ -990,7 +999,8 @@ export class TUICommandHandler {
       providerKey: this.runtime.resolved?.providerKey,
       model: this.runtime.resolved?.model,
       permissionCtx: this.runtime.permissionCtx,
-      config: this.runtime.runtimeConfig,
+      // D8 修复：TUIRuntime 没有 runtimeConfig 属性，正确引用是 config。
+      config: this.runtime.config,
     })
     const result = await compose(task, {
       cwd: this.runtime.cwd,
@@ -1536,9 +1546,18 @@ export class TUICommandHandler {
     }, null, 2), { kind: 'settings' })
   }
 
-  theme(name) {
+  async theme(name) {
     const available = this.app.getThemes?.() || ['terminal']
     if (!name) {
+      // Phase 4b：React 层支持交互式主题选择器；旧 TUI 回退文本展示。
+      if (typeof this.app.openThemePicker === 'function') {
+        const picked = await this.app.openThemePicker()
+        if (picked) {
+          const applied = this.app.setTheme?.(picked)
+          if (applied) this.app.addMessage('system', `Theme: ${applied}`, { kind: 'settings' })
+        }
+        return
+      }
       this.app.addMessage('assistant', `Theme: ${this.app.theme || 'terminal'}\nAvailable: ${available.join(', ')}`, { kind: 'settings' })
       return
     }
@@ -1551,7 +1570,23 @@ export class TUICommandHandler {
   }
 
   vim() {
-    this.app.addMessage('assistant', 'Vim key mode is not enabled in this TUI build. Existing readline-style shortcuts remain active.', { kind: 'settings' })
+    // Phase 4c：完整 vim 模态编辑未启用，但 readline/emacs 风格的行编辑快捷键全部可用。
+    this.app.addMessage('assistant', [
+      'Vim keybindings (modal editing) are not enabled in this build.',
+      '',
+      'Active line-editing shortcuts (readline/emacs style):',
+      '  Ctrl+A / Home    move to line start',
+      '  Ctrl+E / End     move to line end',
+      '  Ctrl+B / Ctrl+F  move back / forward one char',
+      '  Alt+B / Alt+F    move back / forward one word',
+      '  Ctrl+W           delete word backward',
+      '  Ctrl+U           delete to line start',
+      '  Ctrl+K           delete to line end',
+      '  Ctrl+J / Shift+Enter  insert newline (multi-line input)',
+      '  Ctrl+L           clear screen',
+      '',
+      'Multi-line input is supported; Enter sends the prompt.',
+    ].join('\n'), { kind: 'settings' })
   }
 
   history() {
@@ -1574,6 +1609,11 @@ export class TUICommandHandler {
   }
 
   help() {
+    // Phase 4b：React 层支持交互式帮助面板；旧 TUI 回退文本。
+    if (typeof this.app.openHelp === 'function') {
+      this.app.openHelp()
+      return
+    }
     this.app.addMessage('assistant', renderTUIHelp(), { kind: 'help' })
   }
 }

@@ -4,3 +4,4 @@ node_modules/
 .claude/memory/
 .chovy/
 _patch_*.mjs
+dist/

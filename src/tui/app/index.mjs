@@ -57,6 +57,8 @@ export class TUIApp extends EventEmitter {
     this.maxMessages = options.maxMessages || 220
     this.scrollOffset = 0
     this.liveAssistant = ''
+    // D5：流式思考块（推理）累积缓冲。
+    this.liveThinking = ''
     this.suggestions = {
       visible: false,
       type: null,
@@ -188,6 +190,20 @@ export class TUIApp extends EventEmitter {
     if (text) this.addMessage('assistant', text, options)
   }
 
+  // D5：流式思考块（推理）累积与沉淀。
+  appendThinkingDelta(text) {
+    this.liveThinking += text || ''
+    this.metrics.lastEvent = 'Thinking'
+    this.mascot.setScene('thinking')
+    this._render()
+  }
+
+  finishThinkingMessage() {
+    const text = this.liveThinking.trimEnd()
+    this.liveThinking = ''
+    if (text) this.addMessage('assistant', text, { kind: 'thinking' })
+  }
+
   showThinking(message = 'Thinking...') {
     this.state = AppState.THINKING
     this.metrics.lastEvent = message
@@ -289,6 +305,16 @@ export class TUIApp extends EventEmitter {
     this.state = AppState.IDLE
     this.spinner.stop()
     this.mascot.setScene('error')
+    this._render()
+  }
+
+  // D3 修复：中断是用户意图，不是错误。用 idle 状态 + cancelled 文案，
+  // 区别于 markError（红色 error 吉祥物）。
+  markCancelled(message = 'Cancelled') {
+    this.metrics.lastEvent = message
+    this.state = AppState.IDLE
+    this.spinner.stop()
+    this.mascot.setScene('idle')
     this._render()
   }
 

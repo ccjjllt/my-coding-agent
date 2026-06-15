@@ -61,7 +61,10 @@ export class ScreenManager extends EventEmitter {
     let i = 0
 
     while (i < text.length) {
-      const code = text.charCodeAt(i)
+      // D1 修复：用 codePointAt 而非 charCodeAt。CJK/emoji 等 BMP 外字符在 JS 字符串里
+      // 是 UTF-16 代理对（两个 char），charCodeAt 只返回半代理 → 中文输入损坏（emit 半个字符）。
+      // codePointAt 返回完整码点；遇到高位代理（>= 0xD800）跳过紧跟的低位代理。
+      const code = text.codePointAt(i)
 
       if (code === 0x1b) {
         i = this._readEscapeSequence(text, i)
@@ -80,8 +83,10 @@ export class ScreenManager extends EventEmitter {
         continue
       }
 
-      this.emit('key', { name: 'char', key: text[i], char: text[i], ctrl: false, alt: false, meta: false, shift: false })
-      i++
+      // 取完整字符（BMP 内 1 char，代理对 2 char）。String.fromCodePoint 保证 emit 完整字符。
+      const char = String.fromCodePoint(code)
+      this.emit('key', { name: 'char', key: char, char, ctrl: false, alt: false, meta: false, shift: false })
+      i += code >= 0x10000 ? 2 : 1
     }
   }
 

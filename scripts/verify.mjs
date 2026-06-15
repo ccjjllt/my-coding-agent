@@ -50,6 +50,7 @@ const checks = [
   ['env-example', null, null],
   ['package-metadata', null, null],
   ['esm', null, null],
+  ['build:tui', process.execPath, ['scripts/build-tui.mjs']],
   ['syntax:tui', process.execPath, ['--check', 'bin/tui.mjs']],
   ['syntax:install-smoke', process.execPath, ['--check', 'scripts/install-smoke.mjs']],
   ['syntax:provider-smoke', process.execPath, ['--check', 'scripts/provider-smoke.mjs']],
@@ -91,7 +92,8 @@ function validateUtf8TextFiles() {
 
 function validateEsmModules() {
   // 一次性历史迁移脚本放在 scripts/legacy/，不是产品代码，不参与 ESM 约束。
-  const legacyRoots = new Set(['scripts/legacy', 'scripts\\legacy'])
+  // src/tui-legacy/ 是迁移前的 ANSI TUI 备份，同样不参与约束。
+  // dist/ 是 esbuild 编译产物，也不扫描。
   const roots = ['bin', 'src', 'scripts'].filter(existsSync)
   const offenders = []
   for (const root of roots) {
@@ -99,6 +101,8 @@ function validateEsmModules() {
       if (!/\.mjs$/i.test(file)) continue
       const normalized = file.replace(/\\/g, '/')
       if (normalized.startsWith('scripts/legacy/')) continue
+      if (normalized.startsWith('src/tui-legacy/')) continue
+      if (normalized.startsWith('dist/')) continue
       const content = readFileSync(file, 'utf-8')
       if (/\brequire\s*\(/.test(content)) offenders.push(normalized)
     }

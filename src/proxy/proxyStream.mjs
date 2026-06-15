@@ -112,8 +112,10 @@ export async function* proxyStream({
         provider: useProvider,
         signal,
       })) {
-        // 第一个实质事件（非 meta）出现 = 已开始流式输出，此后不再 failover
-        if (!streamedAny && (event.type === 'text_delta' || event.type === 'tool_use_start' || event.type === 'text_start')) {
+        // 第一个实质事件（非 meta）出现 = 已开始流式输出，此后不再 failover。
+        // D5：thinking_start/thinking_delta 也算实质输出（推理模型常先吐思考块），
+        // 否则在只产出 thinking 的早期阶段仍会触发不必要的 failover。
+        if (!streamedAny && (event.type === 'text_delta' || event.type === 'tool_use_start' || event.type === 'text_start' || event.type === 'thinking_start' || event.type === 'thinking_delta')) {
           streamedAny = true
         }
         yield event

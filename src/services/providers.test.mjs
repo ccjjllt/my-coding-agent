@@ -610,10 +610,169 @@ describe('Provider resolution', () => {
       events.push(event)
     }
 
+    // 可见正文不含 think 内容（think 标签被剥离出可见通道）
     assert.strictEqual(events.filter(e => e.type === 'text_delta').map(e => e.data.text).join(''), 'OK')
+    // D5：think 内容现在作为 thinking 块保留（不再静默丢弃），并发出 thinking_* 事件
+    assert.strictEqual(events.filter(e => e.type === 'thinking_delta').map(e => e.data.text).join(''), 'internal reasoning')
+    assert.ok(events.some(e => e.type === 'thinking_start'), 'emits thinking_start')
+    assert.ok(events.some(e => e.type === 'thinking_stop'), 'emits thinking_stop')
     assert.deepStrictEqual(events.find(e => e.type === 'message_complete').data.content, [
+      { type: 'thinking', thinking: 'internal reasoning' },
       { type: 'text', text: 'OK' },
     ])
+  })
+
+  it('D5: streams OpenAI reasoning_content as thinking_delta', async () => {
+    // DeepSeek/GLM/Kimi/MiniMax 把推理过程放在 delta.reasoning_content（或 reasoning）字段。
+    const chunks = [
+      {
+        id: 'chatcmpl-reasoning',
+        object: 'chat.completion.chunk',
+        choices: [{ index: 0, delta: { reasoning_content: 'Let me think...' }, finish_reason: null }],
+      },
+      {
+        id: 'chatcmpl-reasoning',
+        object: 'chat.completion.chunk',
+        choices: [{ index: 0, delta: { reasoning_content: ' about it.' }, finish_reason: null }],
+      },
+      {
+        id: 'chatcmpl-reasoning',
+        object: 'chat.completion.chunk',
+        choices: [{ index: 0, delta: { content: 'Answer is 42' }, finish_reason: null }],
+      },
+      {
+        id: 'chatcmpl-reasoning',
+        object: 'chat.completion.chunk',
+        choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+      },
+    ]
+    const body = chunks.map(c => `data: ${JSON.stringify(c)}\n\n`).join('') + 'data: [DONE]\n\n'
+    const provider = {
+      name: 'Mock OpenAI',
+      baseUrl: 'https://example.test/v1',
+      apiKeyEnv: 'MOCK_OPENAI_KEY',
+      protocol: 'openai',
+      defaultModel: 'mock-model',
+      options: {
+        apiKey: 'mock-key',
+        fetch: async () => new Response(body, {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        }),
+      },
+    }
+
+    const events = []
+    for await (const event of streamWithProvider({
+      providerKey: 'mock',
+      provider,
+      model: 'mock-model',
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'What is the answer?' }] }],
+      systemPrompt: 'test',
+      tools: [],
+      maxTokens: 16,
+    })) {
+      events.push(event)
+    }
+
+    // reasoning_content → thinking_delta（拼接完整）
+    assert.strictEqual(events.filter(e => e.type === 'thinking_delta').map(e => e.data.text).join(''), 'Let me think... about it.')
+    assert.ok(events.some(e => e.type === 'thinking_start'), 'emits thinking_start')
+    assert.ok(events.some(e => e.type === 'thinking_stop'), 'emits thinking_stop')
+    // 正文不受影响
+    assert.strictEqual(events.filter(e => e.type === 'text_delta').map(e => e.data.text).join(''), 'Answer is 42')
+    // message_complete 同时包含 thinking 与 text 块
+    assert.deepStrictEqual(events.find(e => e.type === 'message_complete').data.content, [
+      { type: 'thinking', thinking: 'Let me think... about it.' },
+      { type: 'text', text: 'Answer is 42' },
+    ])
+  })
+
+  it('D5: streams Anthropic thinking blocks as thinking_delta', async () => {
+    // Claude 扩展思考（extended thinking）：content_block_start type=thinking，
+    // thinking_delta 增量，signature_delta 签名，content_block_stop 闭合。
+    const body = [
+      'event: message_start',
+      `data: ${JSON.stringify({
+        type: 'message_start',
+        message: {
+          id: 'msg_thinking', type: 'message', role: 'assistant', model: 'mock-model',
+          content: [], stop_reason: null, stop_sequence: null,
+          usage: { input_tokens: 1, output_tokens: 0 },
+        },
+      })}`,
+      '',
+      // thinking 块
+      'event: content_block_start',
+      `data: ${JSON.stringify({ type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } })}`,
+      '',
+      'event: content_block_delta',
+      `data: ${JSON.stringify({ type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'Reasoning ' } })}`,
+      '',
+      'event: content_block_delta',
+      `data: ${JSON.stringify({ type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'step by step' } })}`,
+      '',
+      'event: content_block_delta',
+      `data: ${JSON.stringify({ type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature: 'sig-abc' } })}`,
+      '',
+      'event: content_block_stop',
+      `data: ${JSON.stringify({ type: 'content_block_stop', index: 0 })}`,
+      '',
+      // text 块
+      'event: content_block_start',
+      `data: ${JSON.stringify({ type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } })}`,
+      '',
+      'event: content_block_delta',
+      `data: ${JSON.stringify({ type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: 'Final answer' } })}`,
+      '',
+      'event: content_block_stop',
+      `data: ${JSON.stringify({ type: 'content_block_stop', index: 1 })}`,
+      '',
+      'event: message_delta',
+      `data: ${JSON.stringify({ type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 5 } })}`,
+      '',
+      'event: message_stop',
+      `data: ${JSON.stringify({ type: 'message_stop' })}`,
+      '',
+      '',
+    ].join('\n')
+    const provider = {
+      name: 'Mock Anthropic',
+      baseUrl: 'https://example.test',
+      apiKeyEnv: 'MOCK_ANTHROPIC_KEY',
+      protocol: 'anthropic',
+      defaultModel: 'mock-model',
+      options: {
+        apiKey: 'mock-key',
+        fetch: async () => new Response(body, {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        }),
+      },
+    }
+
+    const events = []
+    for await (const event of streamWithProvider({
+      providerKey: 'mock',
+      provider,
+      model: 'mock-model',
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'Solve it' }] }],
+      systemPrompt: 'test',
+      tools: [],
+      maxTokens: 16,
+    })) {
+      events.push(event)
+    }
+
+    // thinking 块 → thinking_delta（拼接完整）
+    assert.strictEqual(events.filter(e => e.type === 'thinking_delta').map(e => e.data.text).join(''), 'Reasoning step by step')
+    assert.ok(events.some(e => e.type === 'thinking_start'), 'emits thinking_start for thinking block')
+    assert.ok(events.some(e => e.type === 'thinking_stop'), 'emits thinking_stop when thinking block closes')
+    // text 块不受影响
+    assert.strictEqual(events.filter(e => e.type === 'text_delta').map(e => e.data.text).join(''), 'Final answer')
+    // thinking_stop 出现在 thinking 块的 content_block_stop，不应出现在 text 块的 stop
+    const stopIdx = events.findIndex(e => e.type === 'thinking_stop')
+    assert.ok(stopIdx >= 0, 'thinking_stop emitted')
   })
 
   it('streams multiple OpenAI-compatible tool calls independently', async () => {

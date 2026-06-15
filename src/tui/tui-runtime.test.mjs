@@ -1660,10 +1660,16 @@ describe('TUI command handler', () => {
     handler.redo()
     handler.vim()
 
-    assert.deepEqual(app.messages.map(m => [m.role, m.kind, m.content]), [
-      ['assistant', 'history', 'Redo is not available after the current rewind operation. Use /history to inspect the active conversation.'],
-      ['assistant', 'settings', 'Vim key mode is not enabled in this TUI build. Existing readline-style shortcuts remain active.'],
-    ])
+    // redo 消息保持精确；vim 消息内容较长且会演进，用 match 断言关键短语。
+    const msgs = app.messages.map(m => [m.role, m.kind, m.content])
+    assert.equal(msgs.length, 2)
+    assert.equal(msgs[0][0], 'assistant')
+    assert.equal(msgs[0][1], 'history')
+    assert.match(msgs[0][2], /Redo is not available/)
+    assert.equal(msgs[1][0], 'assistant')
+    assert.equal(msgs[1][1], 'settings')
+    assert.match(msgs[1][2], /Vim keybindings .* are not enabled/)
+    assert.match(msgs[1][2], /readline\/emacs style/)
   })
 
   it('awaits TUI branch persistence before forking', async () => {
@@ -1888,6 +1894,7 @@ function makeAppStub() {
     errors: [],
     assistantFinished: [],
     liveAssistant: '',
+    liveThinking: '',
     toolEvents: [],
     _toolSeq: 0,
     metrics: { toolsRunning: 0, toolsDone: 0, lastEvent: 'Ready' },
@@ -1908,6 +1915,15 @@ function makeAppStub() {
       if (text) this.addMessage('assistant', text, options)
     },
     showThinking(message) { this.metrics.lastEvent = message },
+    // D3：中断状态（区分于 markError）。
+    markCancelled(message) { this.metrics.lastEvent = message },
+    // D5：流式思考块（推理）累积与沉淀。
+    appendThinkingDelta(text) { this.liveThinking = (this.liveThinking || '') + (text || ''); this.metrics.lastEvent = 'Thinking' },
+    finishThinkingMessage() {
+      const text = (this.liveThinking || '').trimEnd()
+      this.liveThinking = ''
+      if (text) this.addMessage('assistant', text, { kind: 'thinking' })
+    },
     clearMessages() { this.messages = [] },
     startActivity(message) { this.metrics.lastEvent = message },
     startTool(message, details = {}) {

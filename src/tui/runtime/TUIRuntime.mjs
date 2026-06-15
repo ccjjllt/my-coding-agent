@@ -690,6 +690,17 @@ export class TUIRuntime {
       case 'text_delta':
         this.app.appendAssistantDelta(event.data.text)
         break
+      // D5：推理/思考块（GLM/Kimi/MiniMax 等 reasoning 模型）。流式累积，
+      // thinking_stop 时沉淀为一条 kind:'thinking' 消息（dim 斜体，与正文区分）。
+      case 'thinking_start':
+        this.app.updateMetrics({ lastEvent: 'Thinking' })
+        break
+      case 'thinking_delta':
+        this.app.appendThinkingDelta?.(event.data.text)
+        break
+      case 'thinking_stop':
+        this.app.finishThinkingMessage?.()
+        break
       case 'tool_use_start':
         this._rememberToolEvent(event.data, this.app.startTool(`Using ${event.data.name}`, {
           name: event.data.name,
@@ -755,6 +766,9 @@ export class TUIRuntime {
         this.app.addMessage('system', event.data.message, { kind: 'context' })
         return { type: 'context_blocked', message: event.data.message }
       case 'aborted':
+        // D3 修复：中断是用户意图，不是错误。只设置 cancelled 状态并返回终态信号；
+        // 系统消息的渲染交由 _finishTerminalTurn（在助手消息沉淀之后，保证顺序正确）。
+        this.app.markCancelled?.(`Turn cancelled: ${event.data?.reason || 'aborted'}`)
         return { type: 'aborted', message: `Turn cancelled: ${event.data?.reason || 'aborted'}` }
       case 'max_turns_reached':
         this.app.markError(`Max turns reached: ${event.data.maxTurns}`)
@@ -787,11 +801,13 @@ export class TUIRuntime {
   }
 
   _finishTerminalTurn(terminal) {
+    // D3 修复：aborted 走 markCancelled（区分于真正的错误）。
     if (terminal.type === 'aborted') {
-      this.app.markError(terminal.message)
+      this.app.markCancelled?.(terminal.message)
       this.app.addMessage('system', terminal.message, { kind: 'abort' })
       return
     }
+    // context_blocked / max_turns_reached 仍是异常终态，走 markError。
     this.app.markError(terminal.message)
   }
 

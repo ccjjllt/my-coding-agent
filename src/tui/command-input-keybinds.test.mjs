@@ -77,6 +77,34 @@ describe('screen manager input parsing', () => {
     assert.equal(keys[5].alt, true)
     assert.equal(keys[5].meta, false)
   })
+
+  it('D1: emits complete CJK / emoji code points instead of UTF-16 surrogate halves', () => {
+    const screen = new ScreenManager({
+      stdin: fakeStream(),
+      stdout: fakeStream(),
+      useAlternateScreen: false,
+    })
+    const keys = []
+    screen.on('key', key => keys.push(key))
+
+    // 你好 = 3 UTF-8 bytes each but 1 BMP code point each (U+4F60, U+597D)
+    // 🀀 = U+1F000 (mahjong tile) → UTF-16 surrogate pair (2 JS chars)
+    // abc mixed with CJK to ensure ASCII path still increments by 1.
+    screen._onData('a你好b🀀c')
+
+    const charKeys = keys.filter(k => k.name === 'char')
+    assert.deepEqual(
+      charKeys.map(k => k.char),
+      ['a', '你', '好', 'b', '🀀', 'c'],
+      'each code point must be emitted whole, no surrogate halves',
+    )
+    // 每个事件的 key 与 char 必须是完整字符（无半代理 \uD83C 这类残留）
+    for (const k of charKeys) {
+      assert.equal(k.key, k.char)
+      assert.ok(!/[\uD800-\uDBFF\uDC00-\uDFFF]/.test(k.char) || k.char.length === 1 || k.char.length === 2,
+        `完整 emoji 为 2 个 UTF-16 unit，但绝不能是孤立半代理: ${JSON.stringify(k.char)}`)
+    }
+  })
 })
 
 describe('TUI app key action routing', () => {

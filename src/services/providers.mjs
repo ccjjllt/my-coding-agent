@@ -196,10 +196,19 @@ function pushVisibleText(visible, text, state) {
   if (next) visible.push(next)
 }
 
-function visibleTextFromThinkTags(text, state) {
+/**
+ * 从一段文本里分离「可见正文」与「think 块内容」。
+ * D5：此前 <think>...</think> 的内容被剥离后直接丢弃；现在把它原样返回到
+ * result.thinking，由上层（OpenAI 协议流）作为 thinking_delta 发出，
+ * 让 TUI 能渲染推理块。
+ *
+ * @returns {{ visible: string[], thinking: string[] }}
+ */
+function splitThinkFromText(text, state) {
   const startTag = '<think>'
   const endTag = '</think>'
   const visible = []
+  const thinking = []
   const input = state.pending + text
   state.pending = ''
   let index = 0
@@ -213,8 +222,12 @@ function visibleTextFromThinkTags(text, state) {
         const rest = input.slice(index)
         const keep = tagSuffixLength(rest, endTag)
         state.pending = keep ? rest.slice(-keep) : ''
-        return visible
+        // 流式：未闭合的 think 内容也应当发出（推理可能跨多个 chunk）
+        if (rest.length - keep > 0) thinking.push(rest.slice(0, rest.length - keep))
+        return { visible, thinking }
       }
+      // 闭合 tag 前的内容（若有）归入 thinking
+      if (end > index) thinking.push(input.slice(index, end))
       state.inThink = false
       state.justClosedThink = true
       index = end + endTag.length
@@ -235,20 +248,28 @@ function visibleTextFromThinkTags(text, state) {
     const plain = keep ? rest.slice(0, -keep) : rest
     pushVisibleText(visible, plain, state)
     state.pending = keep ? rest.slice(-keep) : ''
-    return visible
+    return { visible, thinking }
   }
 
-  return visible
+  return { visible, thinking }
+}
+
+/** 旧 API 兼容：只返回可见文本（think 内容会进入 thinking 通道）。 */
+function visibleTextFromThinkTags(text, state) {
+  return splitThinkFromText(text, state).visible
 }
 
 function flushVisibleTextFilter(state) {
+  // flush 时若仍处于 think 内，把残余 thinking 内容交还（让 thinking 通道收尾）
   if (state.inThink) {
+    const pending = state.pending
     state.pending = ''
-    return []
+    state.inThink = false
+    return pending ? { visible: [], thinking: [pending] } : { visible: [], thinking: [] }
   }
   const text = state.pending
   state.pending = ''
-  return text ? [text] : []
+  return text ? { visible: [text], thinking: [] } : { visible: [], thinking: [] }
 }
 
 /**
@@ -618,6 +639,9 @@ async function* streamAnthropicProtocol(provider, model, messages, systemPrompt,
     signal,
   )
 
+  // D5：跟踪当前内容块类型，content_block_stop 时按类型发对应的 stop 事件
+  let currentBlockType = null
+
   for await (const event of stream) {
     if (signal?.aborted) {
       yield { type: 'aborted', data: null }
@@ -626,12 +650,19 @@ async function* streamAnthropicProtocol(provider, model, messages, systemPrompt,
 
     switch (event.type) {
       case 'content_block_start':
+        currentBlockType = event.content_block?.type || null
         if (event.content_block.type === 'text') {
           yield { type: 'text_start', data: { text: '' } }
         } else if (event.content_block.type === 'tool_use') {
           assertSafeToolUseId(event.content_block.id, 'Provider tool use id')
           assertSafeToolName(event.content_block.name, 'Provider tool use name')
           yield { type: 'tool_use_start', data: { id: event.content_block.id, name: event.content_block.name, input: {} } }
+        } else if (event.content_block.type === 'thinking') {
+          // D5：扩展思考（extended thinking）块开始
+          yield { type: 'thinking_start', data: { text: '' } }
+        } else if (event.content_block.type === 'redacted_thinking') {
+          // 加密的思考块（无明文内容，仅 data 占位）
+          yield { type: 'thinking_start', data: { text: '' } }
         }
         break
       case 'content_block_delta':
@@ -639,10 +670,20 @@ async function* streamAnthropicProtocol(provider, model, messages, systemPrompt,
           yield { type: 'text_delta', data: { text: event.delta.text } }
         } else if (event.delta.type === 'input_json_delta') {
           yield { type: 'input_json_delta', data: { partial: event.delta.partial_json } }
+        } else if (event.delta.type === 'thinking_delta') {
+          // D5：扩展思考增量
+          yield { type: 'thinking_delta', data: { text: event.delta.thinking } }
+        } else if (event.delta.type === 'signature_delta') {
+          // 签名增量：透传，下游忽略（仅 thinking 块校验用）
         }
         break
       case 'content_block_stop':
+        // D5：按块类型发对应的 stop（thinking 块→thinking_stop；其余→content_block_stop）
+        if (currentBlockType === 'thinking' || currentBlockType === 'redacted_thinking') {
+          yield { type: 'thinking_stop', data: {} }
+        }
         yield { type: 'content_block_stop', data: null }
+        currentBlockType = null
         break
       case 'message_stop':
         yield { type: 'message_stop', data: null }
@@ -690,6 +731,11 @@ async function* streamOpenAIProtocol(provider, model, messages, systemPrompt, to
   const toolOrder = []
   let fullContent = []
   let textStarted = false
+  // D5：thinking 块（OpenAI 兼容 provider 的 reasoning_content 字段，或 <think> 标签内内容）。
+  // 当前 thinking 块对象在 start 时即推入 fullContent（保证顺序：thinking 先于其后的 text），
+  // 后续 delta 累加到同一对象的 .thinking 字段。
+  let thinkingStarted = false
+  let thinkingBlock = null
 
   const thinkFilter = createThinkTagFilter()
   function* emitVisibleText(textParts) {
@@ -701,6 +747,20 @@ async function* streamOpenAIProtocol(provider, model, messages, systemPrompt, to
       }
       yield { type: 'text_delta', data: { text } }
       fullContent.push({ type: 'text', text })
+    }
+  }
+  /** D5：把推理内容作为 thinking_delta 发出；start 时推入 fullContent 占位，delta 累加到同一对象。 */
+  function* emitThinking(textParts) {
+    for (const text of textParts) {
+      if (!text) continue
+      if (!thinkingStarted) {
+        thinkingStarted = true
+        thinkingBlock = { type: 'thinking', thinking: '' }
+        fullContent.push(thinkingBlock)
+        yield { type: 'thinking_start', data: { text: '' } }
+      }
+      thinkingBlock.thinking += text
+      yield { type: 'thinking_delta', data: { text } }
     }
   }
 
@@ -738,9 +798,18 @@ async function* streamOpenAIProtocol(provider, model, messages, systemPrompt, to
     const delta = chunk.choices[0]?.delta
     if (!delta) continue
 
-    // 文本内容
+    // 文本内容（可能内含 <think> 标签 → 拆分为 visible + thinking）
     if (delta.content) {
-      yield* emitVisibleText(visibleTextFromThinkTags(delta.content, thinkFilter))
+      const { visible, thinking } = splitThinkFromText(delta.content, thinkFilter)
+      yield* emitThinking(thinking)
+      yield* emitVisibleText(visible)
+    }
+
+    // D5：OpenAI 兼容 provider（DeepSeek/GLM/Kimi/MiniMax）在 reasoning_content（或 reasoning）
+    // 字段里携带推理过程。直接作为 thinking_delta 发出。
+    const reasoning = delta.reasoning_content ?? delta.reasoning
+    if (reasoning) {
+      yield* emitThinking([reasoning])
     }
 
     // 工具调用
@@ -764,13 +833,21 @@ async function* streamOpenAIProtocol(provider, model, messages, systemPrompt, to
 
     // 完成原因
     if (chunk.choices[0]?.finish_reason === 'tool_calls') {
-      yield* emitVisibleText(flushVisibleTextFilter(thinkFilter))
+      const flushed = flushVisibleTextFilter(thinkFilter)
+      yield* emitThinking(flushed.thinking)
+      yield* emitVisibleText(flushed.visible)
       // P1-P2 修复：flushVisibleTextFilter 可能在工具调用前回吐可见文本（如 think 标签尾部），
       // 此时 textStarted=true 但工具分支只对工具项发 content_block_stop，文本块未闭合，
       // 导致下游按 start/stop 配对的渲染器失配。这里补发文本块 stop。
       if (textStarted) {
         yield { type: 'content_block_stop', data: null }
         textStarted = false
+      }
+      // D5：闭合 thinking 块（block 已在 start 时推入 fullContent）
+      if (thinkingStarted) {
+        yield { type: 'thinking_stop', data: {} }
+        thinkingStarted = false
+        thinkingBlock = null
       }
       for (const key of toolOrder) {
         const call = toolCalls.get(key)
@@ -786,14 +863,32 @@ async function* streamOpenAIProtocol(provider, model, messages, systemPrompt, to
       }
       yield { type: 'stop', data: { reason: 'tool_use' } }
     } else if (chunk.choices[0]?.finish_reason === 'stop') {
-      yield* emitVisibleText(flushVisibleTextFilter(thinkFilter))
+      const flushed = flushVisibleTextFilter(thinkFilter)
+      yield* emitThinking(flushed.thinking)
+      yield* emitVisibleText(flushed.visible)
       if (textStarted) yield { type: 'content_block_stop', data: null }
+      // D5：闭合 thinking 块（block 已在 start 时推入 fullContent）
+      if (thinkingStarted) {
+        yield { type: 'thinking_stop', data: {} }
+        thinkingStarted = false
+        thinkingBlock = null
+      }
       yield { type: 'stop', data: { reason: 'end_turn' } }
     }
   }
 
   // 构造等价的 Anthropic finalMessage 格式
-  yield* emitVisibleText(flushVisibleTextFilter(thinkFilter))
+  {
+    const flushed = flushVisibleTextFilter(thinkFilter)
+    yield* emitThinking(flushed.thinking)
+    yield* emitVisibleText(flushed.visible)
+    // D5：若结束时仍有未闭合的 thinking（未遇到 finish_reason 分支），补发 stop
+    if (thinkingStarted) {
+      yield { type: 'thinking_stop', data: {} }
+      thinkingStarted = false
+      thinkingBlock = null
+    }
+  }
 
   yield {
     type: 'message_complete',
