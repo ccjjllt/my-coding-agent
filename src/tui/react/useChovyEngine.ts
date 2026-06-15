@@ -25,14 +25,97 @@ const importRuntime = async () => {
   const runtimeMod = await import('../runtime/TUIRuntime.mjs')
   // @ts-ignore
   const cmdMod = await import('../commands/TUICommandHandler.mjs')
-  return { runtimeMod, cmdMod }
+  // @ts-ignore
+  const providerMod = await import('../../services/providers.mjs')
+  return { runtimeMod, cmdMod, providerMod }
+}
+
+export interface PickerModelOption {
+  label: string
+  value: string
+  providerKey: string
+  providerName: string
+  model: string
+  protocol: string
+  ready: boolean
+  current: boolean
+}
+
+export interface PickerSessionOption {
+  id: string
+  title: string
+  updatedAt: string
+  current: boolean
+}
+
+export interface PickerState {
+  kind: string
+  resolve: (v: string | null) => void
+  options?: Array<PickerModelOption | PickerSessionOption>
+}
+
+function isConfiguredProvider(provider: any) {
+  return Boolean(provider?.options?.apiKey || provider?.apiKey || (provider?.apiKeyEnv && process.env[provider.apiKeyEnv]))
+}
+
+function formatSessionUpdatedAt(value: unknown) {
+  const stamp = typeof value === 'number' ? value : Number(value || 0)
+  if (!Number.isFinite(stamp) || stamp <= 0) return '-'
+  return new Date(stamp).toLocaleString()
+}
+
+export function buildModelPickerOptions(runtime: any, providers: Record<string, any> = {}): PickerModelOption[] {
+  const currentProvider = String(runtime?.resolved?.providerKey || '')
+  const currentModel = String(runtime?.resolved?.model || '')
+  const disabled = new Set(Array.isArray(runtime?.config?.disabled_providers) ? runtime.config.disabled_providers : [])
+  const enabled = Array.isArray(runtime?.config?.enabled_providers) && runtime.config.enabled_providers.length > 0
+    ? new Set(runtime.config.enabled_providers)
+    : null
+  const options: PickerModelOption[] = []
+
+  for (const [providerKey, provider] of Object.entries(providers || {})) {
+    if (!provider || disabled.has(providerKey) || (enabled && !enabled.has(providerKey))) continue
+    const models = Array.isArray((provider as any).models) && (provider as any).models.length > 0
+      ? (provider as any).models
+      : [(provider as any).defaultModel].filter(Boolean)
+    for (const model of models) {
+      const modelName = String(model)
+      options.push({
+        label: `${(provider as any).name || providerKey} / ${modelName}`,
+        value: `${providerKey}/${modelName}`,
+        providerKey,
+        providerName: (provider as any).name || providerKey,
+        model: modelName,
+        protocol: (provider as any).protocol || 'unknown',
+        ready: isConfiguredProvider(provider),
+        current: providerKey === currentProvider && modelName === currentModel,
+      })
+    }
+  }
+
+  return options.sort((a, b) => {
+    if (a.current !== b.current) return a.current ? -1 : 1
+    if (a.ready !== b.ready) return a.ready ? -1 : 1
+    return a.label.localeCompare(b.label)
+  })
+}
+
+export function buildSessionPickerOptions(runtime: any): PickerSessionOption[] {
+  const currentId = String(runtime?.currentSession?.id || '')
+  const sessions = runtime?.sessionBridge?.list?.(30) || []
+  return sessions.map((session: any) => ({
+    id: String(session.id || ''),
+    title: String(session.title || 'Untitled session'),
+    updatedAt: formatSessionUpdatedAt(session?.time?.updated ?? session?.updatedAt ?? session?.updated_at),
+    current: String(session.id || '') === currentId,
+  })).filter((session: PickerSessionOption) => session.id)
 }
 
 export interface EngineController {
   state: BridgeState
   toasts: Toast[]
   /** 当前激活的交互式选择器（model/theme/session/help），无则 null。 */
-  picker: { kind: string; resolve: (v: string | null) => void } | null
+  picker: PickerState | null
   /** 用户提交一条 prompt。 */
   submit: (text: string) => void
   /** 用户执行一条斜杠命令（command 已被 InputBox 解析）。 */
@@ -52,9 +135,13 @@ export function useChovyEngine(options: {
   cwd: string
   model: string
   provider: { name: string; id?: string } | null
+  resolved?: unknown
+  config?: Record<string, unknown>
+  args?: Record<string, unknown>
   mode: string
   permissionMode: string
   version: string
+  onAppendPrompt?: (text: string, options: { submit?: boolean }) => string | void
 }): EngineController {
   // app shim 只创建一次
   const appRef = useRef<ReactAppShim | null>(null)
@@ -66,18 +153,20 @@ export function useChovyEngine(options: {
       mode: options.mode,
       permissionMode: options.permissionMode,
       version: options.version,
+      onAppendPrompt: options.onAppendPrompt,
     })
   }
   const app = appRef.current
+  app.onAppendPrompt = options.onAppendPrompt
 
   // runtime/handler 在 effect 里异步创建
-  const runtimeRef = useRef<{ runtime: any; handler: any } | null>(null)
+  const runtimeRef = useRef<{ runtime: any; handler: any; providers?: Record<string, any> } | null>(null)
 
   // 用 reducer 跟踪 shim 状态
   const [state, setState] = useState<BridgeState>(() => app.getState())
   const [toasts, setToasts] = useState<Toast[]>([])
   // Phase 4b：交互式选择器覆盖层（model/theme/session/help）
-  const [picker, setPicker] = useState<{ kind: string; resolve: (v: string | null) => void } | null>(null)
+  const [picker, setPicker] = useState<PickerState | null>(null)
 
   const pushToast = useCallback((message: string, kind: Toast['kind'] = 'info') => {
     const id = ++toastSeq
@@ -103,7 +192,12 @@ export function useChovyEngine(options: {
   // 订阅 openPicker 事件（Phase 4b）
   useEffect(() => {
     const onOpenPicker = (req: { kind: string; resolve: (v: string | null) => void }) => {
-      setPicker(req)
+      const runtime = runtimeRef.current?.runtime
+      const providers = runtimeRef.current?.providers || {}
+      const next: PickerState = { kind: req.kind, resolve: req.resolve }
+      if (req.kind === 'model') next.options = buildModelPickerOptions(runtime, providers)
+      if (req.kind === 'session') next.options = buildSessionPickerOptions(runtime)
+      setPicker(next)
     }
     app.on('openPicker', onOpenPicker)
     return () => { app.off('openPicker', onOpenPicker) }
@@ -123,20 +217,36 @@ export function useChovyEngine(options: {
     const unsubscribers: Array<() => void> = []
 
     ;(async () => {
-      const { runtimeMod, cmdMod } = await importRuntime()
+      const { runtimeMod, cmdMod, providerMod } = await importRuntime()
       if (cancelled) return
 
       const TUIRuntime = runtimeMod.TUIRuntime
       const TUICommandHandler = cmdMod.TUICommandHandler
 
+      const runtimeConfig = {
+        ...(options.config || {}),
+        cwd: options.cwd,
+        model: (options.config?.model as string | undefined) || options.model,
+        default_agent: (options.config?.default_agent as string | undefined) || options.mode,
+        permissionMode: (options.config?.permissionMode as string | undefined) || options.permissionMode,
+      }
+      const runtimeArgs = {
+        ...(options.args || {}),
+        cwd: options.cwd,
+        model: (options.args?.model as string | undefined) || options.model,
+        mode: (options.args?.mode as string | undefined) || options.mode,
+        permission: (options.args?.permission as string | undefined) || options.permissionMode,
+      }
+
       const runtime = new TUIRuntime({
         cwd: options.cwd,
-        config: { cwd: options.cwd },
-        args: {},
+        config: runtimeConfig,
+        args: runtimeArgs,
         app,
+        resolved: options.resolved,
       })
       const handler = new TUICommandHandler(runtime)
-      runtimeRef.current = { runtime, handler }
+      runtimeRef.current = { runtime, handler, providers: providerMod.PROVIDERS || {} }
 
       runtime.startSession()
       app.setSession(runtime.currentSession.id)
@@ -145,11 +255,17 @@ export function useChovyEngine(options: {
       runtime.getEngine()
 
       // 接通 submit/command/exit
-      app.on('submit', ({ text }: { text: string }) => runtime.handleSubmit(text))
-      app.on('command', (payload: { command: string; args: string }) => handler.handle(payload))
-      app.on('exit', async () => {
+      const onSubmit = ({ text }: { text: string }) => runtime.handleSubmit(text)
+      const onCommand = (payload: { command: string; args: string }) => handler.handle(payload)
+      const onExit = async () => {
         try { await runtime.close() } catch {}
-      })
+      }
+      app.on('submit', onSubmit)
+      app.on('command', onCommand)
+      app.on('exit', onExit)
+      unsubscribers.push(() => app.off('submit', onSubmit))
+      unsubscribers.push(() => app.off('command', onCommand))
+      unsubscribers.push(() => app.off('exit', onExit))
 
       // ---- D4：补齐十余个未订阅的 eventBus 事件 ----
       const bus = runtime.eventBus
@@ -181,6 +297,7 @@ export function useChovyEngine(options: {
       // 已在 shim 端处理（markCancelled 由 React 渲染层在 tool_event failed:aborted 时触发）。
 
       app.start()
+      await runtime.startControlServer?.()
     })()
 
     return () => {
@@ -188,6 +305,9 @@ export function useChovyEngine(options: {
       for (const unsub of unsubscribers) {
         try { unsub() } catch {}
       }
+      const runtime = runtimeRef.current?.runtime
+      if (runtime) void runtime.close?.()
+      runtimeRef.current = null
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])

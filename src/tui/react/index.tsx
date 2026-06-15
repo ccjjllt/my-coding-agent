@@ -13,6 +13,9 @@ export interface RenderOptions {
   cwd: string
   model: string
   provider: { name: string; id?: string } | null
+  resolved?: unknown
+  config?: Record<string, unknown>
+  args?: Record<string, unknown>
   mode: string
   permissionMode: string
   version: string
@@ -26,4 +29,8 @@ export function startTUI(options: RenderOptions) {
 }
 
 export { ChovyApp } from './components/App'
+export { ReactAppShim } from './engineBridge'
+export { buildModelPickerOptions, buildSessionPickerOptions } from './useChovyEngine'
+export { acceptSuggestion, detectCommandTrigger, emptySuggestion, moveSuggestionSelection, resolveInputSuggestion } from './autocomplete'
+export { buildBuiltinSidebarSections, formatCost, mergeSidebarSections, truncateSidebarValue } from './sidebar'
 export { defaultTheme, monoTheme, applyTheme, getTheme, listThemeNames } from './theme'

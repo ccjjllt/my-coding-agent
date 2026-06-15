@@ -11,6 +11,20 @@
 
 import chalk, { type ChalkInstance } from 'chalk'
 
+chalk.level = Math.max(chalk.level, 2)
+
+function inkColor(instance: ChalkInstance, color: string): ChalkInstance {
+  const originalHex = instance.hex.bind(instance)
+  return new Proxy(instance, {
+    get(target, prop) {
+      if (prop === 'hex') {
+        return (nextColor?: string) => nextColor === undefined ? color : originalHex(nextColor)
+      }
+      return Reflect.get(target, prop, target)
+    },
+  }) as ChalkInstance
+}
+
 // 强制启用 chalk（TUI 始终在交互式终端，渲染到 Ink 的 stdout）
 chalk.level = Math.max(chalk.level, 2)
 
@@ -43,40 +57,40 @@ export interface Theme {
 
 /** 默认主题：iOS 简约暗色风（与 ClaudeCode 终端观感对齐）。 */
 export const defaultTheme: Theme = {
-  brand:      chalk.hex('#32ADE6'),   // iOS systemCyan
-  brandBold:  chalk.hex('#32ADE6').bold,
-  accent:     chalk.hex('#0A84FF'),   // iOS systemBlue
-  text:       chalk.hex('#E5E5E7'),   // iOS label
-  dim:        chalk.hex('#8E8E93'),   // iOS secondaryLabel
-  muted:      chalk.hex('#636366'),   // iOS tertiaryLabel
-  success:    chalk.hex('#30D158'),   // iOS systemGreen
-  warning:    chalk.hex('#FF9F0A'),   // iOS systemOrange
-  danger:     chalk.hex('#FF453A'),   // iOS systemRed
-  info:       chalk.hex('#0A84FF'),   // iOS systemBlue
-  user:       chalk.hex('#30D158').bold,
-  assistant:  chalk.hex('#32ADE6').bold,
-  system:     chalk.hex('#8E8E93').bold,
-  border:     chalk.hex('#48484A'),   // iOS separator
-  borderDim:  chalk.hex('#3A3A3C'),
+  brand:      inkColor(chalk.hex('#32ADE6'), '#32ADE6'),   // iOS systemCyan
+  brandBold:  inkColor(chalk.hex('#32ADE6').bold, '#32ADE6'),
+  accent:     inkColor(chalk.hex('#0A84FF'), '#0A84FF'),   // iOS systemBlue
+  text:       inkColor(chalk.hex('#E5E5E7'), '#E5E5E7'),   // iOS label
+  dim:        inkColor(chalk.hex('#8E8E93'), '#8E8E93'),   // iOS secondaryLabel
+  muted:      inkColor(chalk.hex('#636366'), '#636366'),   // iOS tertiaryLabel
+  success:    inkColor(chalk.hex('#30D158'), '#30D158'),   // iOS systemGreen
+  warning:    inkColor(chalk.hex('#FF9F0A'), '#FF9F0A'),   // iOS systemOrange
+  danger:     inkColor(chalk.hex('#FF453A'), '#FF453A'),   // iOS systemRed
+  info:       inkColor(chalk.hex('#0A84FF'), '#0A84FF'),   // iOS systemBlue
+  user:       inkColor(chalk.hex('#30D158').bold, '#30D158'),
+  assistant:  inkColor(chalk.hex('#32ADE6').bold, '#32ADE6'),
+  system:     inkColor(chalk.hex('#8E8E93').bold, '#8E8E93'),
+  border:     inkColor(chalk.hex('#48484A'), '#48484A'),   // iOS separator
+  borderDim:  inkColor(chalk.hex('#3A3A3C'), '#3A3A3C'),
 }
 
 /** 单色主题（无颜色能力终端回退，仅用 bold/dim 区分层级）。 */
 export const monoTheme: Theme = {
-  brand:      chalk.white,
-  brandBold:  chalk.white.bold,
-  accent:     chalk.white.bold,
-  text:       chalk.white,
-  dim:        chalk.gray,
-  muted:      chalk.gray.dim,
-  success:    chalk.white.bold,
-  warning:    chalk.white.bold,
-  danger:     chalk.white.bold,
-  info:       chalk.white,
-  user:       chalk.white.bold,
-  assistant:  chalk.white.bold,
-  system:     chalk.gray.bold,
-  border:     chalk.gray,
-  borderDim:  chalk.gray.dim,
+  brand:      inkColor(chalk.white, '#FFFFFF'),
+  brandBold:  inkColor(chalk.white.bold, '#FFFFFF'),
+  accent:     inkColor(chalk.white.bold, '#FFFFFF'),
+  text:       inkColor(chalk.white, '#FFFFFF'),
+  dim:        inkColor(chalk.gray, '#8E8E93'),
+  muted:      inkColor(chalk.gray.dim, '#636366'),
+  success:    inkColor(chalk.white.bold, '#FFFFFF'),
+  warning:    inkColor(chalk.white.bold, '#FFFFFF'),
+  danger:     inkColor(chalk.white.bold, '#FFFFFF'),
+  info:       inkColor(chalk.white, '#FFFFFF'),
+  user:       inkColor(chalk.white.bold, '#FFFFFF'),
+  assistant:  inkColor(chalk.white.bold, '#FFFFFF'),
+  system:     inkColor(chalk.gray.bold, '#8E8E93'),
+  border:     inkColor(chalk.gray, '#8E8E93'),
+  borderDim:  inkColor(chalk.gray.dim, '#636366'),
 }
 
 /** 主题注册表（对标 chovy 旧版 terminal/mono/contrast 三主题）。 */
@@ -88,11 +102,11 @@ export const THEMES: Record<string, Theme> = {
   gray: monoTheme,
   contrast: {
     ...defaultTheme,
-    text: chalk.whiteBright,
-    dim: chalk.white,
-    muted: chalk.gray,
-    brand: chalk.cyanBright,
-    brandBold: chalk.cyanBright.bold,
+    text: inkColor(chalk.whiteBright, '#FFFFFF'),
+    dim: inkColor(chalk.white, '#FFFFFF'),
+    muted: inkColor(chalk.gray, '#8E8E93'),
+    brand: inkColor(chalk.cyanBright, '#32ADE6'),
+    brandBold: inkColor(chalk.cyanBright.bold, '#32ADE6'),
   },
 }
 

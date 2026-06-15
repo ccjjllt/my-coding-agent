@@ -5,10 +5,10 @@
 // 键盘优先级：Dialog > Suggestions > 全局快捷键 > 输入框。
 // ============================================================
 
-import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { render, Box, Text, useApp, useInput, useStdout } from 'ink'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { Box, useApp, useInput, useStdout } from 'ink'
 import { useChovyEngine } from '../useChovyEngine'
-import { getTheme, applyTheme, listThemeNames } from '../theme'
+import { getTheme, listThemeNames } from '../theme'
 import { MessageList } from './MessageList'
 import { PromptInput } from './PromptInput'
 import { StatusLine } from './StatusLine'
@@ -17,29 +17,112 @@ import { DialogBox, createDialogNavigator } from './DialogBox'
 import { Toasts } from './Toasts'
 import { Header } from './Header'
 import { Mascot } from './Mascot'
+import { SuggestionList } from './SuggestionList'
+import { SidebarPanel } from './SidebarPanel'
 import { HelpDialog } from './dialogs/HelpDialog'
 import { ThemeDialog } from './dialogs/ThemeDialog'
+import { ModelDialog } from './dialogs/ModelDialog'
+import { SessionListDialog } from './dialogs/SessionListDialog'
 import { useInputState } from '../hooks/useInputState'
+import { acceptSuggestion, emptySuggestion, moveSuggestionSelection, resolveInputSuggestion } from '../autocomplete'
+import { buildBuiltinSidebarSections, mergeSidebarSections } from '../sidebar'
+
+function pickerOptionValue(picker: { kind: string; options?: any[] } | null, index: number) {
+  if (!picker) return null
+  if (picker.kind === 'theme') return listThemeNames()[index] || null
+  const item = picker.options?.[index]
+  return item?.value || item?.id || null
+}
+
+function pickerOptionCount(picker: { kind: string; options?: any[] } | null) {
+  if (!picker) return 0
+  if (picker.kind === 'theme') return listThemeNames().length
+  return picker.options?.length || 0
+}
 
 export function ChovyApp(props: {
   cwd: string
   model: string
   provider: { name: string; id?: string } | null
+  resolved?: unknown
+  config?: Record<string, unknown>
+  args?: Record<string, unknown>
   mode: string
   permissionMode: string
   version: string
 }) {
-  const engine = useChovyEngine(props)
+  const inputState = useInputState('')
+  const inputTextRef = useRef('')
+  inputTextRef.current = inputState.text
+  const appendPromptText = useCallback((incoming: string, options: { submit?: boolean } = {}) => {
+    const value = String(incoming || '')
+    const current = inputTextRef.current
+    const next = current.trim() ? `${current} ${value}` : value
+    inputTextRef.current = options.submit ? '' : next
+    inputState.setText(inputTextRef.current)
+    return next
+  }, [inputState.setText])
+  const engine = useChovyEngine({ ...props, onAppendPrompt: appendPromptText })
   const { state, toasts, picker } = engine
   const t = getTheme()
   const app = useApp()
   const { stdout } = useStdout()
   const width = Math.max(60, stdout.columns || 100)
 
-  const inputState = useInputState('')
   const dialogNavRef = useRef<ReturnType<typeof createDialogNavigator> | null>(null)
+  const autocompleteRef = useRef<{ slash: any; fileRef: any }>({ slash: null, fileRef: null })
+  const suggestionSeqRef = useRef(0)
   // Phase 4b：交互式选择器内部选择索引
   const [pickerIndex, setPickerIndex] = useState(0)
+  const [autocompleteReady, setAutocompleteReady] = useState(false)
+  const [suggestion, setSuggestion] = useState(emptySuggestion)
+
+  useEffect(() => {
+    let cancelled = false
+    ;(async () => {
+      // @ts-ignore .mjs modules are bundled by the TUI build.
+      const slashMod = await import('../../SlashCommands.mjs')
+      // @ts-ignore
+      const fileMod = await import('../../FileReference.mjs')
+      if (cancelled) return
+      autocompleteRef.current = {
+        slash: new slashMod.SlashCommands(),
+        fileRef: new fileMod.FileReference(props.cwd),
+      }
+      setAutocompleteReady(true)
+    })()
+    return () => {
+      cancelled = true
+      autocompleteRef.current = { slash: null, fileRef: null }
+      setAutocompleteReady(false)
+    }
+  }, [props.cwd])
+
+  useEffect(() => {
+    const seq = ++suggestionSeqRef.current
+    if (!autocompleteReady || picker || state.pendingDialog) {
+      setSuggestion(emptySuggestion)
+      return
+    }
+    const { slash, fileRef } = autocompleteRef.current
+    ;(async () => {
+      const next = await resolveInputSuggestion(inputState.text, { slash, fileRef })
+      if (seq === suggestionSeqRef.current) setSuggestion(next)
+    })()
+  }, [autocompleteReady, inputState.text, picker, state.pendingDialog])
+
+  useEffect(() => {
+    if (!picker) {
+      setPickerIndex(0)
+      return
+    }
+    if (picker.kind === 'theme') {
+      setPickerIndex(Math.max(0, listThemeNames().indexOf(state.theme || 'terminal')))
+      return
+    }
+    const current = picker.options?.findIndex((item: any) => item.current) ?? -1
+    setPickerIndex(current >= 0 ? current : 0)
+  }, [picker, state.theme])
 
   // 全局键盘
   useInput((input, key) => {
@@ -51,12 +134,11 @@ export function ChovyApp(props: {
         return
       }
       if (key.name === 'escape') { setPickerIndex(0); engine.resolvePicker(null); return }
-      const list = picker.kind === 'theme' ? listThemeNames() : []
-      const maxIdx = picker.kind === 'theme' ? list.length - 1 : 5
+      const maxIdx = Math.max(0, pickerOptionCount(picker) - 1)
       if (key.upArrow) { setPickerIndex((i) => Math.max(0, i - 1)); return }
       if (key.downArrow) { setPickerIndex((i) => Math.min(maxIdx, i + 1)); return }
       if (key.return) {
-        const value = picker.kind === 'theme' ? list[pickerIndex] : null
+        const value = pickerOptionValue(picker, pickerIndex)
         setPickerIndex(0)
         engine.resolvePicker(value)
         return
@@ -73,6 +155,29 @@ export function ChovyApp(props: {
       return
     }
     if (state.pendingDialog === null) dialogNavRef.current = null
+
+    // 2. Suggestions：slash commands and @file references.
+    if (suggestion.visible) {
+      if (key.name === 'escape') {
+        setSuggestion(emptySuggestion)
+        return
+      }
+      if (key.upArrow || key.name === 'up') {
+        setSuggestion((current) => moveSuggestionSelection(current, -1))
+        return
+      }
+      if (key.downArrow || key.name === 'down') {
+        setSuggestion((current) => moveSuggestionSelection(current, 1))
+        return
+      }
+      if (key.tab || key.name === 'tab' || (key.return && suggestion.type === 'command')) {
+        const next = acceptSuggestion(inputState.text, suggestion)
+        inputTextRef.current = next
+        inputState.setText(next)
+        setSuggestion(emptySuggestion)
+        return
+      }
+    }
 
     // 2. Ctrl+C / Ctrl+D 退出
     if (key.ctrl && (input === 'c' || input === 'd')) {
@@ -101,7 +206,9 @@ export function ChovyApp(props: {
         } else {
           engine.submit(text)
         }
+        inputTextRef.current = ''
         inputState.clear()
+        setSuggestion(emptySuggestion)
       }
       return
     }
@@ -122,18 +229,30 @@ export function ChovyApp(props: {
     ? (state.metrics.lastEvent || 'Working...')
     : state.liveAssistant ? 'Generating response'
     : state.metrics.lastEvent
+  const sidebarWidth = width >= 116 ? Math.min(34, Math.max(28, Math.floor(width * 0.28))) : 0
+  const mainWidth = sidebarWidth ? Math.max(60, width - sidebarWidth - 2) : width
+  const sidebarSections = sidebarWidth
+    ? mergeSidebarSections(buildBuiltinSidebarSections({
+      runtime: state.runtime,
+      metrics: state.metrics,
+      toolEvents: state.toolEvents,
+    }), state.sidebarSections || [])
+    : []
 
   return (
     <Box flexDirection="column" width={width}>
       {/* Header（iOS 简约：品牌 + 版本 + 分隔线） */}
-      <Header version={props.version} runtime={state.runtime} />
+      <Header version={props.version} runtime={state.runtime} width={width} />
+
+      <Box flexDirection="row" width={width}>
+        <Box flexDirection="column" width={mainWidth}>
 
       {/* 消息流 */}
       <MessageList
         messages={state.messages}
         liveAssistant={state.liveAssistant}
         liveThinking={state.liveThinking}
-        width={width}
+        width={mainWidth}
       />
 
       {/* Toasts */}
@@ -145,29 +264,21 @@ export function ChovyApp(props: {
           {picker.kind === 'help' ? <HelpDialog /> : null}
           {picker.kind === 'theme' ? (
             <ThemeDialog
-              currentTheme={state.runtime.model ? 'terminal' : 'terminal'}
-              onSelect={(name) => { applyTheme(name); engine.resolvePicker(name) }}
-              onResolve={(r) => engine.resolvePicker(r)}
+              currentTheme={state.theme || 'terminal'}
+              selectedIndex={pickerIndex}
             />
           ) : null}
           {picker.kind === 'model' ? (
-            <Box flexDirection="column" borderStyle="round" borderColor={t.brand.hex()} paddingX={2} paddingY={1}>
-              <Text color={t.brand.hex()} bold>Select Model</Text>
-              <Text color={t.muted.hex()}>Use /model &lt;name&gt; to switch directly.</Text>
-              <Text color={t.dim.hex()} marginTop={1}>Enter the model or provider keyword, then send.</Text>
-            </Box>
+            <ModelDialog options={(picker.options || []) as any} selectedIndex={pickerIndex} />
           ) : null}
           {picker.kind === 'session' ? (
-            <Box flexDirection="column" borderStyle="round" borderColor={t.brand.hex()} paddingX={2} paddingY={1}>
-              <Text color={t.brand.hex()} bold>Recent Sessions</Text>
-              <Text color={t.muted.hex()}>Use /sessions to list, /resume &lt;id&gt; to resume.</Text>
-            </Box>
+            <SessionListDialog sessions={(picker.options || []) as any} selectedIndex={pickerIndex} />
           ) : null}
         </Box>
       ) : null}
 
       {/* 吉祥物（空闲且无对话框/选择器时显示，场景联动状态） */}
-      {!state.pendingDialog && !picker && state.metrics.toolsRunning === 0 && !state.liveAssistant ? (
+      {!state.pendingDialog && !picker && !suggestion.visible && state.metrics.toolsRunning === 0 && !state.liveAssistant ? (
         <Box marginTop={1}>
           <Mascot scene={state.state === 'thinking' ? 'thinking' : 'idle'} />
         </Box>
@@ -183,16 +294,21 @@ export function ChovyApp(props: {
       {/* Spinner */}
       <Spinner message={spinnerMsg} active={isBusy} />
 
+      <SuggestionList suggestion={suggestion} />
+
       {/* 输入框 */}
       <PromptInput
-        onSubmit={engine.submit}
-        onCommand={engine.command}
+        text={inputState.text}
+        width={mainWidth}
         mode={state.runtime.mode}
         permissionMode={state.runtime.permissionMode}
       />
 
       {/* 状态栏 */}
       <StatusLine metrics={state.metrics} runtime={state.runtime} />
+        </Box>
+        {sidebarWidth ? <SidebarPanel sections={sidebarSections} width={sidebarWidth} /> : null}
+      </Box>
     </Box>
   )
 }

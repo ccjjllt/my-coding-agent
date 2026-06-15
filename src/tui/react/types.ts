@@ -137,6 +137,20 @@ export interface SuggestionItem {
 }
 
 /** 通知/Toast（D4：接通未订阅的引擎事件）。 */
+/** Optional right-sidebar/status panel data. */
+export interface SidebarItem {
+  label: string
+  value: string
+  tone?: 'text' | 'muted' | 'info' | 'success' | 'warning' | 'danger'
+}
+
+export interface SidebarSection {
+  id: string
+  title: string
+  items: SidebarItem[]
+}
+
+/** Toast notification. */
 export interface Toast {
   id: number
   message: string

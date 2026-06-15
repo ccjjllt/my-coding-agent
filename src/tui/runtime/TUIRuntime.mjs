@@ -340,7 +340,7 @@ export function providerSetupMessage() {
 }
 
 export class TUIRuntime {
-  constructor({ cwd, config, args, app }) {
+  constructor({ cwd, config, args, app, resolved = null }) {
     this.cwd = cwd
     this.config = config
     this.args = args
@@ -349,9 +349,9 @@ export class TUIRuntime {
     this.modeRegistry = getModeRegistry()
     this.currentMode = resolveWorkMode(args.mode || config.default_agent || 'build', this.modeRegistry)
     this.permissionMode = permissionModeFromString(args.permission || config.permissionMode || 'default')
-    this.resolved = args.model || config.model
+    this.resolved = resolved || (args.model || config.model
       ? resolveProvider(args.model || config.model, config)
-      : findConfiguredProvider(config)
+      : findConfiguredProvider(config))
     this.sessionBridge = null
     this.currentSession = null
     this.inputProcessor = new InputProcessor({ cwd })

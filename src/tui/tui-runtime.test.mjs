@@ -763,6 +763,42 @@ describe('TUI command handler', () => {
     assert.match(app.messages.at(-1).content, /Available: terminal, mono, contrast/)
   })
 
+  it('routes /model without arguments through the React model picker when available', async () => {
+    const app = makeAppStub()
+    app.openModelPicker = async () => 'minimax/MiniMax-M2.7'
+    const picked = []
+    const handler = new TUICommandHandler(makeRuntimeStub({
+      app,
+      setModel: (name) => {
+        picked.push(name)
+        return { model: 'MiniMax-M2.7' }
+      },
+    }))
+
+    await handler.model('')
+
+    assert.deepEqual(picked, ['minimax/MiniMax-M2.7'])
+    assert.deepEqual(app.messages.at(-1), { role: 'system', content: 'Model changed to MiniMax-M2.7', kind: 'model' })
+  })
+
+  it('routes /resume without arguments through the React session picker when available', async () => {
+    const app = makeAppStub()
+    app.openSessionPicker = async () => 'session-picked'
+    const resumed = []
+    const handler = new TUICommandHandler(makeRuntimeStub({
+      app,
+      resumeSession: (sessionId) => {
+        resumed.push(sessionId)
+        return { id: sessionId, title: 'Picked Session' }
+      },
+    }))
+
+    await handler.resume('')
+
+    assert.deepEqual(resumed, ['session-picked'])
+    assert.deepEqual(app.messages.at(-1), { role: 'system', content: 'Resumed session: Picked Session', kind: 'session' })
+  })
+
   it('formats git diff results without depending on the legacy shell executor', () => {
     assert.equal(formatGitDiffResult({ stdout: '', stderr: '', exitCode: 0, metadata: {} }), 'No diff.')
     assert.equal(formatGitDiffResult({

@@ -18,8 +18,9 @@
 
 import { EventEmitter } from 'events'
 import type {
-  AppState, UIMessage, ToolEvent, Metrics, RuntimeInfo, DialogRequest, Suggestion,
+  AppState, UIMessage, ToolEvent, Metrics, RuntimeInfo, DialogRequest, Suggestion, SidebarSection,
 } from './types'
+import { applyTheme, listThemeNames } from './theme'
 
 /** ReactAppShim 对外暴露的状态变更事件（useChovyEngine 订阅）。 */
 export interface BridgeState {
@@ -31,6 +32,8 @@ export interface BridgeState {
   toolStack: number[]
   metrics: Metrics
   runtime: RuntimeInfo
+  theme: string
+  sidebarSections: SidebarSection[]
   suggestion: Suggestion
   pendingDialog: DialogRequest | null
   scrollOffset: number
@@ -53,6 +56,24 @@ const emptySuggestion: Suggestion = {
   items: [],
   selectedIndex: 0,
   trigger: null,
+}
+
+function normalizeSidebarSection(section: any): SidebarSection | null {
+  if (!section || typeof section !== 'object') return null
+  const id = String(section.id || section.title || '').trim()
+  const title = String(section.title || section.id || '').trim()
+  if (!id || !title) return null
+
+  const items = Array.isArray(section.items) ? section.items : []
+  return {
+    id: id.slice(0, 48),
+    title: title.slice(0, 48),
+    items: items.slice(0, 12).map((item: any) => ({
+      label: String(item?.label || '').slice(0, 48),
+      value: String(item?.value ?? '').slice(0, 120),
+      tone: item?.tone,
+    })).filter((item: any) => item.label || item.value),
+  }
 }
 
 /**
@@ -90,6 +111,8 @@ export class ReactAppShim extends EventEmitter {
 
   leftStatus: unknown[] = []
   rightStatus: unknown[] = []
+  sidebarSections: SidebarSection[] = []
+  onAppendPrompt?: (text: string, options: { submit?: boolean }) => string | void
 
   constructor(options: {
     cwd: string
@@ -98,6 +121,7 @@ export class ReactAppShim extends EventEmitter {
     mode: string
     permissionMode: string
     version: string
+    onAppendPrompt?: (text: string, options: { submit?: boolean }) => string | void
   }) {
     super()
     this.cwd = options.cwd
@@ -108,6 +132,7 @@ export class ReactAppShim extends EventEmitter {
     this.version = options.version
     this.sessionId = null
     this.theme = 'terminal'
+    this.onAppendPrompt = options.onAppendPrompt
   }
 
   /** 提交当前完整状态快照（供 React setState）。 */
@@ -129,6 +154,8 @@ export class ReactAppShim extends EventEmitter {
         version: this.version,
         cwd: this.cwd,
       },
+      theme: this.theme,
+      sidebarSections: this.sidebarSections,
       suggestion: this.suggestions,
       pendingDialog: this.pendingDialog,
       scrollOffset: this.scrollOffset,
@@ -284,13 +311,44 @@ export class ReactAppShim extends EventEmitter {
   }
 
   setTheme(name: string) {
-    this.theme = name
+    const applied = applyTheme(name)
+    if (!applied) return null
+    this.theme = applied
     this._emit()
+    return applied
+  }
+
+  getThemes() {
+    return listThemeNames()
   }
 
   setStatus(left: unknown, right: unknown) {
     this.leftStatus = Array.isArray(left) ? left : [left]
     this.rightStatus = Array.isArray(right) ? right : [right]
+    this._emit()
+  }
+
+  setSidebarSections(sections: SidebarSection[] = []) {
+    this.sidebarSections = (Array.isArray(sections) ? sections : [])
+      .map(normalizeSidebarSection)
+      .filter(Boolean) as SidebarSection[]
+    this._emit()
+    return this.sidebarSections
+  }
+
+  appendSidebarSection(section: SidebarSection) {
+    const next = normalizeSidebarSection(section)
+    if (!next) return null
+    this.sidebarSections = [
+      ...this.sidebarSections.filter((item) => item.id !== next.id),
+      next,
+    ].slice(-8)
+    this._emit()
+    return next
+  }
+
+  clearSidebarSections() {
+    this.sidebarSections = []
     this._emit()
   }
 
@@ -327,9 +385,12 @@ export class ReactAppShim extends EventEmitter {
   }
 
   appendPromptText(text: string, options: { submit?: boolean } = {}) {
-    // React 层的输入框自行处理文本追加；这里仅做信号传递。
-    this.emit('appendPrompt', { text, submit: !!options.submit })
-    return text
+    const incoming = String(text || '')
+    const next = String(this.onAppendPrompt?.(incoming, options) ?? incoming)
+    this.metrics.lastEvent = options.submit ? 'Prompt appended and submitted' : 'Prompt appended'
+    this._emit()
+    if (options.submit && next.trim()) this.emit('submit', { text: next })
+    return next
   }
 
   // ---- D6：showDialog 改为纯状态驱动（无 setInterval 轮询）----

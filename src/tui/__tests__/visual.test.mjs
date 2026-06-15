@@ -31,6 +31,9 @@ describe('Visual: theme (iOS 简约风色板)', { skip: !distOk }, () => {
     assert.equal(typeof t.brand.hex, 'function')
     assert.equal(typeof t.success.hex, 'function')
     assert.equal(typeof t.danger.hex, 'function')
+    assert.equal(t.brand.hex(), '#32ADE6')
+    assert.equal(t.warning.hex(), '#FF9F0A')
+    assert.equal(typeof t.brand('ok'), 'string')
   })
 
   it('applies the mono theme for colorless terminals', () => {

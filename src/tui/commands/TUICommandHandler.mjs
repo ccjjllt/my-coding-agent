@@ -736,10 +736,16 @@ export class TUICommandHandler {
       : 'No saved sessions.', { kind: 'session' })
   }
 
-  resume(sessionId) {
+  async resume(sessionId) {
     if (!sessionId) {
-      this.app.addMessage('assistant', 'Usage: /resume <session-id>', { kind: 'session' })
-      return
+      if (typeof this.app.openSessionPicker === 'function') {
+        const picked = await this.app.openSessionPicker()
+        if (!picked) return
+        sessionId = picked
+      } else {
+        this.app.addMessage('assistant', 'Usage: /resume <session-id>', { kind: 'session' })
+        return
+      }
     }
     const target = this.runtime.resumeSession(sessionId)
     if (!target) this.app.addMessage('assistant', 'Session not found.', { kind: 'session' })
