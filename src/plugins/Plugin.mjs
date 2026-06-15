@@ -230,6 +230,7 @@ export class PluginRegistry extends EventEmitter {
     await this.register({
       ...manifest,
       hooks: module.hooks || {},
+      tui: module.tui || manifest.tui || null,
       path: pluginDir,
       config: manifest.config || {},
     })

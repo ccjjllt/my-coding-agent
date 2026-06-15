@@ -64,7 +64,7 @@ export const BUILTIN_COMMANDS = [
   { name: 'watch', description: 'Inspect workspace file watcher activity', aliases: ['watcher'], category: COMMAND_CATEGORIES.WORKFLOW, method: 'cmdWatch', usage: '/watch [status|start|stop|changes]' },
   { name: 'voice', description: 'Transcribe an audio file into the prompt', category: COMMAND_CATEGORIES.WORKFLOW, method: 'cmdVoice', usage: '/voice transcribe <audio-file> [--submit]' },
   { name: 'mcp', description: 'Inspect or connect MCP servers', category: COMMAND_CATEGORIES.WORKFLOW, method: 'cmdMcp', usage: '/mcp [status|tools|connect|disconnect]' },
-  { name: 'plugin', description: 'List loaded plugins', aliases: ['plugins'], category: COMMAND_CATEGORIES.WORKFLOW, method: 'cmdPlugin', usage: '/plugins' },
+  { name: 'plugin', description: 'Inspect plugin runtime and actions', aliases: ['plugins'], category: COMMAND_CATEGORIES.WORKFLOW, method: 'cmdPlugin', usage: '/plugin [status|actions|run]' },
   { name: 'worktree', description: 'Inspect managed worktrees', aliases: ['worktrees'], category: COMMAND_CATEGORIES.WORKFLOW, method: 'cmdWorktree', usage: '/worktree [list|get|session]' },
 
   { name: 'config', description: 'Show effective config', category: COMMAND_CATEGORIES.SETTINGS, method: 'cmdConfig' },

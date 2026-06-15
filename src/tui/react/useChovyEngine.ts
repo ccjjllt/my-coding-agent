@@ -297,6 +297,14 @@ export function useChovyEngine(options: {
       // 已在 shim 端处理（markCancelled 由 React 渲染层在 tool_event failed:aborted 时触发）。
 
       app.start()
+      const pluginSummary = await runtime.pluginRuntime?.load?.()
+      if (cancelled) return
+      if (pluginSummary) {
+        for (const section of runtime.pluginRuntime.buildSidebarSections(pluginSummary)) {
+          app.appendSidebarSection?.(section)
+        }
+        if (pluginSummary.errors?.length) pushToast('Plugin runtime loaded with warnings', 'warning')
+      }
       await runtime.startControlServer?.()
     })()
 

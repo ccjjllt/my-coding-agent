@@ -20,11 +20,11 @@ import { checkPathSafety } from '../../permissions/filesystem.mjs'
 import { atomicWriteFile } from '../../memory/atomicWrite.mjs'
 import { getActiveAgents } from '../../agents/loadAgentsDir.mjs'
 import { SkillRegistry } from '../../skills/SkillRegistry.mjs'
-import { PluginRegistry } from '../../plugins/Plugin.mjs'
 import { Worktree } from '../../worktree/Worktree.mjs'
 import { permissionModeFromString } from '../../permissions/PermissionMode.mjs'
 import { VoiceInput } from '../../voice/Voice.mjs'
 import { FileWatcher } from '../../watcher/FileWatcher.mjs'
+import { TUIPluginRuntime, renderPluginActions, renderPluginRuntimeSummary } from '../runtime/TUIPluginRuntime.mjs'
 
 const PERMISSION_ACTIONS = new Set(['allow', 'ask', 'deny'])
 const PERMISSION_MODES = new Set(['default', 'auto', 'acceptEdits', 'dontAsk', 'bypassPermissions', 'plan'])
@@ -688,7 +688,7 @@ export class TUICommandHandler {
         case 'voice': return await this.voice(argText)
         case 'mcp': return await this.mcp(argText)
         case 'plugin':
-        case 'plugins': return await this.plugins()
+        case 'plugins': return await this.plugins(argText)
         case 'worktree':
         case 'worktrees': return await this.worktree(argText)
         case 'diff': return await this.diff(argText)
@@ -1125,16 +1125,42 @@ export class TUICommandHandler {
     })
   }
 
-  async plugins() {
-    const registry = new PluginRegistry({ cwd: this.runtime.cwd })
-    await registry.load()
-    const plugins = registry.list()
-    const rows = plugins.map(plugin => {
-      const hooks = Object.keys(plugin.hooks || {}).length
-      const source = plugin.path || 'runtime'
-      return `${plugin.name.padEnd(22)} ${String(plugin.version || '').padEnd(10)} hooks:${String(hooks).padEnd(3)} ${source}`.trimEnd()
-    })
-    this.app.addMessage('assistant', rows.length ? rows.join('\n') : 'No plugins loaded.', { kind: 'plugin' })
+  async plugins(args = '') {
+    const pluginRuntime = this.runtime.pluginRuntime || new TUIPluginRuntime({ cwd: this.runtime.cwd })
+    this.runtime.pluginRuntime = pluginRuntime
+    const summary = await pluginRuntime.load()
+    for (const section of pluginRuntime.buildSidebarSections(summary)) {
+      this.app.appendSidebarSection?.(section)
+    }
+
+    const parts = String(args || '').trim().split(/\s+/).filter(Boolean)
+    const action = (parts.shift() || 'status').toLowerCase()
+
+    if (action === 'status' || action === 'list') {
+      this.app.addMessage('assistant', renderPluginRuntimeSummary(summary), { kind: 'plugin' })
+      if (summary.errors.length) this.app.markError?.('Plugin runtime loaded with warnings')
+      else this.app.markSuccess?.(`Plugins ready: ${summary.pluginCount}`)
+      return
+    }
+
+    if (action === 'actions') {
+      this.app.addMessage('assistant', renderPluginActions(pluginRuntime.listActions()), { kind: 'plugin' })
+      return
+    }
+
+    if (action === 'run' || action === 'action') {
+      const id = parts.shift()
+      if (!id) {
+        this.app.addMessage('assistant', 'Usage: /plugin run <plugin.action> [args]', { kind: 'plugin' })
+        return
+      }
+      const result = await pluginRuntime.runAction(id, parts.join(' '), { runtime: this.runtime })
+      this.app.addMessage('assistant', result || `Plugin action completed: ${id}`, { kind: 'plugin' })
+      this.app.markSuccess?.(`Plugin action completed: ${id}`)
+      return
+    }
+
+    this.app.addMessage('assistant', 'Usage: /plugin [status|actions|run <plugin.action> [args]]', { kind: 'plugin' })
   }
 
   async mcp(args) {

@@ -157,6 +157,43 @@ describe('TUI runtime helpers', () => {
     assert.deepEqual(events, [['start', 34567, '127.0.0.1'], ['close']])
   })
 
+  it('closes runtime resources once and continues after cleanup failures', async () => {
+    const calls = []
+    const runtime = makeRuntimeStub({
+      close: TUIRuntime.prototype.close,
+      unsubscribers: [
+        () => { calls.push('unsubscribe-1'); throw new Error('unsubscribe failed') },
+        () => calls.push('unsubscribe-2'),
+      ],
+      controlServer: {
+        close: async () => { calls.push('control-server'); throw new Error('control failed') },
+      },
+      persist: () => { calls.push('persist'); throw new Error('persist failed') },
+      sessionBridge: { close: () => calls.push('session') },
+      engine: { close: async () => calls.push('engine') },
+      pluginRuntime: { dispose: () => calls.push('plugin') },
+    })
+
+    const first = runtime.close()
+    const second = runtime.close()
+    assert.equal(first, second)
+
+    const result = await first
+    await runtime.close()
+
+    assert.equal(result.ok, false)
+    assert.equal(result.errors.length, 3)
+    assert.deepEqual(calls, [
+      'unsubscribe-1',
+      'unsubscribe-2',
+      'control-server',
+      'persist',
+      'session',
+      'engine',
+      'plugin',
+    ])
+  })
+
   it('serves /app and /tui/append-prompt on localhost only', async () => {
     const appends = []
     const server = await new TUIControlServer({
@@ -1534,7 +1571,69 @@ describe('TUI command handler', () => {
       await handler.handle({ command: 'worktree', args: 'list' })
 
       assert.match(app.messages.at(-2).content, /echo\s+1\.0\.0/)
+      assert.equal(app.sidebarSections.at(-1).id, 'plugins')
+      assert.equal(app.sidebarSections.at(-1).items.find(item => item.label === 'loaded').value, '1')
       assert.match(app.messages.at(-1).content, /wt_one\s+ok\s+worktree\/wt_one\s+session-surfaces/)
+    } finally {
+      await rm(rootDir, { recursive: true, force: true })
+    }
+  })
+
+  it('renders plugin load failures without crashing the TUI command surface', async () => {
+    const rootDir = await mkdtemp(join(tmpdir(), 'chovy-tui-plugin-error-'))
+    const cwd = join(rootDir, 'workspace')
+    await mkdir(join(cwd, '.cc', 'plugins', 'broken'), { recursive: true })
+    await writeFile(join(cwd, '.cc', 'plugins', 'broken', 'plugin.json'), '{bad json', 'utf-8')
+
+    try {
+      const app = makeAppStub()
+      const handler = new TUICommandHandler(makeRuntimeStub({ cwd, app }))
+
+      await handler.handle({ command: 'plugins', args: '' })
+
+      assert.match(app.messages.at(-1).content, /Plugin runtime: error/)
+      assert.match(app.messages.at(-1).content, /Failed to parse project plugin manifest/)
+      assert.equal(app.sidebarSections.at(-1).items.find(item => item.label === 'status').value, 'error')
+      assert.deepEqual(app.errors, ['Plugin runtime loaded with warnings'])
+    } finally {
+      await rm(rootDir, { recursive: true, force: true })
+    }
+  })
+
+  it('lists and runs plugin-owned TUI actions through the command handler', async () => {
+    const rootDir = await mkdtemp(join(tmpdir(), 'chovy-tui-plugin-action-'))
+    const cwd = join(rootDir, 'workspace')
+    await mkdir(join(cwd, '.cc', 'plugins', 'panel'), { recursive: true })
+    await writeFile(join(cwd, '.cc', 'plugins', 'panel', 'plugin.json'), JSON.stringify({ name: 'panel', version: '1.0.0' }), 'utf-8')
+    await writeFile(join(cwd, '.cc', 'plugins', 'panel', 'index.mjs'), `
+      export const tui = {
+        sidebarSections: [{
+          id: 'status',
+          title: 'Panel',
+          items: [{ label: 'state', value: 'ready', tone: 'success' }]
+        }],
+        actions: [{
+          name: 'ping',
+          description: 'Ping from TUI',
+          handler: async ({ args, context }) => 'pong ' + args + ' ' + (context.runtime ? 'runtime' : 'no-runtime')
+        }]
+      }
+    `, 'utf-8')
+
+    try {
+      const app = makeAppStub()
+      const handler = new TUICommandHandler(makeRuntimeStub({ cwd, app }))
+
+      await handler.handle({ command: 'plugin', args: 'actions' })
+
+      assert.match(app.messages.at(-1).content, /panel\.ping\s+Ping from TUI/)
+      assert.equal(app.sidebarSections.some(section => section.id === 'plugin-panel-status'), true)
+      assert.equal(app.sidebarSections.find(section => section.id === 'plugins').items.find(item => item.label === 'actions').value, '1')
+
+      await handler.handle({ command: 'plugin', args: 'run panel.ping hello' })
+
+      assert.equal(app.messages.at(-1).content, 'pong hello runtime')
+      assert.equal(app.successes.at(-1), 'Plugin action completed: panel.ping')
     } finally {
       await rm(rootDir, { recursive: true, force: true })
     }
@@ -1932,6 +2031,7 @@ function makeAppStub() {
     liveAssistant: '',
     liveThinking: '',
     toolEvents: [],
+    sidebarSections: [],
     _toolSeq: 0,
     metrics: { toolsRunning: 0, toolsDone: 0, lastEvent: 'Ready' },
     inputText: '',
@@ -1961,6 +2061,10 @@ function makeAppStub() {
       if (text) this.addMessage('assistant', text, { kind: 'thinking' })
     },
     clearMessages() { this.messages = [] },
+    appendSidebarSection(section) {
+      this.sidebarSections = [...this.sidebarSections.filter(item => item.id !== section.id), section]
+      return section
+    },
     startActivity(message) { this.metrics.lastEvent = message },
     startTool(message, details = {}) {
       this.metrics.toolsRunning++

@@ -44,6 +44,7 @@ export function ChovyApp(props: {
   cwd: string
   model: string
   provider: { name: string; id?: string } | null
+  initialInput?: string
   resolved?: unknown
   config?: Record<string, unknown>
   args?: Record<string, unknown>
@@ -51,7 +52,7 @@ export function ChovyApp(props: {
   permissionMode: string
   version: string
 }) {
-  const inputState = useInputState('')
+  const inputState = useInputState(props.initialInput || '')
   const inputTextRef = useRef('')
   inputTextRef.current = inputState.text
   const appendPromptText = useCallback((incoming: string, options: { submit?: boolean } = {}) => {

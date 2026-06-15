@@ -16,6 +16,7 @@ import { getMCPManager } from '../../mcp/MCPManager.mjs'
 import { PRODUCT_VERSION } from '../../version.mjs'
 import { permissionModeFromString } from '../../permissions/PermissionMode.mjs'
 import { TUIControlServer } from './TUIControlServer.mjs'
+import { TUIPluginRuntime } from './TUIPluginRuntime.mjs'
 import { computeLineDiff, toHunks } from '../../utils/diff.mjs'
 
 export const TUI_VERSION = PRODUCT_VERSION
@@ -361,6 +362,12 @@ export class TUIRuntime {
     this.unsubscribers = []
     this.toolEventIds = new Map()
     this.controlServer = null
+    this.pluginRuntime = new TUIPluginRuntime({
+      cwd,
+      configDir: config?.configDir || config?.config_dir || null,
+    })
+    this._closePromise = null
+    this.closeErrors = []
   }
 
   hasProvider() {
@@ -811,13 +818,28 @@ export class TUIRuntime {
     this.app.markError(terminal.message)
   }
 
-  async close() {
-    for (const unsubscribe of this.unsubscribers) unsubscribe()
-    await this.controlServer?.close?.()
-    this.controlServer = null
-    this.persist()
-    this.sessionBridge?.close()
-    if (this.engine) await this.engine.close()
+  close() {
+    if (this._closePromise) return this._closePromise
+    this._closePromise = (async () => {
+      const errors = []
+      const record = (error) => { if (error) errors.push(error) }
+
+      for (const unsubscribe of this.unsubscribers.splice(0)) {
+        try { unsubscribe() } catch (error) { record(error) }
+      }
+
+      try { await this.controlServer?.close?.() } catch (error) { record(error) }
+      this.controlServer = null
+
+      try { this.persist() } catch (error) { record(error) }
+      try { this.sessionBridge?.close?.() } catch (error) { record(error) }
+      try { if (this.engine) await this.engine.close() } catch (error) { record(error) }
+      try { this.pluginRuntime?.dispose?.() } catch (error) { record(error) }
+
+      this.closeErrors = errors
+      return { ok: errors.length === 0, errors }
+    })()
+    return this._closePromise
   }
 }
 

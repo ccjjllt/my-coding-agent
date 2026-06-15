@@ -13,6 +13,7 @@ export interface RenderOptions {
   cwd: string
   model: string
   provider: { name: string; id?: string } | null
+  initialInput?: string
   resolved?: unknown
   config?: Record<string, unknown>
   args?: Record<string, unknown>

@@ -2,6 +2,8 @@
 
 Date: 2026-06-15
 
+Updated: 2026-06-16
+
 ## Scope
 
 This audit focused on the production TUI path used by `bin/tui.mjs`, the React/Ink app under `src/tui/react/`, the runtime bridge in `src/tui/runtime/TUIRuntime.mjs`, and the command/tool integration surface.
@@ -139,6 +141,76 @@ Changed files:
 - `src/tui/react/theme.ts`
 - `src/tui/__tests__/visual.test.mjs`
 
+### P1: Plugin runtime was not observable from the production TUI
+
+Chovy had a core `PluginRegistry` with hooks, but the TUI command created a short-lived registry only for `/plugins` output. React startup, sidebar state, and plugin load errors had no shared runtime summary. A malformed project plugin could surface as a command failure instead of a degraded plugin state, and wide-terminal plugin slots had no data source.
+
+Status: fixed.
+
+Changed files:
+
+- `src/tui/runtime/TUIPluginRuntime.mjs`
+- `src/tui/runtime/TUIRuntime.mjs`
+- `src/tui/react/useChovyEngine.ts`
+- `src/tui/commands/TUICommandHandler.mjs`
+- `src/tui/CommandCatalog.mjs`
+- `src/tui/runtime/TUIPluginRuntime.test.mjs`
+- `src/tui/tui-runtime.test.mjs`
+
+### P1: Plugins could not contribute TUI panels or actions
+
+MiMo Code's TUI plugin runtime has explicit UI contribution points, but Chovy's plugin surface stopped at hooks and `/plugins` metadata. Plugin authors could not add compact sidebar panels or expose low-risk TUI actions without modifying core commands.
+
+Status: fixed.
+
+Changed files:
+
+- `src/plugins/Plugin.mjs`
+- `src/tui/runtime/TUIPluginRuntime.mjs`
+- `src/tui/commands/TUICommandHandler.mjs`
+- `src/tui/CommandCatalog.mjs`
+- `src/tui/react/useChovyEngine.ts`
+- `src/tui/runtime/TUIPluginRuntime.test.mjs`
+- `src/tui/tui-runtime.test.mjs`
+
+### P1: Entrypoint help loaded the React bundle before returning
+
+`bin/tui.mjs --help` checked and imported the built React TUI bundle before parsing the help flag. In slower or sandboxed environments this made help output unnecessarily slow and could make the smoke test flaky. The help path now parses args and returns before dist build/import work.
+
+Status: fixed.
+
+Changed file:
+
+- `bin/tui.mjs`
+
+### P1: Startup keystrokes could be lost before React prompt readiness
+
+cc-haha captures early terminal input so fast typists do not lose prompt text typed while the app initializes. Chovy previously had no equivalent startup buffer. The entrypoint now captures interactive TTY input after help parsing, consumes it before rendering, and passes it as `initialInput` to the React prompt without auto-submitting.
+
+Status: fixed.
+
+Changed files:
+
+- `bin/tui.mjs`
+- `src/tui/runtime/TUIEarlyInput.mjs`
+- `src/tui/runtime/TUIEarlyInput.test.mjs`
+- `src/tui/react/index.tsx`
+- `src/tui/react/components/App.tsx`
+
+### P1: Shutdown cleanup was not idempotent or terminal-safe
+
+The entrypoint handled signals with direct `unmount()` plus `process.exit()`, and `TUIRuntime.close()` could stop midway if any cleanup step threw. The TUI now has a small shutdown helper that resets terminal modes synchronously, bounds stalled Ink unmount, handles unhandled rejections through the same path, and makes runtime close best-effort/idempotent.
+
+Status: fixed.
+
+Changed files:
+
+- `bin/tui.mjs`
+- `src/tui/runtime/TUIShutdown.mjs`
+- `src/tui/runtime/TUIShutdown.test.mjs`
+- `src/tui/runtime/TUIRuntime.mjs`
+- `src/tui/tui-runtime.test.mjs`
+
 ## Execution Plan
 
 Completed in this pass:
@@ -156,12 +228,18 @@ Completed in this pass:
 11. Add a wide-terminal sidebar slot model for runtime, context, tool activity, and future plugin sections.
 12. Expose sidebar set/append/clear methods through `ReactAppShim` and the bundled React TUI entrypoint.
 13. Fix semantic theme color access so React/Ink components can safely use theme colors at render time.
+14. Add a TUI-facing plugin runtime wrapper that converts plugin registry state into command output and sidebar state.
+15. Load plugin runtime status during React startup and degrade malformed plugins into warning state instead of crashing the TUI surface.
+16. Make `bin/tui.mjs --help` return before React bundle build/import work.
+17. Add plugin-owned TUI sidebar/action contributions with `/plugin actions` and `/plugin run <plugin.action>` command support.
+18. Capture early startup keystrokes and prefill the React prompt as non-submitted `initialInput`.
+19. Add terminal-safe, idempotent shutdown helpers and best-effort runtime close.
 
 Next recommended phases:
 
-1. Plugin runtime lifecycle: map plugin-owned panels/actions onto the new sidebar slot contract.
-2. Startup/shutdown hardening: adopt cc-haha-style early input capture and terminal cleanup audit.
-3. Performance pass: benchmark render frequency during long tool streams and compact high-volume message updates.
+1. Performance pass: benchmark render frequency during long tool streams and compact high-volume message updates.
+2. Plugin panel polish: add richer plugin-side rendering affordances only after the compact sidebar/action API proves stable.
+3. Full interactive smoke: run a manual TTY session with real provider credentials and exercise model/session/plugin flows.
 
 ## Implemented Code
 
@@ -182,6 +260,15 @@ The optimized code is in the working tree. Main implementation points:
 - `src/tui/react/components/SidebarPanel.tsx` renders a low-noise wide-terminal sidebar without changing narrow terminal behavior.
 - `src/tui/react/engineBridge.ts` exposes `setSidebarSections()`, `appendSidebarSection()`, and `clearSidebarSections()` for runtime/plugin use.
 - `src/tui/react/theme.ts` now gives semantic chalk theme entries a no-argument `.hex()` color contract for Ink rendering.
+- `src/tui/runtime/TUIPluginRuntime.mjs` wraps `PluginRegistry` with load/error summary, command rendering, and sidebar-section generation.
+- `src/plugins/Plugin.mjs` now preserves plugin-exported `tui` contributions alongside hook registration.
+- `src/tui/runtime/TUIPluginRuntime.mjs` normalizes plugin-owned sidebar sections and bounded action registrations.
+- `src/tui/commands/TUICommandHandler.mjs` reuses the runtime plugin summary for `/plugins`, lists `/plugin actions`, runs `/plugin run <plugin.action>`, and updates the React sidebar when available.
+- `src/tui/react/useChovyEngine.ts` loads plugin runtime state during startup and warns without taking down the TUI when plugin loading degrades.
+- `src/tui/runtime/TUIEarlyInput.mjs` captures startup keystrokes from interactive TTY stdin and feeds them into React as `initialInput`.
+- `src/tui/runtime/TUIShutdown.mjs` centralizes terminal reset, signal/exception shutdown, and bounded Ink unmount.
+- `src/tui/runtime/TUIRuntime.mjs` now closes resources once, continues after cleanup failures, and records close errors for inspection.
+- `bin/tui.mjs` now returns help before checking or importing the React bundle.
 - `src/tui/__tests__/react-autocomplete.test.mjs`, `src/tui/__tests__/react-bridge.test.mjs`, and `src/tui/tui-runtime.test.mjs` cover the new React input, bridge, runtime, and command contracts.
 
 ## Verification
@@ -195,11 +282,13 @@ Passed targeted verification:
 - `node --test src/tui/__tests__/react-autocomplete.test.mjs`
 - `node --test src/tui/__tests__/react-bridge.test.mjs`
 - `node --test src/tui/__tests__/react-sidebar.test.mjs`
+- `node --test src/tui/runtime/TUIEarlyInput.test.mjs src/tui/runtime/TUIShutdown.test.mjs`
+- `node --test src/tui/runtime/TUIPluginRuntime.test.mjs`
 - `node --test src/tui/tui-runtime.test.mjs`
 - `node --test src/tui/__tests__/visual.test.mjs src/tui/__tests__/defects.test.mjs`
 
 Passed full-suite verification:
 
-- `npm test`: 1671 tests, 1663 passed, 8 live tests skipped, 0 failed
-- `npm run verify`: all checks passed, including UTF-8, `.env.example`, package metadata, ESM constraints, TUI build, syntax checks, full tests, `npm audit`, provider smoke, install smoke, and pack contents
+- `node --test src/**/*.test.mjs`: 1684 tests, 1676 passed, 8 live tests skipped, 0 failed
+- `D:\Apps\node\npm.cmd run verify`: all checks passed, including UTF-8, `.env.example`, package metadata, ESM constraints, TUI build, syntax checks, full tests, `npm audit`, provider smoke, install smoke, and pack contents; package dry-run contains 363 files and no forbidden paths
 - `git diff --check`: passed; Git reported only Windows LF-to-CRLF working-copy warnings
