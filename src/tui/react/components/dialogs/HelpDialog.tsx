@@ -1,69 +1,113 @@
-// ============================================================
-// HelpDialog.tsx — /help 命令的交互式帮助面板
-//
-// 分组列出所有斜杠命令，可上下滚动浏览。
-// ============================================================
-
 import { Box, Text } from 'ink'
 import { getTheme } from '../../theme'
+// @ts-ignore .mjs modules are bundled by the TUI build.
+import { BUILTIN_COMMANDS, listCommandsByCategory } from '../../../CommandCatalog.mjs'
 
 interface HelpEntry {
   name: string
+  usage: string
   description: string
   category: string
+  keybind?: string
 }
 
-const CATEGORIES = ['Core', 'Model', 'Session', 'Workflow', 'Settings'] as const
+interface HelpGroup {
+  category: string
+  entries: HelpEntry[]
+}
 
-// 与 src/tui/CommandCatalog.mjs 的 BUILTIN_COMMANDS 对齐（精简版，运行时由桥接补全）
-const HELP_ENTRIES: HelpEntry[] = [
-  { name: 'help', description: 'Show available commands', category: 'Core' },
-  { name: 'clear', description: 'Clear current context', category: 'Core' },
-  { name: 'new', description: 'Start a new session', category: 'Core' },
-  { name: 'compact', description: 'Compact conversation context', category: 'Core' },
-  { name: 'exit', description: 'Exit the application', category: 'Core' },
-  { name: 'model', description: 'Change or view current model', category: 'Model' },
-  { name: 'models', description: 'List available models and providers', category: 'Model' },
-  { name: 'status', description: 'Show session status', category: 'Model' },
-  { name: 'save', description: 'Save current session', category: 'Session' },
-  { name: 'sessions', description: 'List sessions', category: 'Session' },
-  { name: 'resume', description: 'Resume a session by id', category: 'Session' },
-  { name: 'export', description: 'Export conversation as JSON', category: 'Session' },
-  { name: 'mode', description: 'Switch work mode', category: 'Workflow' },
-  { name: 'plan', description: 'Toggle plan mode', category: 'Workflow' },
-  { name: 'goal', description: 'Set a reactive goal condition', category: 'Workflow' },
-  { name: 'compose', description: 'Run compose pipeline', category: 'Workflow' },
-  { name: 'coordinator', description: 'Dispatch a worker', category: 'Workflow' },
-  { name: 'skill', description: 'List or run skills', category: 'Workflow' },
-  { name: 'memory', description: 'Show or write memories', category: 'Workflow' },
-  { name: 'recall', description: 'Recall relevant memories', category: 'Workflow' },
-  { name: 'permissions', description: 'Inspect permission mode and rules', category: 'Settings' },
-  { name: 'theme', description: 'Show terminal theme mode', category: 'Settings' },
-  { name: 'config', description: 'Show effective config', category: 'Settings' },
-]
+type HelpRow =
+  | { type: 'category'; key: string; label: string }
+  | { type: 'command'; key: string; entry: HelpEntry }
 
-export function HelpDialog() {
+function normalizeHelpEntry(command: any, category: string): HelpEntry {
+  const name = String(command?.name || '').trim()
+  return {
+    name,
+    usage: String(command?.usage || `/${name}`),
+    description: String(command?.description || ''),
+    category,
+    keybind: command?.keybind ? String(command.keybind) : undefined,
+  }
+}
+
+export function buildHelpGroups(commands: any[] = BUILTIN_COMMANDS): HelpGroup[] {
+  const groups = listCommandsByCategory(commands)
+  return Array.from(groups, ([category, entries]: [string, any[]]) => ({
+    category,
+    entries: entries.map((entry) => normalizeHelpEntry(entry, category)),
+  })).filter((group) => group.entries.length > 0)
+}
+
+export function flattenHelpRows(groups: HelpGroup[] = buildHelpGroups()): HelpRow[] {
+  const rows: HelpRow[] = []
+  for (const group of groups) {
+    rows.push({ type: 'category', key: `category:${group.category}`, label: group.category })
+    for (const entry of group.entries) rows.push({ type: 'command', key: `command:${entry.name}`, entry })
+  }
+  return rows
+}
+
+export function clampHelpScroll(offset: number, rowCount: number, viewportRows: number): number {
+  const maxOffset = Math.max(0, rowCount - Math.max(1, Math.floor(viewportRows || 1)))
+  const next = Math.floor(Number.isFinite(offset) ? offset : 0)
+  return Math.max(0, Math.min(maxOffset, next))
+}
+
+export function getVisibleHelpRows(rows: HelpRow[], offset = 0, viewportRows = 18) {
+  const limit = Math.max(1, Math.floor(viewportRows || 1))
+  const start = clampHelpScroll(offset, rows.length, limit)
+  const end = Math.min(rows.length, start + limit)
+  return {
+    rows: rows.slice(start, end),
+    start,
+    end,
+    total: rows.length,
+    hasPrevious: start > 0,
+    hasNext: end < rows.length,
+  }
+}
+
+export function HelpDialog({
+  width = 92,
+  maxRows = 18,
+  scrollOffset = 0,
+  groups = buildHelpGroups(),
+}: {
+  width?: number
+  maxRows?: number
+  scrollOffset?: number
+  groups?: HelpGroup[]
+}) {
   const t = getTheme()
-  const grouped = CATEGORIES.map((cat) => ({
-    cat,
-    entries: HELP_ENTRIES.filter((e) => e.category === cat),
-  })).filter((g) => g.entries.length > 0)
+  const page = getVisibleHelpRows(flattenHelpRows(groups), scrollOffset, maxRows)
+  const panelWidth = Math.max(58, Math.min(width - 2, 112))
+  const commandWidth = panelWidth >= 96 ? 34 : 28
+  const keybindWidth = panelWidth >= 96 ? 13 : 0
 
   return (
-    <Box flexDirection="column" borderStyle="round" borderColor={t.brand.hex()} paddingX={2} paddingY={1}>
+    <Box flexDirection="column" width={panelWidth} borderStyle="round" borderColor={t.brand.hex()} paddingX={2} paddingY={1}>
       <Text color={t.brand.hex()} bold>Chovy Code Commands</Text>
-      <Text color={t.muted.hex()}>Use /command [args]. Enter to send, ! for shell, @file to attach.</Text>
-      {grouped.map((g) => (
-        <Box key={g.cat} flexDirection="column" marginTop={1}>
-          <Text color={t.info.hex()} bold>{g.cat}</Text>
-          {g.entries.map((e) => (
-            <Text key={e.name}>
-              <Text color={t.brand.hex()}>/{e.name.padEnd(14)}</Text>
-              <Text color={t.dim.hex()}>{e.description}</Text>
-            </Text>
-          ))}
-        </Box>
+      <Text color={t.muted.hex()}>Full runtime catalog | ! shell | @file</Text>
+      {page.rows.map((row) => (
+        row.type === 'category' ? (
+          <Text key={row.key} color={t.info.hex()} bold>{row.label}</Text>
+        ) : (
+          <Text key={row.key}>
+            <Text color={t.brand.hex()}>{row.entry.usage.padEnd(commandWidth)}</Text>
+            {keybindWidth ? (
+              <Text color={t.warning.hex()}>{(row.entry.keybind || '').padEnd(keybindWidth)}</Text>
+            ) : null}
+            <Text color={t.dim.hex()}>{row.entry.description}</Text>
+          </Text>
+        )
       ))}
+      <Text color={t.muted.hex()}>
+        {page.total ? `${page.start + 1}-${page.end} / ${page.total}` : 'No commands'}
+        {page.hasPrevious ? '  Up/PgUp' : ''}
+        {page.hasNext ? '  Down/PgDn' : ''}
+        {'  Esc/q close'}
+      </Text>
     </Box>
   )
 }

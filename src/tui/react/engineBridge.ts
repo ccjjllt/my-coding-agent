@@ -58,6 +58,10 @@ const emptySuggestion: Suggestion = {
   trigger: null,
 }
 
+const scheduleMicrotask = typeof queueMicrotask === 'function'
+  ? queueMicrotask
+  : (fn: () => void) => { void Promise.resolve().then(fn) }
+
 function normalizeSidebarSection(section: any): SidebarSection | null {
   if (!section || typeof section !== 'object') return null
   const id = String(section.id || section.title || '').trim()
@@ -106,6 +110,8 @@ export class ReactAppShim extends EventEmitter {
   private _toolSeq = 0
   private _msgSeq = 0
   private _dialogSeq = 0
+  private _changeQueued = false
+  private _changeVersion = 0
   pendingDialog: DialogRequest | null = null
   dialogQueue: DialogRequest[] = []
 
@@ -171,7 +177,19 @@ export class ReactAppShim extends EventEmitter {
   }
 
   private _emit() {
+    this._changeQueued = false
+    this._changeVersion++
     this.emit('change', this.getState())
+  }
+
+  private _emitSoon() {
+    if (this._changeQueued) return
+    this._changeQueued = true
+    const version = this._changeVersion
+    scheduleMicrotask(() => {
+      if (!this._changeQueued || this._changeVersion !== version) return
+      this._emit()
+    })
   }
 
   // ---- TUIRuntime 调用的方法（与旧 TUIApp 方法名逐一对齐）----
@@ -215,13 +233,13 @@ export class ReactAppShim extends EventEmitter {
   appendAssistantDelta(text?: string) {
     this.liveAssistant += text || ''
     this.metrics.lastEvent = 'Streaming response'
-    this._emit()
+    this._emitSoon()
   }
 
   /** D5：流式思考块（推理）累积。 */
   appendThinkingDelta(text?: string) {
     this.liveThinking += text || ''
-    this._emit()
+    this._emitSoon()
   }
 
   /** D5：思考块结束时，沉淀为一条 thinking 消息。 */
@@ -294,7 +312,7 @@ export class ReactAppShim extends EventEmitter {
 
   updateMetrics(patch: Partial<Metrics> = {}) {
     this.metrics = { ...this.metrics, ...patch }
-    this._emit()
+    this._emitSoon()
   }
 
   setSession(sessionId: string) {
@@ -382,6 +400,14 @@ export class ReactAppShim extends EventEmitter {
     this.liveThinking = ''
     this.scrollOffset = 0
     this._emit()
+  }
+
+  setScrollOffset(offset: number) {
+    const next = Math.max(0, Math.floor(Number.isFinite(offset) ? offset : 0))
+    if (next === this.scrollOffset) return this.scrollOffset
+    this.scrollOffset = next
+    this._emit()
+    return this.scrollOffset
   }
 
   appendPromptText(text: string, options: { submit?: boolean } = {}) {

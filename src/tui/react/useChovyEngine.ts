@@ -126,6 +126,8 @@ export interface EngineController {
   resolvePicker: (value: string | null) => void
   /** 退出。 */
   exit: () => void
+  /** 设置消息历史窗口滚动偏移。 */
+  setScrollOffset: (offset: number) => void
   dismissToast: (id: number) => void
 }
 
@@ -336,6 +338,10 @@ export function useChovyEngine(options: {
     app.emit('exit')
   }, [app])
 
+  const setScrollOffset = useCallback((offset: number) => {
+    app.setScrollOffset(offset)
+  }, [app])
+
   return useMemo(() => ({
     state,
     toasts,
@@ -345,6 +351,7 @@ export function useChovyEngine(options: {
     resolveDialog,
     resolvePicker,
     exit,
+    setScrollOffset,
     dismissToast,
-  }), [state, toasts, picker, submit, command, resolveDialog, resolvePicker, exit, dismissToast])
+  }), [state, toasts, picker, submit, command, resolveDialog, resolvePicker, exit, setScrollOffset, dismissToast])
 }

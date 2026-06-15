@@ -30,8 +30,11 @@ export function startTUI(options: RenderOptions) {
 }
 
 export { ChovyApp } from './components/App'
+export { HelpDialog, buildHelpGroups, clampHelpScroll, flattenHelpRows, getVisibleHelpRows } from './components/dialogs/HelpDialog'
 export { ReactAppShim } from './engineBridge'
 export { buildModelPickerOptions, buildSessionPickerOptions } from './useChovyEngine'
 export { acceptSuggestion, detectCommandTrigger, emptySuggestion, moveSuggestionSelection, resolveInputSuggestion } from './autocomplete'
+export { formatOmittedLines, normalizeDisplayLineLimit, sliceDisplayLines, splitDisplayLines } from './messageContent'
+export { buildTimelineItems, clampMessageScroll, getVisibleTimelineItems } from './messageWindow'
 export { buildBuiltinSidebarSections, formatCost, mergeSidebarSections, truncateSidebarValue } from './sidebar'
 export { defaultTheme, monoTheme, applyTheme, getTheme, listThemeNames } from './theme'

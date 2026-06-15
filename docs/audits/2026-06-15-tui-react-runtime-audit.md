@@ -211,6 +211,62 @@ Changed files:
 - `src/tui/runtime/TUIRuntime.mjs`
 - `src/tui/tui-runtime.test.mjs`
 
+### P1: Streaming updates rendered at token/event granularity
+
+`ReactAppShim` emitted a React `change` event on every assistant delta, thinking delta, and metrics update. During long model streams this could schedule one React render per small chunk, even though the UI only needs the latest accumulated live text and metrics within the same tick. The bridge now coalesces these high-frequency paths into one microtask-level change while keeping terminal assistant messages, dialogs, tool completions, theme changes, and sidebar updates immediate.
+
+Status: fixed.
+
+Changed files:
+
+- `src/tui/react/engineBridge.ts`
+- `src/tui/__tests__/react-bridge.test.mjs`
+
+### P1: React help panel used a static reduced command list
+
+`CommandCatalog.mjs` already exposed the full slash-command surface, but the React `/help` overlay carried a hand-written subset. This made shipped capabilities such as token usage, plugins, MCP, watcher, voice, LSP, and worktrees harder to discover from the primary ClaudeCode-style command surface. After switching to the full catalog, the panel also needed a bounded viewport so small terminals would not be flooded by all commands at once. The help panel now builds from the shared command catalog, paginates the flattened rows, and supports Up/Down/PageUp/PageDown/Home/End navigation while keeping command metadata, usage strings, categories, and keybind hints in one source of truth.
+
+Status: fixed.
+
+Changed files:
+
+- `src/tui/react/components/dialogs/HelpDialog.tsx`
+- `src/tui/react/components/App.tsx`
+- `src/tui/react/index.tsx`
+- `src/tui/__tests__/react-help.test.mjs`
+
+### P1: Message history relied on terminal scrollback instead of a TUI viewport
+
+`MessageList.tsx` rendered every message and left PageUp/PageDown to terminal scrollback. This made the React TUI grow without a stable message viewport, so the prompt, status line, dialogs, and sidebars could be pushed around by long sessions instead of behaving like a bounded ClaudeCode-style terminal app. The React path now flattens the message timeline into a bounded window, tracks scroll offset in the bridge state, and uses PageUp/PageDown to move through older/newer history while fresh messages return to the latest view.
+
+Status: fixed.
+
+Changed files:
+
+- `src/tui/react/messageWindow.ts`
+- `src/tui/react/components/MessageList.tsx`
+- `src/tui/react/components/App.tsx`
+- `src/tui/react/engineBridge.ts`
+- `src/tui/react/useChovyEngine.ts`
+- `src/tui/react/index.tsx`
+- `src/tui/__tests__/react-message-window.test.mjs`
+- `src/tui/__tests__/react-bridge.test.mjs`
+
+### P1: Single long messages could still overflow the bounded viewport
+
+After the message timeline became item-windowed, one very long assistant answer, thinking block, diff, or tool result could still render hundreds of lines inside a single visible item. That meant the terminal frame could still push the prompt and status line off-screen during long tool output or verbose model streaming. Message content now has a second line-level display budget, including live streaming blocks, and renders a compact omitted-lines marker when content exceeds the current terminal-sized budget.
+
+Status: fixed.
+
+Changed files:
+
+- `src/tui/react/messageContent.ts`
+- `src/tui/react/components/MessageRow.tsx`
+- `src/tui/react/components/MessageList.tsx`
+- `src/tui/react/components/App.tsx`
+- `src/tui/react/index.tsx`
+- `src/tui/__tests__/react-message-content.test.mjs`
+
 ## Execution Plan
 
 Completed in this pass:
@@ -234,12 +290,17 @@ Completed in this pass:
 17. Add plugin-owned TUI sidebar/action contributions with `/plugin actions` and `/plugin run <plugin.action>` command support.
 18. Capture early startup keystrokes and prefill the React prompt as non-submitted `initialInput`.
 19. Add terminal-safe, idempotent shutdown helpers and best-effort runtime close.
+20. Coalesce high-frequency streaming/metrics bridge updates to reduce React render pressure during long turns.
+21. Drive the React `/help` overlay from the shared slash-command catalog so every built-in capability is discoverable.
+22. Bound and paginate the React `/help` overlay so the full command catalog remains usable on small terminals.
+23. Add a bounded React message-history viewport with PageUp/PageDown scrolling instead of relying on terminal scrollback.
+24. Add per-message and live-stream line budgets so a single long content block cannot overflow the bounded TUI frame.
 
 Next recommended phases:
 
-1. Performance pass: benchmark render frequency during long tool streams and compact high-volume message updates.
+1. Full interactive smoke: run a manual TTY session with real provider credentials and exercise model/session/plugin flows.
 2. Plugin panel polish: add richer plugin-side rendering affordances only after the compact sidebar/action API proves stable.
-3. Full interactive smoke: run a manual TTY session with real provider credentials and exercise model/session/plugin flows.
+3. Deep performance trace: capture real terminal frame timing for long tool streams and optimize renderer hot spots beyond bridge event coalescing.
 
 ## Implemented Code
 
@@ -268,8 +329,13 @@ The optimized code is in the working tree. Main implementation points:
 - `src/tui/runtime/TUIEarlyInput.mjs` captures startup keystrokes from interactive TTY stdin and feeds them into React as `initialInput`.
 - `src/tui/runtime/TUIShutdown.mjs` centralizes terminal reset, signal/exception shutdown, and bounded Ink unmount.
 - `src/tui/runtime/TUIRuntime.mjs` now closes resources once, continues after cleanup failures, and records close errors for inspection.
+- `src/tui/react/engineBridge.ts` now batches assistant/thinking deltas and metrics updates into one bridge change per microtask.
+- `src/tui/react/components/dialogs/HelpDialog.tsx` now renders command groups from `CommandCatalog.mjs` instead of a static reduced list and slices them into a scrollable viewport.
+- `src/tui/react/messageWindow.ts` and `src/tui/react/components/MessageList.tsx` now bound the visible conversation timeline and expose older/newer markers for PgUp/PgDn history navigation.
+- `src/tui/react/messageContent.ts` centralizes newline normalization, display-line budgeting, and omitted-line marker formatting.
+- `src/tui/react/components/MessageRow.tsx` and `src/tui/react/components/MessageList.tsx` now cap plain text, markdown, diff, thinking, tool, and live-stream blocks with the same line-budget contract.
 - `bin/tui.mjs` now returns help before checking or importing the React bundle.
-- `src/tui/__tests__/react-autocomplete.test.mjs`, `src/tui/__tests__/react-bridge.test.mjs`, and `src/tui/tui-runtime.test.mjs` cover the new React input, bridge, runtime, and command contracts.
+- `src/tui/__tests__/react-autocomplete.test.mjs`, `src/tui/__tests__/react-bridge.test.mjs`, `src/tui/__tests__/react-help.test.mjs`, `src/tui/__tests__/react-message-content.test.mjs`, `src/tui/__tests__/react-message-window.test.mjs`, and `src/tui/tui-runtime.test.mjs` cover the new React input, bridge, help catalog, message content/window budgets, runtime, and command contracts.
 
 ## Verification
 
@@ -281,6 +347,9 @@ Passed targeted verification:
 - `node --check src/tui/commands/TUICommandHandler.mjs`
 - `node --test src/tui/__tests__/react-autocomplete.test.mjs`
 - `node --test src/tui/__tests__/react-bridge.test.mjs`
+- `node --test src/tui/__tests__/react-help.test.mjs`
+- `node --test src/tui/__tests__/react-message-content.test.mjs`
+- `node --test src/tui/__tests__/react-message-window.test.mjs`
 - `node --test src/tui/__tests__/react-sidebar.test.mjs`
 - `node --test src/tui/runtime/TUIEarlyInput.test.mjs src/tui/runtime/TUIShutdown.test.mjs`
 - `node --test src/tui/runtime/TUIPluginRuntime.test.mjs`
@@ -289,6 +358,6 @@ Passed targeted verification:
 
 Passed full-suite verification:
 
-- `node --test src/**/*.test.mjs`: 1684 tests, 1676 passed, 8 live tests skipped, 0 failed
-- `D:\Apps\node\npm.cmd run verify`: all checks passed, including UTF-8, `.env.example`, package metadata, ESM constraints, TUI build, syntax checks, full tests, `npm audit`, provider smoke, install smoke, and pack contents; package dry-run contains 363 files and no forbidden paths
+- `node --test src/**/*.test.mjs`: 1698 tests, 1690 passed, 8 live tests skipped, 0 failed
+- `D:\Apps\node\npm.cmd run verify`: all checks passed, including UTF-8, `.env.example`, package metadata, ESM constraints, TUI build, syntax checks, full tests, `npm audit`, provider smoke, install smoke, and pack contents; package dry-run contains 365 files and no forbidden paths
 - `git diff --check`: passed; Git reported only Windows LF-to-CRLF working-copy warnings

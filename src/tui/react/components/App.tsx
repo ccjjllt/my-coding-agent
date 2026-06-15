@@ -5,7 +5,7 @@
 // 键盘优先级：Dialog > Suggestions > 全局快捷键 > 输入框。
 // ============================================================
 
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Box, useApp, useInput, useStdout } from 'ink'
 import { useChovyEngine } from '../useChovyEngine'
 import { getTheme, listThemeNames } from '../theme'
@@ -19,13 +19,14 @@ import { Header } from './Header'
 import { Mascot } from './Mascot'
 import { SuggestionList } from './SuggestionList'
 import { SidebarPanel } from './SidebarPanel'
-import { HelpDialog } from './dialogs/HelpDialog'
+import { HelpDialog, buildHelpGroups, clampHelpScroll, flattenHelpRows } from './dialogs/HelpDialog'
 import { ThemeDialog } from './dialogs/ThemeDialog'
 import { ModelDialog } from './dialogs/ModelDialog'
 import { SessionListDialog } from './dialogs/SessionListDialog'
 import { useInputState } from '../hooks/useInputState'
 import { acceptSuggestion, emptySuggestion, moveSuggestionSelection, resolveInputSuggestion } from '../autocomplete'
 import { buildBuiltinSidebarSections, mergeSidebarSections } from '../sidebar'
+import { clampMessageScroll } from '../messageWindow'
 
 function pickerOptionValue(picker: { kind: string; options?: any[] } | null, index: number) {
   if (!picker) return null
@@ -69,14 +70,22 @@ export function ChovyApp(props: {
   const app = useApp()
   const { stdout } = useStdout()
   const width = Math.max(60, stdout.columns || 100)
+  const height = Math.max(20, stdout.rows || 32)
 
   const dialogNavRef = useRef<ReturnType<typeof createDialogNavigator> | null>(null)
   const autocompleteRef = useRef<{ slash: any; fileRef: any }>({ slash: null, fileRef: null })
   const suggestionSeqRef = useRef(0)
   // Phase 4b：交互式选择器内部选择索引
   const [pickerIndex, setPickerIndex] = useState(0)
+  const [helpScroll, setHelpScroll] = useState(0)
   const [autocompleteReady, setAutocompleteReady] = useState(false)
   const [suggestion, setSuggestion] = useState(emptySuggestion)
+  const helpGroups = useMemo(() => buildHelpGroups(), [])
+  const helpRowCount = useMemo(() => flattenHelpRows(helpGroups).length, [helpGroups])
+  const helpViewportRows = Math.max(8, Math.min(28, height - 11))
+  const messageViewportItems = Math.max(5, Math.min(24, height - 13))
+  const messageContentLines = Math.max(6, Math.min(24, height - 14))
+  const timelineItemCount = state.messages.length + (state.liveThinking ? 1 : 0) + (state.liveAssistant ? 1 : 0)
 
   useEffect(() => {
     let cancelled = false
@@ -115,6 +124,7 @@ export function ChovyApp(props: {
   useEffect(() => {
     if (!picker) {
       setPickerIndex(0)
+      setHelpScroll(0)
       return
     }
     if (picker.kind === 'theme') {
@@ -130,8 +140,17 @@ export function ChovyApp(props: {
     // 0. 交互式选择器（model/theme/session）优先（最高优先级模态）
     if (picker) {
       if (picker.kind === 'help') {
-        // help 是纯展示，任意键关闭
+        const scrollHelp = (delta: number) => {
+          setHelpScroll((current) => clampHelpScroll(current + delta, helpRowCount, helpViewportRows))
+        }
+        const keyName = String(key.name || '').toLowerCase()
         if (key.return || key.name === 'escape' || input === 'q') engine.resolvePicker(null)
+        else if (key.upArrow || keyName === 'up') scrollHelp(-1)
+        else if (key.downArrow || keyName === 'down') scrollHelp(1)
+        else if ((key as any).pageUp || keyName === 'pageup') scrollHelp(-helpViewportRows)
+        else if ((key as any).pageDown || keyName === 'pagedown' || input === ' ') scrollHelp(helpViewportRows)
+        else if (keyName === 'home') setHelpScroll(0)
+        else if (keyName === 'end') setHelpScroll(clampHelpScroll(helpRowCount, helpRowCount, helpViewportRows))
         return
       }
       if (key.name === 'escape') { setPickerIndex(0); engine.resolvePicker(null); return }
@@ -178,6 +197,16 @@ export function ChovyApp(props: {
         setSuggestion(emptySuggestion)
         return
       }
+    }
+
+    const keyName = String(key.name || '').toLowerCase()
+    if ((key as any).pageUp || keyName === 'pageup') {
+      engine.setScrollOffset(clampMessageScroll(state.scrollOffset + messageViewportItems, timelineItemCount, messageViewportItems))
+      return
+    }
+    if ((key as any).pageDown || keyName === 'pagedown') {
+      engine.setScrollOffset(clampMessageScroll(state.scrollOffset - messageViewportItems, timelineItemCount, messageViewportItems))
+      return
     }
 
     // 2. Ctrl+C / Ctrl+D 退出
@@ -254,6 +283,9 @@ export function ChovyApp(props: {
         liveAssistant={state.liveAssistant}
         liveThinking={state.liveThinking}
         width={mainWidth}
+        maxItems={messageViewportItems}
+        maxContentLines={messageContentLines}
+        scrollOffset={state.scrollOffset}
       />
 
       {/* Toasts */}
@@ -262,7 +294,14 @@ export function ChovyApp(props: {
       {/* Phase 4b：交互式选择器（model/theme/session/help）—— 模态覆盖层 */}
       {picker ? (
         <Box marginTop={1}>
-          {picker.kind === 'help' ? <HelpDialog /> : null}
+          {picker.kind === 'help' ? (
+            <HelpDialog
+              width={mainWidth}
+              maxRows={helpViewportRows}
+              scrollOffset={helpScroll}
+              groups={helpGroups}
+            />
+          ) : null}
           {picker.kind === 'theme' ? (
             <ThemeDialog
               currentTheme={state.theme || 'terminal'}

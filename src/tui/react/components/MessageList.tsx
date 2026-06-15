@@ -3,63 +3,88 @@
 // ============================================================
 
 import { Box, Text } from 'ink'
-import { useEffect, useRef } from 'react'
 import type { UIMessage } from '../types'
 import { getTheme } from '../theme'
 import { MessageRow } from './MessageRow'
+import { buildTimelineItems, getVisibleTimelineItems } from '../messageWindow'
+import { formatOmittedLines, sliceDisplayLines, splitDisplayLines } from '../messageContent'
 
 export function MessageList({
   messages,
   liveAssistant,
   liveThinking,
   width,
+  maxItems = 18,
+  maxContentLines = 40,
+  scrollOffset = 0,
 }: {
   messages: UIMessage[]
   liveAssistant: string
   liveThinking: string
   width: number
+  maxItems?: number
+  maxContentLines?: number
+  scrollOffset?: number
 }) {
   const t = getTheme()
-  const endRef = useRef<HTMLBoxElement>(null)
-  useEffect(() => {
-    // Ink 无 DOM scroll，这里仅占位；实际滚动由终端回卷处理。
-  }, [messages.length, liveAssistant, liveThinking])
+  const page = getVisibleTimelineItems(
+    buildTimelineItems(messages, liveThinking, liveAssistant),
+    scrollOffset,
+    maxItems,
+  )
 
   return (
     <Box flexDirection="column">
-      {messages.map((m) => (
-        <MessageRow key={m.id} message={m} width={width} />
-      ))}
-      {liveThinking ? (
-        <ThinkingLive text={liveThinking} />
+      {page.hasPrevious ? (
+        <Text color={t.dim.hex()} dim>{`-- ${page.start} older item(s), PgUp to scroll --`}</Text>
       ) : null}
-      {liveAssistant ? (
-        <AssistantLive text={liveAssistant} model={null} />
+      {page.items.map((item) => (
+        item.type === 'message' ? (
+          <MessageRow key={item.key} message={item.message} width={width} maxContentLines={maxContentLines} />
+        ) : item.type === 'thinking' ? (
+          <ThinkingLive key={item.key} text={item.text} maxLines={maxContentLines} />
+        ) : (
+          <AssistantLive key={item.key} text={item.text} model={null} maxLines={maxContentLines} />
+        )
+      ))}
+      {page.hasNext ? (
+        <Text color={t.dim.hex()} dim>{`-- ${page.total - page.end} newer item(s), PgDn to return --`}</Text>
       ) : null}
     </Box>
   )
 }
 
-function ThinkingLive({ text }: { text: string }) {
+function LiveOmittedLine({ count, indent = '' }: { count: number; indent?: string }) {
   const t = getTheme()
+  const text = formatOmittedLines(count)
+  if (!text) return null
+  return <Text color={t.dim.hex()} dim>{indent}{text}</Text>
+}
+
+function ThinkingLive({ text, maxLines }: { text: string; maxLines: number }) {
+  const t = getTheme()
+  const sliced = sliceDisplayLines(splitDisplayLines(text), maxLines)
   return (
     <Box flexDirection="column" marginTop={1}>
       <Text color={t.info.hex()} dim>{'✻ Thinking'}</Text>
-      {text.split('\n').map((line, i) => (
+      {sliced.lines.map((line, i) => (
         <Text key={i} color={t.dim.hex()} italic dim>{line}</Text>
       ))}
+      <LiveOmittedLine count={sliced.omitted} />
     </Box>
   )
 }
 
-function AssistantLive({ text, model }: { text: string; model: string | null }) {
+function AssistantLive({ text, model, maxLines }: { text: string; model: string | null; maxLines: number }) {
   const t = getTheme()
+  const sliced = sliceDisplayLines(splitDisplayLines(text), maxLines)
   return (
     <Box flexDirection="column" marginTop={1}>
       <Text>{t.assistant('◂ Chovy')}</Text>
-      {text.split('\n').map((line, i) => (
+      {sliced.lines.map((line, i) => (
         <Text key={i} color={t.text.hex()}>{'  '}{line}</Text>
       ))}
+      <LiveOmittedLine count={sliced.omitted} indent="  " />
     </Box>
   )
 }

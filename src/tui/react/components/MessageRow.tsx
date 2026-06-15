@@ -13,9 +13,18 @@ import { Box, Text } from 'ink'
 import type { UIMessage } from '../types'
 import { getTheme } from '../theme'
 import { renderMarkdownLines } from '../markdown'
+import { formatOmittedLines, sliceDisplayLines, splitDisplayLines } from '../messageContent'
 import { TodoMessage, looksLikeTodos } from './TodoMessage'
 
-export function MessageRow({ message, width }: { message: UIMessage; width: number }) {
+export function MessageRow({
+  message,
+  width,
+  maxContentLines = 40,
+}: {
+  message: UIMessage
+  width: number
+  maxContentLines?: number
+}) {
   const t = getTheme()
   const isUser = message.role === 'user'
   const isSystem = message.role === 'system'
@@ -39,17 +48,17 @@ export function MessageRow({ message, width }: { message: UIMessage; width: numb
 
       {/* 内容区：按 kind 分发 */}
       {message.kind === 'diff' ? (
-        <DiffContent text={message.content} />
+        <DiffContent text={message.content} maxLines={maxContentLines} />
       ) : message.kind === 'thinking' ? (
-        <ThinkingContent text={message.content} />
+        <ThinkingContent text={message.content} maxLines={maxContentLines} />
       ) : message.kind === 'tool' && looksLikeTodos(message.content) ? (
         <TodoMessage content={message.content} />
       ) : message.kind === 'tool' ? (
-        <ToolContent text={message.content} />
+        <ToolContent text={message.content} maxLines={maxContentLines} />
       ) : isUser || isSystem ? (
-        <PlainTextContent text={message.content} indent />
+        <PlainTextContent text={message.content} indent maxLines={maxContentLines} />
       ) : (
-        <MarkdownContent text={message.content} />
+        <MarkdownContent text={message.content} maxLines={maxContentLines} />
       )}
 
       {/* 元信息：model · tokens */}
@@ -63,66 +72,82 @@ export function MessageRow({ message, width }: { message: UIMessage; width: numb
 }
 
 /** 普通文本（用户/系统），缩进显示。 */
-function PlainTextContent({ text, indent }: { text: string; indent?: boolean }) {
+function OmittedLine({ count, indent = '' }: { count: number; indent?: string }) {
+  const t = getTheme()
+  const text = formatOmittedLines(count)
+  if (!text) return null
+  return <Text color={t.dim.hex()} dim>{indent}{text}</Text>
+}
+
+function PlainTextContent({ text, indent, maxLines }: { text: string; indent?: boolean; maxLines: number }) {
   const t = getTheme()
   const pad = indent ? '  ' : ''
+  const sliced = sliceDisplayLines(splitDisplayLines(text), maxLines)
   return (
     <Box flexDirection="column">
-      {text.split('\n').map((line, i) => (
+      {sliced.lines.map((line, i) => (
         <Text key={i} color={t.text.hex()}>{pad}{line}</Text>
       ))}
+      <OmittedLine count={sliced.omitted} indent={pad} />
     </Box>
   )
 }
 
 /** 助手 markdown 内容。 */
-function MarkdownContent({ text }: { text: string }) {
-  const lines = renderMarkdownLines(text)
+function MarkdownContent({ text, maxLines }: { text: string; maxLines: number }) {
+  const sliced = sliceDisplayLines(renderMarkdownLines(text), maxLines)
   return (
     <Box flexDirection="column">
-      {lines.map((line, i) => (
+      {sliced.lines.map((line, i) => (
         <Text key={i}>{line}</Text>
       ))}
+      <OmittedLine count={sliced.omitted} />
     </Box>
   )
 }
 
 /** 彩色 diff（U1：编辑类工具）。 */
-function DiffContent({ text }: { text: string }) {
+function DiffContent({ text, maxLines }: { text: string; maxLines: number }) {
   const t = getTheme()
+  const sliced = sliceDisplayLines(splitDisplayLines(text), maxLines)
   return (
     <Box flexDirection="column">
-      {text.split('\n').map((line, i) => {
+      {sliced.lines.map((line, i) => {
         if (line.startsWith('@@')) return <Text key={i} color={t.dim.hex()} bold>{'  '}{line}</Text>
         if (line.startsWith('+')) return <Text key={i} color={t.success.hex()}>{'  '}{line}</Text>
         if (line.startsWith('-')) return <Text key={i} color={t.danger.hex()}>{'  '}{line}</Text>
         return <Text key={i} color={t.dim.hex()}>{'  '}{line}</Text>
       })}
+      <OmittedLine count={sliced.omitted} indent="  " />
     </Box>
   )
 }
 
 /** 思考/推理块（D5）：dim 斜体风，与正文区分。 */
-function ThinkingContent({ text }: { text: string }) {
+function ThinkingContent({ text, maxLines }: { text: string; maxLines: number }) {
   const t = getTheme()
+  const sliced = sliceDisplayLines(splitDisplayLines(text), maxLines)
   return (
     <Box flexDirection="column" marginY={0}>
       <Text color={t.info.hex()} dim>{'  '}✻ Thinking</Text>
-      {text.split('\n').map((line, i) => (
+      {sliced.lines.map((line, i) => (
         <Text key={i} color={t.dim.hex()} italic dim>{'  '}{line}</Text>
       ))}
+      <OmittedLine count={sliced.omitted} indent="  " />
     </Box>
   )
 }
 
 /** 工具结果（U2：等宽框，已是预格式化文本）。 */
-function ToolContent({ text }: { text: string }) {
+function ToolContent({ text, maxLines }: { text: string; maxLines: number }) {
   const t = getTheme()
+  const sliced = sliceDisplayLines(splitDisplayLines(text), maxLines)
   return (
     <Box flexDirection="column">
-      {text.split('\n').map((line, i) => (
+      {sliced.lines.map((line, i) => (
         <Text key={i} color={t.text.hex()}>{'  '}{line}</Text>
       ))}
+      <OmittedLine count={sliced.omitted} indent="  " />
     </Box>
   )
 }

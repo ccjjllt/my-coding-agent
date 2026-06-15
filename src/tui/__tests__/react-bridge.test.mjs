@@ -44,6 +44,46 @@ describe('React TUI bridge contract', { skip: !distOk }, () => {
     assert.equal(app.metrics.lastEvent, 'Prompt appended and submitted')
   })
 
+  it('coalesces high-frequency streaming updates into one bridge change', async () => {
+    const app = makeShim()
+    const changes = []
+    app.on('change', state => changes.push(state))
+
+    app.appendAssistantDelta('hel')
+    app.appendAssistantDelta('lo')
+    app.appendThinkingDelta('thinking')
+    app.updateMetrics({ tokens: 42 })
+
+    assert.equal(app.getState().liveAssistant, 'hello')
+    assert.equal(app.getState().liveThinking, 'thinking')
+    assert.equal(app.getState().metrics.tokens, 42)
+    assert.equal(changes.length, 0)
+
+    await Promise.resolve()
+
+    assert.equal(changes.length, 1)
+    assert.equal(changes[0].liveAssistant, 'hello')
+    assert.equal(changes[0].liveThinking, 'thinking')
+    assert.equal(changes[0].metrics.tokens, 42)
+  })
+
+  it('flushes terminal assistant messages immediately without duplicate queued renders', async () => {
+    const app = makeShim()
+    const changes = []
+    app.on('change', state => changes.push(state))
+
+    app.appendAssistantDelta('done')
+    app.finishAssistantMessage()
+
+    assert.equal(changes.length, 1)
+    assert.equal(changes[0].liveAssistant, '')
+    assert.equal(changes[0].messages.at(-1).content, 'done')
+
+    await Promise.resolve()
+
+    assert.equal(changes.length, 1)
+  })
+
   it('applies themes through the same return-value contract used by slash commands', () => {
     const app = makeShim()
 
@@ -65,6 +105,19 @@ describe('React TUI bridge contract', { skip: !distOk }, () => {
 
     app.clearSidebarSections()
     assert.deepEqual(app.getState().sidebarSections, [])
+  })
+
+  it('tracks message scroll offset and resets it for fresh messages', () => {
+    const app = makeShim()
+
+    assert.equal(app.setScrollOffset(3), 3)
+    assert.equal(app.getState().scrollOffset, 3)
+
+    app.addMessage('assistant', 'older message', { keepScroll: true })
+    assert.equal(app.getState().scrollOffset, 3)
+
+    app.addMessage('assistant', 'new message')
+    assert.equal(app.getState().scrollOffset, 0)
   })
 
   it('builds explicit model picker values from the provider registry', () => {
