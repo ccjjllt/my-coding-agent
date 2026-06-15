@@ -9,6 +9,14 @@ import { homedir } from 'os'
 import { readFile, mkdir } from 'fs/promises'
 import { atomicWriteFile } from '../memory/atomicWrite.mjs'
 import { existsSync } from 'fs'
+import {
+  cleanupToolResultArtifactsSync,
+  copyToolResultSessionArtifactsSync,
+  exportToolResultSessionArtifacts,
+  importToolResultSessionArtifacts,
+  removeToolResultSessionArtifactsSync,
+  rewriteToolResultSessionReferences,
+} from '../services/tool-result-storage.mjs'
 
 /**
  * 榛樿鏁版嵁鐩綍
@@ -38,6 +46,21 @@ function validateSessionImportData(data) {
   for (const key of ['fileHistory', 'todos', 'worktrees']) {
     if (data[key] !== undefined && !Array.isArray(data[key])) {
       throw new Error(`Session import data.${key} must be an array`)
+    }
+  }
+  if (data.toolResults !== undefined && data.toolResults !== null) {
+    assertPlainObject(data.toolResults, 'Session import data.toolResults')
+    if (!Array.isArray(data.toolResults.files)) {
+      throw new Error('Session import data.toolResults.files must be an array')
+    }
+    for (const [index, item] of data.toolResults.files.entries()) {
+      assertPlainObject(item, `Session import data.toolResults.files[${index}]`)
+      if (typeof item.path !== 'string' || item.path.length === 0) {
+        throw new Error(`Session import data.toolResults.files[${index}].path must be a non-empty string`)
+      }
+      if (typeof item.content !== 'string') {
+        throw new Error(`Session import data.toolResults.files[${index}].content must be a string`)
+      }
     }
   }
   for (const [index, item] of (data.fileHistory || []).entries()) {
@@ -119,6 +142,7 @@ export class SessionManager {
   constructor(options = {}) {
     this.dataDir = options.dataDir || DEFAULT_DATA_DIR
     this.cwd = options.cwd || process.cwd()
+    this.toolResultRetention = options.toolResultRetention || {}
     this.store = null
   }
 
@@ -128,6 +152,7 @@ export class SessionManager {
   init() {
     const dbPath = join(this.dataDir, 'data', 'sessions.db')
     this.store = new SessionStore(dbPath).init()
+    this.cleanupToolResultArtifacts(this.toolResultRetention)
     return this
   }
 
@@ -209,13 +234,23 @@ export class SessionManager {
             messageId: newMsg.id,
             sessionId: newSession.id,
             type: part.type,
-            data: part.data,
+            data: part.type === 'tool_result'
+              ? rewriteToolResultSessionReferences(part.data, this.cwd, sourceSessionId, newSession.id)
+              : part.data,
           })
         }
       }
 
       forkedId = newSession.id
     })
+
+    try {
+      copyToolResultSessionArtifactsSync(this.cwd, sourceSessionId, forkedId)
+    } catch (error) {
+      this.store.deleteSession(forkedId)
+      removeToolResultSessionArtifactsSync(this.cwd, forkedId)
+      throw error
+    }
 
     return this.store.getSession(forkedId)
   }
@@ -262,6 +297,15 @@ export class SessionManager {
    */
   deleteSession(sessionId) {
     this.store.deleteSession(sessionId)
+    removeToolResultSessionArtifactsSync(this.cwd, sessionId)
+  }
+
+  cleanupToolResultArtifacts(options = {}) {
+    return cleanupToolResultArtifactsSync(
+      this.cwd,
+      this.store.listSessionIds(),
+      options,
+    )
   }
 
   /**
@@ -366,6 +410,7 @@ export class SessionManager {
   async exportSession(sessionId) {
     const state = this.store.getSessionState(sessionId)
     if (!state) return null
+    const toolResults = await exportToolResultSessionArtifacts(this.cwd, sessionId)
     return {
       version: '1.0.0',
       exportedAt: new Date().toISOString(),
@@ -374,6 +419,7 @@ export class SessionManager {
       fileHistory: state.fileHistory,
       todos: state.todos,
       worktrees: state.worktrees,
+      ...(toolResults ? { toolResults } : {}),
     }
   }
 
@@ -411,10 +457,11 @@ export class SessionManager {
     return this.importSession(parseSessionImportJSON(content, filePath))
   }
 
-  _importValidatedSession(data) {
+  async _importValidatedSession(data) {
     validateSessionImportData(data)
 
     let importedId = null
+    const sourceSessionId = data.session.id || null
     this.store.transaction(() => {
       const metadata = {
         ...(data.session.metadata || {}),
@@ -454,7 +501,9 @@ export class SessionManager {
             messageId: newMsg.id,
             sessionId: newSession.id,
             type: part.type,
-            data: part.data ?? {},
+            data: part.type === 'tool_result'
+              ? rewriteToolResultSessionReferences(part.data ?? {}, this.cwd, sourceSessionId, newSession.id)
+              : part.data ?? {},
           })
         }
       }
@@ -491,6 +540,14 @@ export class SessionManager {
         })
       }
     })
+
+    try {
+      await importToolResultSessionArtifacts(this.cwd, importedId, data.toolResults, sourceSessionId)
+    } catch (error) {
+      this.store.deleteSession(importedId)
+      removeToolResultSessionArtifactsSync(this.cwd, importedId)
+      throw error
+    }
 
     return this.store.getSession(importedId)
   }

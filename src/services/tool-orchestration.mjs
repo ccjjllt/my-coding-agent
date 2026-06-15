@@ -4,8 +4,12 @@
 
 import { createToolResultMessage } from '../types/messages.mjs'
 import { assertSafeToolName, assertSafeToolUseId } from '../utils/extensionNames.mjs'
+import { truncateUtf8 } from '../utils/utf8slice.mjs'
+import { persistLargeToolResult } from './tool-result-storage.mjs'
 
 const DEFAULT_MAX_CONCURRENT_READ_TOOLS = 8
+const DEFAULT_MAX_TOOL_RESULT_BATCH_CHARS = 200_000
+const MAX_TOOL_RESULT_BATCH_CHARS = 2_000_000
 
 function assertSafeToolUseBlock(block, index) {
   const label = `Tool use block ${index}`
@@ -33,6 +37,68 @@ function getReadConcurrencyLimit(context = {}) {
   const parsed = Number(raw ?? DEFAULT_MAX_CONCURRENT_READ_TOOLS)
   if (!Number.isFinite(parsed) || parsed <= 0) return DEFAULT_MAX_CONCURRENT_READ_TOOLS
   return Math.max(1, Math.min(32, Math.floor(parsed)))
+}
+
+function getToolResultBatchCharLimit(context = {}) {
+  const raw = context.maxToolResultBatchChars
+    ?? context.runtimeConfig?.tools?.maxToolResultBatchChars
+    ?? process.env.CHOVY_MAX_TOOL_RESULT_BATCH_CHARS
+  const parsed = Number(raw ?? DEFAULT_MAX_TOOL_RESULT_BATCH_CHARS)
+  if (!Number.isFinite(parsed) || parsed <= 0) return DEFAULT_MAX_TOOL_RESULT_BATCH_CHARS
+  return Math.max(1, Math.min(MAX_TOOL_RESULT_BATCH_CHARS, Math.floor(parsed)))
+}
+
+function createToolResultBudget(context = {}) {
+  return {
+    limit: getToolResultBatchCharLimit(context),
+    used: 0,
+  }
+}
+
+function getToolResultBlock(result) {
+  return result?.message?.content?.[0]
+}
+
+function applyToolResultBatchBudget(result, budget) {
+  const block = getToolResultBlock(result)
+  if (!block || !budget) return result
+
+  const content = typeof block.content === 'string'
+    ? block.content
+    : (JSON.stringify(block.content) ?? String(block.content ?? ''))
+  const originalChars = content.length
+  const remaining = budget.limit - budget.used
+
+  if (originalChars <= Math.max(0, remaining)) {
+    block.content = content
+    budget.used += originalChars
+    return result
+  }
+
+  const suffix = `\n\n[Tool result truncated by batch budget: original ${originalChars} chars, limit ${budget.limit} chars.]`
+  let nextContent
+  if (remaining > suffix.length) {
+    nextContent = truncateUtf8(content, remaining - suffix.length, suffix)
+  } else {
+    nextContent = `[Tool result omitted by batch budget: original ${originalChars} chars, limit ${budget.limit} chars already reached.]`
+  }
+
+  block.content = nextContent
+  result.metadata = {
+    ...(result.metadata || {}),
+    truncatedByBatchBudget: true,
+    originalChars: result.metadata?.originalChars ?? originalChars,
+    batchOriginalChars: originalChars,
+    resultChars: nextContent.length,
+    batchBudgetChars: budget.limit,
+  }
+  budget.used += nextContent.length
+  return result
+}
+
+async function prepareToolResult(result, context, budget) {
+  const persisted = await persistLargeToolResult(result, context)
+  return applyToolResultBatchBudget(persisted, budget)
 }
 
 function isReadOnlyCall(tool, input) {
@@ -168,6 +234,7 @@ function partitionToolCalls(toolUseBlocks, tools) {
 export async function* runTools(toolUseBlocks, tools, context, permissionCtx) {
   assertSafeToolUseBlocks(toolUseBlocks)
   const batches = partitionToolCalls(toolUseBlocks, tools)
+  const resultBudget = createToolResultBudget(context)
 
   for (const batch of batches) {
     if (context.signal?.aborted) {
@@ -198,7 +265,7 @@ export async function* runTools(toolUseBlocks, tools, context, permissionCtx) {
           yield { type: 'aborted', data: { reason: context.signal?.reason?.message || 'aborted' } }
           return
         }
-        yield { type: 'tool_result', data: result }
+        yield { type: 'tool_result', data: await prepareToolResult(result, context, resultBudget) }
       }
     } else {
       // 串行执行写入工具
@@ -214,17 +281,17 @@ export async function* runTools(toolUseBlocks, tools, context, permissionCtx) {
         if (!tool) {
           yield {
             type: 'tool_result',
-            data: {
+            data: await prepareToolResult({
               block,
               message: createToolResultMessage(block.id, `Unknown tool: ${block.name}`, true),
-            },
+            }, context, resultBudget),
           }
           continue
         }
 
         const result = await executeSingleTool(tool, block.input, context, permissionCtx)
         result.message.content[0].tool_use_id = block.id
-        yield { type: 'tool_result', data: { block, ...result } }
+        yield { type: 'tool_result', data: await prepareToolResult({ block, ...result }, context, resultBudget) }
       }
     }
   }

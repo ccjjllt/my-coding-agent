@@ -343,6 +343,28 @@ describe('QueryEngine maintenance hooks', () => {
     assert.equal(event.data.sessionId, sessionId)
   })
 
+  it('publishes history persistence errors during close without throwing', async () => {
+    const engine = makeEngine({ sessionId: 'ses-history-close' })
+    engine.stats.turnCount = 1
+    engine.history = {
+      add: async () => {
+        const err = new Error('history path denied')
+        err.code = 'EPERM'
+        err.path = join(dir, 'blocked-history.json')
+        throw err
+      },
+    }
+
+    await engine.close()
+
+    const events = bus.getEventLog('history:error')
+    assert.equal(events.length, 1)
+    assert.equal(events[0].data.cwd, dir)
+    assert.equal(events[0].data.sessionId, 'ses-history-close')
+    assert.equal(events[0].data.code, 'EPERM')
+    assert.equal(events[0].data.path, join(dir, 'blocked-history.json'))
+  })
+
   it('publishes goal judge errors without failing the completed turn', async () => {
     const engine = makeEngine({
       sessionId: 'ses-goal-judge-error',

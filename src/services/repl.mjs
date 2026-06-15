@@ -39,6 +39,7 @@ import { FileWatcher } from '../watcher/FileWatcher.mjs'
 import {
   parseActorCommand,
   parseCheckpointCommand,
+  parseCoordinatorCommand,
   parseLspCommand,
   parseMcpCommand,
   parseNoteCommand,
@@ -467,6 +468,32 @@ export class REPL {
     console.log(c.green(`  [ok] ${fmtTk(before)} -> ${fmtTk(after.used)} (${after.percent}%)\n`))
   }
 
+  async cmdGoal(args) {
+    const text = String(args || '').trim()
+    if (text === 'off' || text === 'clear' || text === 'stop') {
+      this.engine.clearGoal()
+      await this.persistSession()
+      console.log(c.green('\n[ok] Goal cleared\n'))
+      return
+    }
+
+    if (!text) {
+      const goal = this.engine.getGoal()
+      if (!goal) {
+        console.log(c.gray('\nNo active goal.\nUsage: /goal <condition>\n       /goal off\n'))
+        return
+      }
+      console.log(c.yellow('\nActive goal: ') + goal.condition)
+      console.log(c.gray(`Auto-continue reactions: ${goal.react || 0}`))
+      console.log(c.gray('Use /goal off to clear.\n'))
+      return
+    }
+
+    this.engine.setGoal(text)
+    await this.persistSession()
+    console.log(c.green(`\n[ok] Goal set: ${text}\n`))
+  }
+
   cmdHistory() {
     const msgs = this.engine.messages
     if (!msgs.length && !this.engine.compactSummary) { console.log(c.gray('\nEmpty\n')); return }
@@ -823,6 +850,15 @@ export class REPL {
     } catch (err) {
       console.log(c.red('\nCompose error: ' + err.message + '\n'))
     }
+  }
+
+  async cmdCoordinator(args) {
+    const input = parseCoordinatorCommand(args, this.sessionId)
+    if (!input) {
+      console.log(c.gray('\nUsage: /coordinator <task> [--write] [--agent <type>] [--tier <tier>] [--model <model>] [--max-turns <n>] [--arbitrate|--no-arbitrate] [--auto-route|--no-auto-route]\n'))
+      return
+    }
+    await this.callRuntimeTool('Coordinator', input, 'Coordinator dispatch')
   }
 
   async cmdDream() {

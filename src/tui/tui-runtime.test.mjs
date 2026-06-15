@@ -9,8 +9,9 @@ import { join } from 'node:path'
 import { relative, resolve } from 'node:path'
 import { DEFAULT_MASCOTS, MASCOT_ASSET_DIR, MascotManager } from './MascotManager.mjs'
 import { AppState, TUIApp } from './app/index.mjs'
+import { TUILayoutRenderer } from './app/TUILayoutRenderer.mjs'
 import { parseTUIArgs, providerSetupMessage, messageText, runtimeSummary, renderPermissionDetail, renderPermissionPrompt, TUIRuntime } from './runtime/TUIRuntime.mjs'
-import { applyPermissionRuleConfig, deletePermissionRuleConfig, formatGitDiffResult, parseActorCommand, parseCheckpointCommand, parseLspCommand, parseMcpCommand, parseNoteCommand, parsePermissionCommand, parseSkillCommand, parseTaskCommand, parseVoiceCommand, parseWatchCommand, parseWorkflowCommand, parseWorktreeCommand, renderMcpStatus, renderPermissionRules, renderRecentToolActivity, renderToolActivityDetail, renderTUIHelp, renderWorktrees, TUICommandHandler, TUI_HANDLED_COMMANDS } from './commands/TUICommandHandler.mjs'
+import { applyPermissionRuleConfig, deletePermissionRuleConfig, formatGitDiffResult, parseActorCommand, parseCheckpointCommand, parseCoordinatorCommand, parseLspCommand, parseMcpCommand, parseNoteCommand, parsePermissionCommand, parseSkillCommand, parseTaskCommand, parseVoiceCommand, parseWatchCommand, parseWorkflowCommand, parseWorktreeCommand, renderMcpStatus, renderPermissionRules, renderRecentToolActivity, renderToolActivityDetail, renderTUIHelp, renderWorktrees, TUICommandHandler, TUI_HANDLED_COMMANDS } from './commands/TUICommandHandler.mjs'
 import { BUILTIN_COMMANDS } from './CommandCatalog.mjs'
 import { Style, stripAnsi } from './core/styled.mjs'
 import { SessionManager } from '../session/SessionManager.mjs'
@@ -38,6 +39,41 @@ describe('TUI mascot assets', () => {
     mascot.setScene('tool')
     assert.match(mascot.renderTextBadge(), /Running tools/)
     assert.equal(mascot.renderInlineImage(), '')
+  })
+
+  it('renders a multi-line ASCII mascot when inline images are disabled', () => {
+    const mascot = new MascotManager({ imageEnabled: false })
+    mascot.setScene('success')
+
+    const lines = mascot.renderBlock()
+
+    assert.ok(lines.length >= 5)
+    assert.match(stripAnsi(lines.join('\n')), /Turn completed/)
+  })
+
+  it('renders an inline mascot image once without consuming it during layout measurement', async () => {
+    const rootDir = await mkdtemp(join(tmpdir(), 'chovy-mascot-image-'))
+    const mascotFile = join(rootDir, 'mascot.gif')
+    const previous = process.env.CHOVY_TUI_IMAGES
+    process.env.CHOVY_TUI_IMAGES = '1'
+    await writeFile(mascotFile, Buffer.from('gif'), 'utf-8')
+
+    try {
+      const mascot = new MascotManager({
+        paths: { idle: mascotFile },
+        minImageIntervalMs: 10_000,
+      })
+      const renderer = new TUILayoutRenderer(makeLayoutAppStub({ mascot }))
+
+      const output = renderer.render({ width: 100, height: 24 })
+
+      assert.equal((output.match(/\x1b\]1337;File=/g) || []).length, 1)
+      assert.doesNotMatch(output, /Ready for the next prompt/)
+    } finally {
+      if (previous === undefined) delete process.env.CHOVY_TUI_IMAGES
+      else process.env.CHOVY_TUI_IMAGES = previous
+      await rm(rootDir, { recursive: true, force: true })
+    }
   })
 })
 
@@ -804,6 +840,66 @@ describe('TUI command handler', () => {
     assert.equal(app.metrics.toolsRunning, 0)
     assert.equal(app.metrics.lastEvent, 'Actor list complete')
     assert.deepEqual(app.messages.at(-1), { role: 'assistant', content: 'No active actors', kind: 'worker' })
+  })
+
+  it('parses coordinator slash command options conservatively', () => {
+    assert.deepEqual(parseCoordinatorCommand('audit src --agent Explore --tier cheap-explore --max-turns 3 --no-arbitrate --no-auto-route', 'session-coord'), {
+      tasks: [{
+        readOnly: true,
+        agentType: 'Explore',
+        tier: 'cheap-explore',
+        maxTurns: 3,
+        prompt: 'audit src',
+        description: 'audit src',
+      }],
+      sessionId: 'session-coord',
+      arbitrate: false,
+      autoRoute: false,
+      task: 'audit src',
+    })
+    assert.deepEqual(parseCoordinatorCommand('--write implement fix --model strong-model --description "patch worker"', 'session-coord').tasks[0], {
+      readOnly: false,
+      model: 'strong-model',
+      description: 'patch worker',
+      prompt: 'implement fix',
+    })
+    assert.equal(parseCoordinatorCommand('', 'session-coord'), null)
+    assert.equal(parseCoordinatorCommand('audit --max-turns nope', 'session-coord'), null)
+  })
+
+  it('routes coordinator slash commands through the active Coordinator tool', async () => {
+    const app = makeAppStub()
+    const calls = []
+    const handler = new TUICommandHandler(makeRuntimeStub({
+      app,
+      currentSession: { id: 'session-coord' },
+      getEngine: () => ({
+        messages: [{ role: 'user', content: [{ type: 'text', text: 'hello' }] }],
+        permissionCtx: {
+          check: async (tool, input, context) => {
+            calls.push(['permission', tool.name, input.tasks[0].prompt, context?.autoApprove === true])
+            return { allowed: true }
+          },
+        },
+        tools: [{
+          name: 'Coordinator',
+          call: async (input, context) => {
+            calls.push(['call', input.tasks[0].agentType, input.tasks[0].readOnly, input.arbitrate, input.autoRoute, input.sessionId, context.sessionId, context.permissionCtx ? 'permissionCtx' : 'missing'])
+            return { output: 'Coordinator ok' }
+          },
+        }],
+      }),
+    }))
+
+    await handler.handle({ command: 'coord', args: 'audit src --agent Explore --no-arbitrate --no-auto-route' })
+
+    assert.deepEqual(calls, [
+      ['permission', 'Coordinator', 'audit src', true],
+      ['call', 'Explore', true, false, false, 'session-coord', 'session-coord', 'permissionCtx'],
+    ])
+    assert.equal(app.metrics.toolsRunning, 0)
+    assert.equal(app.metrics.lastEvent, 'Coordinator dispatch complete')
+    assert.deepEqual(app.messages.at(-1), { role: 'assistant', content: 'Coordinator ok', kind: 'worker' })
   })
 
   it('parses task, note, and checkpoint slash command operations', () => {
@@ -1654,7 +1750,61 @@ describe('TUI command handler', () => {
     assert.equal(app.metrics.toolsRunning, 0)
     assert.equal(app.metrics.toolsDone, 1)
   })
+
+  it('sets, shows, and clears reactive goals from the TUI command surface', async () => {
+    const app = makeAppStub()
+    const engine = {
+      goal: null,
+      messages: [],
+      tools: [],
+      setGoal(condition) { this.goal = { condition, react: 0 } },
+      getGoal() { return this.goal },
+      clearGoal() { this.goal = null },
+    }
+    let persisted = 0
+    const handler = new TUICommandHandler(makeRuntimeStub({
+      app,
+      getEngine: () => engine,
+      persist: async () => { persisted++ },
+    }))
+
+    await handler.handle({ command: 'goal', args: 'ship with tests passing' })
+    await handler.handle({ command: 'goal', args: '' })
+    await handler.handle({ command: 'goal', args: 'off' })
+
+    assert.equal(engine.goal, null)
+    assert.equal(persisted, 2)
+    assert.deepEqual(app.successes, ['Goal set', 'Goal cleared'])
+    assert.match(app.messages.at(-3).content, /Goal set: ship with tests passing/)
+    assert.match(app.messages.at(-2).content, /Active goal: ship with tests passing/)
+    assert.match(app.messages.at(-1).content, /Goal cleared/)
+  })
 })
+
+function makeLayoutAppStub({ mascot }) {
+  return {
+    input: {
+      maxHeight: 5,
+      lines: [''],
+      placeholder: 'Ask',
+      getText: () => '',
+    },
+    suggestions: { visible: false, items: [] },
+    dialog: { visible: false, options: [] },
+    spinner: { visible: false, render: () => '' },
+    statusBar: { setBounds() {}, render: () => '' },
+    mascot,
+    messages: [],
+    liveAssistant: '',
+    version: 'test',
+    provider: null,
+    sessionId: null,
+    metrics: {},
+    model: 'test-model',
+    mode: 'build',
+    permissionMode: 'default',
+  }
+}
 
 function makeRuntimeStub(overrides = {}) {
   const app = overrides.app || makeAppStub()

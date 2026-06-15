@@ -99,6 +99,8 @@ export function messageText(message) {
 }
 
 export function compactToolResult(result) {
+  const managed = renderManagedToolResult(result)
+  if (managed) return managed
   const content = result?.content?.[0]?.content || result?.content || result
   if (typeof content === 'string') return content.slice(0, 240)
   return JSON.stringify(content || {}).slice(0, 240)
@@ -170,6 +172,8 @@ export function renderEditDiff(name, input, result) {
 export function renderToolResult(name, input, result) {
   if (process.env.CHOVY_TUI_RICH_RESULTS === '0') return null
   if (!input || typeof input !== 'object') return null
+  const managed = renderManagedToolResult(result, name)
+  if (managed) return managed
   const text = extractResultText(result)
   if (text == null) return null
 
@@ -219,6 +223,44 @@ export function renderToolResult(name, input, result) {
   return null
 }
 
+function renderManagedToolResult(result, name = null) {
+  const text = extractResultText(result)
+  const metadata = result?.metadata || {}
+  const persisted = !!metadata.persistedToolResult || (typeof text === 'string' && text.includes('[Large tool result persisted]'))
+  const budgeted = !!metadata.truncatedByBatchBudget || (
+    typeof text === 'string' &&
+    (text.includes('[Tool result truncated by batch budget:') || text.includes('[Tool result omitted by batch budget:'))
+  )
+  if (!persisted && !budgeted) return null
+
+  const toolName = name || metadata.toolName || extractManagedField(text, 'Tool') || 'Tool'
+  const parts = [`${toolName} output managed`]
+
+  if (persisted) {
+    const path = metadata.displayPath || extractManagedPath(text)
+    const original = metadata.originalChars || extractManagedNumber(text, 'Original chars')
+    parts.push(`saved full output${path ? `: ${path}` : ''}`)
+    if (original) parts.push(`original: ${original} chars`)
+  }
+
+  if (budgeted) {
+    const budget = metadata.batchBudgetChars
+    const batchOriginal = metadata.batchOriginalChars || metadata.originalChars || extractBudgetOriginalChars(text)
+    parts.push(`transcript output was ${text?.includes('omitted by batch budget') ? 'omitted' : 'truncated'} by batch budget`)
+    if (batchOriginal || budget) {
+      parts.push(`budget: ${budget || 'unknown'} chars${batchOriginal ? `, original: ${batchOriginal} chars` : ''}`)
+    }
+  }
+
+  const preview = extractManagedPreview(text)
+  if (preview) {
+    parts.push('', 'Preview:')
+    parts.push(...preview.split('\n').slice(0, 12).map(line => truncateOneLine(line, 200)))
+  }
+
+  return parts.join('\n')
+}
+
 function extractResultText(result) {
   if (!result) return ''
   const c0 = result.content?.[0]?.content
@@ -229,6 +271,40 @@ function extractResultText(result) {
   return null
 }
 
+function extractManagedField(text, label) {
+  if (typeof text !== 'string') return null
+  const match = new RegExp(`^${label}:\\s*(.+)$`, 'm').exec(text)
+  return match ? match[1].trim() : null
+}
+
+function extractManagedNumber(text, label) {
+  const value = extractManagedField(text, label)
+  if (!value) return null
+  const match = /^(\d+)/.exec(value)
+  return match ? Number(match[1]) : null
+}
+
+function extractManagedPath(text) {
+  return extractManagedField(text, 'Full content path')
+}
+
+function extractManagedPreview(text) {
+  if (typeof text !== 'string') return null
+  const marker = '\nPreview:\n'
+  const start = text.indexOf(marker)
+  if (start < 0) return null
+  const preview = text.slice(start + marker.length)
+    .replace(/\n\[\.\.\.full tool result saved to .+\]\s*$/s, '')
+    .trim()
+  return preview || null
+}
+
+function extractBudgetOriginalChars(text) {
+  if (typeof text !== 'string') return null
+  const match = /batch budget: original (\d+) chars/.exec(text)
+  return match ? Number(match[1]) : null
+}
+
 function truncateOneLine(line, max) {
   const s = String(line || '')
   if (s.length <= max) return s
@@ -236,8 +312,13 @@ function truncateOneLine(line, max) {
 }
 
 function stripRipgrepPrefix(line) {
-  // ripgrep 输出形如 path:line:content 或 path:content；去掉路径前缀只保留可读部分。
-  return line
+  const text = String(line || '')
+  const match = /^([A-Za-z]:[\\/][^:\n]+|\/[^:\n]+):(\d+)(?::(\d+))?:(.*)$/.exec(text)
+  if (!match) return text
+
+  const file = match[1].split(/[\\/]/).filter(Boolean).pop() || match[1]
+  const column = match[3] ? `:${match[3]}` : ''
+  return `${file}:${match[2]}${column}:${match[4]}`
 }
 
 export function runtimeSummary(engine) {

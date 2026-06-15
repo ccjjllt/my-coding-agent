@@ -24,12 +24,12 @@ import { getProviderHealthRegistry, isFailoverRetryable } from './failover.mjs'
  * @param {string} primaryKey - 主 provider key
  * @returns {Array<{providerKey: string, provider: object, model: string}>}
  */
-export function buildFailoverChain(primaryKey, { config = {} } = {}) {
+export function buildFailoverChain(primaryKey, { config = {}, provider = null, model = null } = {}) {
   const chain = []
   const seen = new Set()
-  const primary = PROVIDERS[primaryKey]
+  const primary = provider || PROVIDERS[primaryKey]
   if (primary) {
-    chain.push({ providerKey: primaryKey, provider: primary, model: primary.defaultModel })
+    chain.push({ providerKey: primaryKey, provider: primary, model: model || primary.defaultModel })
     seen.add(primaryKey)
   }
 
@@ -85,7 +85,7 @@ export async function* proxyStream({
     return
   }
 
-  const chain = buildFailoverChain(providerKey)
+  const chain = buildFailoverChain(providerKey, { provider, model })
   let lastError = null
 
   for (let i = 0; i < chain.length; i++) {

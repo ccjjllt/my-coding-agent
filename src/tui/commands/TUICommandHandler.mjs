@@ -35,7 +35,8 @@ export const TUI_HANDLED_COMMANDS = new Set([
   'model', 'models', 'providers', 'provider', 'mode', 'permissions', 'permission',
   'status', 'tools', 'context', 'cost', 'stats', 'usage', 'compact', 'think', 'thinking',
   'summarize', 'plan', 'memory', 'recall', 'dream', 'distill', 'compose', 'diff', 'copy',
-  'agents', 'skill', 'skills', 'actor', 'actors', 'task', 'tasks', 'note', 'notes', 'checkpoint', 'checkpoints',
+  'goal',
+  'coordinator', 'coord', 'agents', 'skill', 'skills', 'actor', 'actors', 'task', 'tasks', 'note', 'notes', 'checkpoint', 'checkpoints',
   'workflow', 'workflows', 'lsp', 'watch', 'watcher', 'voice', 'mcp', 'plugin', 'plugins', 'worktree', 'worktrees',
   'branch', 'rewind', 'undo', 'redo', 'review', 'init', 'config', 'theme',
   'themes', 'vim', 'history', 'delete', 'help', 'exit', 'quit', 'q',
@@ -246,6 +247,63 @@ export function parseWorkflowCommand(args) {
   }
 
   return null
+}
+
+export function parseCoordinatorCommand(args, sessionId = 'current') {
+  const tokens = tokenizeArgs(args)
+  if (!tokens.length) return null
+
+  const task = { readOnly: true }
+  const input = { tasks: [task], sessionId }
+  const prompt = []
+
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i]
+    if (token === '--arbitrate') {
+      input.arbitrate = true
+    } else if (token === '--no-arbitrate') {
+      input.arbitrate = false
+    } else if (token === '--auto-route' || token === '--autoroute') {
+      input.autoRoute = true
+    } else if (token === '--no-auto-route' || token === '--no-autoroute') {
+      input.autoRoute = false
+    } else if (token === '--read-only' || token === '--readonly') {
+      task.readOnly = true
+    } else if (token === '--write') {
+      task.readOnly = false
+    } else if (token === '--agent' || token === '--agent-type') {
+      const value = tokens[++i]
+      if (!value) return null
+      task.agentType = value
+    } else if (token === '--tier') {
+      const value = tokens[++i]
+      if (!value) return null
+      task.tier = value
+    } else if (token === '--model') {
+      const value = tokens[++i]
+      if (!value) return null
+      task.model = value
+    } else if (token === '--description' || token === '--desc') {
+      const value = tokens[++i]
+      if (!value) return null
+      task.description = value
+    } else if (token === '--max-turns') {
+      const value = Number(tokens[++i])
+      if (!Number.isInteger(value) || value <= 0) return null
+      task.maxTurns = value
+    } else if (token.startsWith('--')) {
+      return null
+    } else {
+      prompt.push(token)
+    }
+  }
+
+  const promptText = prompt.join(' ').trim()
+  if (!promptText) return null
+  task.prompt = promptText
+  if (!task.description) task.description = promptText.slice(0, 80)
+  input.task = promptText
+  return input
 }
 
 export function parseSkillCommand(args) {
@@ -608,6 +666,9 @@ export class TUICommandHandler {
         case 'dream': return await this.dream()
         case 'distill': return await this.distill()
         case 'compose': return await this.compose(argText)
+        case 'goal': return await this.goal(argText)
+        case 'coordinator':
+        case 'coord': return await this.coordinator(argText)
         case 'agents': return this.agents()
         case 'skill':
         case 'skills': return await this.skill(argText)
@@ -941,6 +1002,71 @@ export class TUICommandHandler {
     this.app.addMessage('assistant', `Compose ${ok ? 'PASS' : 'FAIL'} | ${result.dir}\n\n${JSON.stringify(result, null, 2)}`, { kind: 'compose' })
     if (ok) this.app.markSuccess('Compose complete')
     else this.app.addMessage('assistant', 'Compose verification did not pass; see artifacts above.', { kind: 'compose' })
+  }
+
+  async coordinator(args) {
+    const input = parseCoordinatorCommand(args, this.runtime.currentSession?.id)
+    if (!input) {
+      this.app.addMessage('assistant', 'Usage: /coordinator <task> [--write] [--agent <type>] [--tier <tier>] [--model <model>] [--max-turns <n>] [--arbitrate|--no-arbitrate] [--auto-route|--no-auto-route]', { kind: 'worker' })
+      return
+    }
+
+    await this._callRuntimeTool('Coordinator', input, {
+      kind: 'worker',
+      label: 'Coordinator dispatch',
+      autoApprove: true,
+    })
+  }
+
+  /**
+   * /goal — 反应式目标条件管理（P0-2 修复）。
+   * QueryEngine 已有 setGoal/getGoal/clearGoal，goal_continue 事件已订阅，
+   * 但此前 TUI 无命令入口，整个目标驱动循环对用户封闭。现在接通。
+   *
+   * 用法：
+   *   /goal <condition>   设定目标条件（每轮 LLM 产出后引擎自动检查是否达成）
+   *   /goal               查看当前目标
+   *   /goal off           清除目标
+   */
+  async goal(args) {
+    const qe = this.runtime.getEngine()
+    const text = String(args || '').trim()
+    if (text === 'off' || text === 'clear' || text === 'stop') {
+      qe.clearGoal()
+      await this.runtime.persist()
+      this.app.addMessage('system', 'Goal cleared. The agent will no longer auto-continue toward a goal.', { kind: 'workflow' })
+      this.app.markSuccess('Goal cleared')
+      return
+    }
+    if (!text) {
+      const goal = qe.getGoal()
+      if (!goal) {
+        this.app.addMessage('assistant', [
+          'No active goal.',
+          '',
+          'Usage: /goal <condition>   set a reactive goal the agent works toward',
+          '       /goal off            clear the current goal',
+          '',
+          'Example: /goal all tests pass and lint is clean',
+        ].join('\n'), { kind: 'workflow' })
+        return
+      }
+      this.app.addMessage('assistant', [
+        `Active goal: ${goal.condition}`,
+        `Auto-continue reactions: ${goal.react || 0}`,
+        '',
+        'Use /goal off to clear.',
+      ].join('\n'), { kind: 'workflow' })
+      return
+    }
+    qe.setGoal(text)
+    await this.runtime.persist()
+    this.app.addMessage('system', [
+      `Goal set: ${text}`,
+      'The agent will auto-continue until this condition is met.',
+      'Use /goal to check progress or /goal off to cancel.',
+    ].join('\n'), { kind: 'workflow' })
+    this.app.markSuccess('Goal set')
   }
 
   agents() {

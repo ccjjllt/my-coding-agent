@@ -115,7 +115,7 @@ describe('FileWatcher', () => {
     const newPath = join(cwd, 'created-by-rename.txt')
     await writeFile(newPath, 'new', 'utf-8')
     handler('rename', 'created-by-rename.txt')
-    await wait(25)
+    assert.equal(await waitFor(() => changes.length >= 1), true)
 
     assert.equal(changes.length, 1)
     assert.equal(changes[0].type, 'add')
@@ -143,7 +143,7 @@ describe('FileWatcher', () => {
     await watcher.start([cwd])
     await unlink(filePath)
     handler('rename', 'gone.txt')
-    await wait(25)
+    assert.equal(await waitFor(() => changes.length >= 1), true)
 
     assert.equal(changes.length, 1)
     assert.equal(changes[0].type, 'unlink')

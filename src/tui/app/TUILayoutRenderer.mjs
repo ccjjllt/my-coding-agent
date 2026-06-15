@@ -21,12 +21,16 @@ export class TUILayoutRenderer {
     const dialogLines = app.dialog?.visible ? Math.min(dialogCap, Math.max(5, String(dialogText || '').split('\n').length + app.dialog.options.length + 4)) : 0
     const statusHeight = 1
     const spinnerLines = app.spinner.visible ? 1 : 0
+    // header 固定 3 行（品牌 / 状态 / 分隔线），吉祥物行按需附加在 header 与 body 之间。
+    const mascotRows = this.renderMascot(width)
+    const mascotLines = mascotRows.length
     const fixedBottom = inputLines + suggestionLines + dialogLines + statusHeight + spinnerLines
-    const headerLines = 3
+    const headerLines = 3 + mascotLines
     const bodyHeight = Math.max(1, height - headerLines - fixedBottom)
 
     const parts = []
-    parts.push(...this.renderHeader(width, headerLines))
+    parts.push(...this.renderHeader(width, 3))
+    parts.push(...mascotRows)
     parts.push(...this.renderBody(width, bodyHeight))
     if (app.dialog?.visible) parts.push(...this.renderDialog(width, dialogLines))
     if (app.spinner.visible) parts.push(app.spinner.render())
@@ -39,10 +43,10 @@ export class TUILayoutRenderer {
 
   renderHeader(width, targetLines) {
     const app = this.app
-    const mascot = app.mascot.renderTextBadge()
 
     // ClaudeCode-style compact header: brand + status + rule
-    const brand = Style.TEXT_HIGHLIGHT_BOLD + 'Chovy Code' + Style.RESET + ' ' + Style.TEXT_DIM + 'v' + app.version + Style.RESET + '  ' + Style.TEXT_DIM + mascot + Style.RESET
+    // 吉祥物不再挤在品牌行（P0-1 修复）：它有独立的 renderMascot 区块，展示 GIF 或 ASCII art。
+    const brand = Style.TEXT_HIGHLIGHT_BOLD + 'Chovy Code' + Style.RESET + ' ' + Style.TEXT_DIM + 'v' + app.version + Style.RESET
     const provider = app.provider?.name || app.provider?.id || 'provider'
     const session = app.sessionId ? app.sessionId.slice(0, 8) : 'new'
     const ctx = app.metrics.contextPercent || 0
@@ -60,7 +64,29 @@ export class TUILayoutRenderer {
     return rows.slice(0, targetLines)
   }
 
-    renderSidePanel(width) {
+  /**
+   * 吉祥物渲染区块（P0-1 修复）。
+   * 内联图终端（iTerm2/WezTerm）→ 显示真实 GIF；其余 → 多行 ASCII art + 状态色边框。
+   * 每次只出现一个形象，场景联动 idle/thinking/tool/success/error。
+   * 返回行数组（可能为空，例如吉祥物被禁用）。
+   */
+  renderMascot(width) {
+    const app = this.app
+    if (!app.mascot) return []
+    // ASCII art 标签行对齐到终端宽度的一部分，留出右侧空间给消息区。
+    const labelWidth = Math.min(Math.max(28, Math.floor(width * 0.4)), 52)
+    try {
+      return app.mascot.renderBlock({ widthCells: 18, labelWidth }).map(line => (
+        isInlineImageSequence(line) ? line : truncateVisible(line, width)
+      ))
+    } catch {
+      // 任何渲染异常都回退到文本 badge，绝不让吉祥物崩溃中断整个 TUI 渲染。
+      const badge = app.mascot.renderTextBadge?.() || ''
+      return badge ? [Style.TEXT_DIM + badge + Style.RESET] : []
+    }
+  }
+
+  renderSidePanel(width) {
     const app = this.app
     const provider = app.provider?.name || app.provider?.id || 'provider'
     const session = app.sessionId ? app.sessionId.slice(0, 12) : 'new'
@@ -154,4 +180,8 @@ export class TUILayoutRenderer {
   rule(width) {
     return `${Style.TEXT_DIM}${'-'.repeat(width)}${Style.RESET}`
   }
+}
+
+function isInlineImageSequence(line) {
+  return String(line || '').startsWith('\x1b]1337;File=')
 }

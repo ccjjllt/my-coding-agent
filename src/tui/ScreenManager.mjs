@@ -177,7 +177,7 @@ function decodeCsiModifiers(value) {
   return {
     shift: !!(mod & 1),
     alt: !!(mod & 2),
-    meta: !!(mod & 2),
+    meta: false,
     ctrl: !!(mod & 4),
   }
 }

@@ -1089,14 +1089,24 @@ export class QueryEngine {
 
     // 淇濆瓨鍛戒护鍘嗗彶
     if (this.stats.turnCount > 0) {
-      await this.history.add({
-        type: 'query',
-        cwd: this.cwd,
-        model: this.model,
-        turns: this.stats.turnCount,
-        tokens: this.stats.totalInputTokens + this.stats.totalOutputTokens,
-        cost: this.stats.totalCostUSD,
-      })
+      try {
+        await this.history.add({
+          type: 'query',
+          cwd: this.cwd,
+          model: this.model,
+          turns: this.stats.turnCount,
+          tokens: this.stats.totalInputTokens + this.stats.totalOutputTokens,
+          cost: this.stats.totalCostUSD,
+        })
+      } catch (err) {
+        this.eventBus.publish('history:error', {
+          cwd: this.cwd,
+          sessionId: this.sessionId,
+          error: err?.message || String(err),
+          path: err?.path,
+          code: err?.code,
+        })
+      }
     }
   }
 

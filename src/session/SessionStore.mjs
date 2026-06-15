@@ -285,6 +285,7 @@ export class SessionStore {
         SELECT * FROM session WHERE time_archived IS NULL
         ORDER BY time_updated DESC LIMIT ?
       `),
+      listSessionIds: this.db.prepare(`SELECT id FROM session`),
       updateSession: this.db.prepare(`
         UPDATE session SET title = ?, time_updated = ?, metadata = ? WHERE id = ?
       `),
@@ -407,6 +408,10 @@ export class SessionStore {
       return this._stmts.listSessions.all(directory, limit).map(r => this._rowToSession(r))
     }
     return this._stmts.listAllSessions.all(limit).map(r => this._rowToSession(r))
+  }
+
+  listSessionIds() {
+    return this._stmts.listSessionIds.all().map(row => row.id)
   }
 
   /**

@@ -7,6 +7,59 @@ import assert from 'node:assert'
 import { findConfiguredProvider, resolveProvider, streamWithProvider } from './providers.mjs'
 import { toolsToAPISchema, streamQuery } from './api-client.mjs'
 
+function managedToolResultFixtures() {
+  return {
+    persisted: [
+      '[Large tool result persisted]',
+      'Tool: FileRead',
+      'Original chars: 120000',
+      'Full content path: .chovy/memory/sessions/s1/tool-results/FileRead-a.txt',
+      '',
+      'Preview:',
+      'bounded preview',
+      '',
+      '[...full tool result saved to .chovy/memory/sessions/s1/tool-results/FileRead-a.txt]',
+    ].join('\n'),
+    truncated: 'partial\n\n[Tool result truncated by batch budget: original 90000 chars, limit 200000 chars.]',
+  }
+}
+
+function anthropicTextSSE(text = 'ok') {
+  return [
+    'event: message_start',
+    `data: ${JSON.stringify({
+      type: 'message_start',
+      message: {
+        id: 'msg_wire',
+        type: 'message',
+        role: 'assistant',
+        model: 'mock-model',
+        content: [],
+        stop_reason: null,
+        stop_sequence: null,
+        usage: { input_tokens: 1, output_tokens: 0 },
+      },
+    })}`,
+    '',
+    'event: content_block_start',
+    `data: ${JSON.stringify({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } })}`,
+    '',
+    'event: content_block_delta',
+    `data: ${JSON.stringify({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } })}`,
+    '',
+    'event: content_block_stop',
+    `data: ${JSON.stringify({ type: 'content_block_stop', index: 0 })}`,
+    '',
+    'event: message_delta',
+    `data: ${JSON.stringify({ type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 1 } })}`,
+    '',
+    'event: message_stop',
+    `data: ${JSON.stringify({ type: 'message_stop' })}`,
+    '',
+    '',
+  ].join('\n')
+}
+
 describe('Provider resolution', () => {
   it('resolves provider/model references and applies provider options', () => {
     const resolved = resolveProvider('mimo/mimo-v2.5-flash', {
@@ -277,6 +330,56 @@ describe('Provider resolution', () => {
         tools: [{ name: 'bad/name', description: 'Bad', inputSchema: { type: 'object' } }],
       })) {}
     }, /Tool name contains invalid characters/)
+  })
+
+  it('passes managed tool_result content through Anthropic-compatible provider requests', async () => {
+    const { persisted, truncated } = managedToolResultFixtures()
+    let requestBody = null
+    const provider = {
+      name: 'Mock Anthropic',
+      baseUrl: 'https://example.test',
+      apiKeyEnv: 'MOCK_ANTHROPIC_KEY',
+      protocol: 'anthropic',
+      defaultModel: 'mock-model',
+      options: {
+        apiKey: 'mock-key',
+        fetch: async (_url, init) => {
+          requestBody = JSON.parse(init.body)
+          return new Response(anthropicTextSSE('ok'), {
+            status: 200,
+            headers: { 'content-type': 'text/event-stream' },
+          })
+        },
+      },
+    }
+
+    for await (const _event of streamWithProvider({
+      providerKey: 'mock',
+      provider,
+      model: 'mock-model',
+      messages: [
+        { role: 'assistant', content: [{ type: 'tool_use', id: 'call_persisted', name: 'FileRead', input: { file_path: 'huge.txt' } }] },
+        { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'call_persisted', content: persisted }] },
+        { role: 'assistant', content: [{ type: 'tool_use', id: 'call_truncated', name: 'Grep', input: { pattern: 'x' } }] },
+        { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'call_truncated', content: truncated }] },
+      ],
+      systemPrompt: 'test',
+      tools: [
+        { name: 'FileRead', description: 'read', inputSchema: { type: 'object' } },
+        { name: 'Grep', description: 'grep', inputSchema: { type: 'object' } },
+      ],
+      maxTokens: 16,
+    })) {}
+
+    assert.deepStrictEqual(requestBody.system, [{ type: 'text', text: 'test' }])
+    const toolResults = requestBody.messages
+      .flatMap(m => m.content || [])
+      .filter(block => block.type === 'tool_result')
+    assert.deepStrictEqual(toolResults.map(block => block.tool_use_id), ['call_persisted', 'call_truncated'])
+    assert.strictEqual(toolResults[0].content, persisted)
+    assert.strictEqual(toolResults[1].content, truncated)
+    assert.match(toolResults[0].content, /Full content path: \.chovy\/memory\/sessions\/s1\/tool-results\/FileRead-a\.txt/)
+    assert.match(toolResults[1].content, /Tool result truncated by batch budget/)
   })
 
   it('auto-selects the validated MiMo Anthropic-compatible endpoint when MIMO_API_KEY is set', () => {
@@ -782,6 +885,61 @@ describe('Provider resolution', () => {
       function: { name: 'FileRead', arguments: JSON.stringify({ file_path: 'README.md' }) },
     }])
     assert.strictEqual(requestBody.messages.find(m => m.role === 'tool').tool_call_id, 'call_read')
+  })
+
+  it('passes managed tool_result content through OpenAI-compatible provider requests', async () => {
+    const { persisted, truncated } = managedToolResultFixtures()
+    let requestBody = null
+    const provider = {
+      name: 'Mock OpenAI',
+      baseUrl: 'https://example.test/v1',
+      apiKeyEnv: 'MOCK_OPENAI_KEY',
+      protocol: 'openai',
+      defaultModel: 'mock-model',
+      options: {
+        apiKey: 'mock-key',
+        fetch: async (_url, init) => {
+          requestBody = JSON.parse(init.body)
+          return new Response('data: ' + JSON.stringify({
+            id: 'chatcmpl-managed',
+            object: 'chat.completion.chunk',
+            choices: [{ index: 0, delta: { content: 'ok' }, finish_reason: null }],
+          }) + '\n\n' + 'data: ' + JSON.stringify({
+            id: 'chatcmpl-managed',
+            object: 'chat.completion.chunk',
+            choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+          }) + '\n\n' + 'data: [DONE]\n\n', {
+            status: 200,
+            headers: { 'content-type': 'text/event-stream' },
+          })
+        },
+      },
+    }
+
+    for await (const _event of streamWithProvider({
+      providerKey: 'mock',
+      provider,
+      model: 'mock-model',
+      messages: [
+        { role: 'assistant', content: [{ type: 'tool_use', id: 'call_persisted', name: 'FileRead', input: { file_path: 'huge.txt' } }] },
+        { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'call_persisted', content: persisted }] },
+        { role: 'assistant', content: [{ type: 'tool_use', id: 'call_truncated', name: 'Grep', input: { pattern: 'x' } }] },
+        { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'call_truncated', content: truncated }] },
+      ],
+      systemPrompt: 'test',
+      tools: [
+        { name: 'FileRead', description: 'read', inputSchema: { type: 'object' } },
+        { name: 'Grep', description: 'grep', inputSchema: { type: 'object' } },
+      ],
+      maxTokens: 16,
+    })) {}
+
+    const toolMessages = requestBody.messages.filter(m => m.role === 'tool')
+    assert.deepStrictEqual(toolMessages.map(m => m.tool_call_id), ['call_persisted', 'call_truncated'])
+    assert.strictEqual(toolMessages[0].content, persisted)
+    assert.strictEqual(toolMessages[1].content, truncated)
+    assert.match(toolMessages[0].content, /Full content path: \.chovy\/memory\/sessions\/s1\/tool-results\/FileRead-a\.txt/)
+    assert.match(toolMessages[1].content, /Tool result truncated by batch budget/)
   })
 
   it('retries OpenAI-compatible stream creation on transient server errors before any output', async () => {

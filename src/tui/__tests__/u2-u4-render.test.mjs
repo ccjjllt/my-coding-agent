@@ -23,6 +23,21 @@ describe('U2: renderToolResult structured per-tool rendering', () => {
     assert.ok(out.includes('more'), 'should fold the tail with a more marker')
   })
 
+  it('Grep: strips noisy absolute ripgrep prefixes while preserving relative paths', () => {
+    const matches = [
+      String.raw`D:\work\proj\src\app.mjs:12:hit`,
+      '/home/me/proj/src/api.mjs:4:9:hit',
+      'src/local.mjs:8:hit',
+    ].join('\n')
+    const out = renderToolResult('Grep', { pattern: 'hit', path: 'src' }, { content: [{ content: matches }] })
+
+    assert.ok(out.includes('app.mjs:12:hit'))
+    assert.ok(out.includes('api.mjs:4:9:hit'))
+    assert.ok(out.includes('src/local.mjs:8:hit'))
+    assert.doesNotMatch(out, /D:\\work\\proj/)
+    assert.doesNotMatch(out, /\/home\/me\/proj/)
+  })
+
   it('Glob: 0 matches reported cleanly', () => {
     const out = renderToolResult('Glob', { pattern: '*.none' }, { content: [{ content: '' }] })
     assert.ok(out.includes('0 matches'))
@@ -34,6 +49,51 @@ describe('U2: renderToolResult structured per-tool rendering', () => {
     assert.ok(out.includes('/work/app.js'), 'should include the path')
     assert.ok(out.includes('L10-L14'), 'should show the line range')
     assert.ok(out.includes('10│ a'), 'should number the first preview line')
+  })
+
+  it('renders persisted tool results as a managed summary', () => {
+    const out = renderToolResult('Bash', { command: 'cat huge.log' }, {
+      metadata: {
+        persistedToolResult: true,
+        displayPath: '.chovy/memory/sessions/s1/tool-results/Bash-abc.txt',
+        originalChars: 120000,
+      },
+      content: [{
+        content: [
+          '[Large tool result persisted]',
+          'Tool: Bash',
+          'Original chars: 120000',
+          'Full content path: .chovy/memory/sessions/s1/tool-results/Bash-abc.txt',
+          '',
+          'Preview:',
+          'first line',
+          'second line',
+          '',
+          '[...full tool result saved to .chovy/memory/sessions/s1/tool-results/Bash-abc.txt]',
+        ].join('\n'),
+      }],
+    })
+
+    assert.ok(out.includes('Bash output managed'))
+    assert.ok(out.includes('saved full output: .chovy/memory/sessions/s1/tool-results/Bash-abc.txt'))
+    assert.ok(out.includes('original: 120000 chars'))
+    assert.ok(out.includes('first line'))
+    assert.doesNotMatch(out, /cat huge\.log/)
+  })
+
+  it('compactToolResult renders batch-budget truncation metadata', () => {
+    const out = compactToolResult({
+      metadata: {
+        truncatedByBatchBudget: true,
+        batchOriginalChars: 90000,
+        batchBudgetChars: 200000,
+      },
+      content: [{ content: 'partial text\n\n[Tool result truncated by batch budget: original 90000 chars, limit 200000 chars.]' }],
+    })
+
+    assert.ok(out.includes('Tool output managed'))
+    assert.ok(out.includes('truncated by batch budget'))
+    assert.ok(out.includes('budget: 200000 chars, original: 90000 chars'))
   })
 
   it('returns null for tools without a structured renderer (fallback)', () => {

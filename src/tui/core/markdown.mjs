@@ -17,7 +17,6 @@ export function renderMarkdown(text) {
   const src = String(text || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n')
   const outLines = []
   const lines = src.split('\n')
-  let i = 0
   let inCodeFence = false
   let codeLang = ''
   let codeLines = []
@@ -55,7 +54,6 @@ export function renderMarkdown(text) {
     // 标题 # / ## / ###
     const heading = /^(#{1,3})\s+(.*)$/.exec(line)
     if (heading) {
-      const level = heading[1].length
       const txt = renderInline(heading[2])
       outLines.push(`${Style.TEXT_HIGHLIGHT_BOLD}${txt}${Style.RESET}`)
       continue
@@ -94,7 +92,6 @@ export function renderMarkdown(text) {
     } else {
       outLines.push(renderInline(line))
     }
-    i++
   }
   // 文件末尾若仍在代码块内，flush
   if (inCodeFence) flushCode()

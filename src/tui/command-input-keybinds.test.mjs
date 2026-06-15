@@ -6,7 +6,7 @@ import { SlashCommands } from './SlashCommands.mjs'
 import { KeybindManager } from './KeybindManager.mjs'
 import { InputBox } from './InputBox.mjs'
 import { ScreenManager } from './ScreenManager.mjs'
-import { TUIApp } from './app/index.mjs'
+import { TUIApp, buildFramePatch } from './app/index.mjs'
 
 const root = resolve(import.meta.dirname, '..', '..')
 const node = process.execPath
@@ -68,11 +68,14 @@ describe('screen manager input parsing', () => {
     screen._onData('\x1bf')
     screen._onData('\x1b[5~')
     screen._onData('\x1b[1;5C')
+    screen._onData('\x1b[1;3C')
 
-    assert.deepEqual(keys.map(key => key.name), ['x', 'char', 'f', 'pageup', 'right'])
+    assert.deepEqual(keys.map(key => key.name), ['x', 'char', 'f', 'pageup', 'right', 'right'])
     assert.equal(keys[0].ctrl, true)
     assert.equal(keys[2].alt, true)
     assert.equal(keys[4].ctrl, true)
+    assert.equal(keys[5].alt, true)
+    assert.equal(keys[5].meta, false)
   })
 })
 
@@ -88,6 +91,30 @@ describe('TUI app key action routing', () => {
     }
 
     assert.deepEqual(commands, ['export', 'rewind', 'redo', 'copy', 'theme', 'help', 'init', 'watch'])
+  })
+})
+
+describe('TUI frame diff rendering', () => {
+  it('writes a full frame only for first render or size changes', () => {
+    const first = buildFramePatch(null, 'one\ntwo', { nextSize: { width: 80, height: 24 } })
+    assert.equal(first.full, true)
+    assert.match(first.output, /^\x1b\[2J\x1b\[H/)
+
+    const same = buildFramePatch('one\ntwo', 'one\ntwo', {
+      previousSize: { width: 80, height: 24 },
+      nextSize: { width: 80, height: 24 },
+    })
+    assert.equal(same.full, false)
+    assert.equal(same.changedLines, 0)
+    assert.equal(same.output, '')
+
+    const changed = buildFramePatch('one\ntwo', 'one\nTWO', {
+      previousSize: { width: 80, height: 24 },
+      nextSize: { width: 80, height: 24 },
+    })
+    assert.equal(changed.full, false)
+    assert.equal(changed.changedLines, 1)
+    assert.equal(changed.output, '\x1b[2;1H\x1b[2KTWO')
   })
 })
 

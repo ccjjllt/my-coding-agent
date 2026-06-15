@@ -4,13 +4,57 @@
 
 import { describe, it, before, after } from 'node:test'
 import assert from 'node:assert'
-import { mkdtempSync, rmSync, writeFileSync } from 'fs'
-import { join } from 'path'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { join, relative } from 'path'
 import { tmpdir } from 'os'
 import Database from 'better-sqlite3'
 import { SessionStore } from './SessionStore.mjs'
 import { SessionManager } from './SessionManager.mjs'
 import { ContextCompactor, PressureLevel } from './ContextCompactor.mjs'
+import { toolResultSessionDir } from '../services/tool-result-storage.mjs'
+
+function createArtifactBackedToolResult(activeManager, session) {
+  const dir = toolResultSessionDir(activeManager.cwd, session.id)
+  mkdirSync(dir, { recursive: true })
+  const artifactName = 'FileRead-deadbeef.txt'
+  const filePath = join(dir, artifactName)
+  const displayPath = relative(activeManager.cwd, filePath).replace(/\\/g, '/')
+  const replacement = [
+    '[Large tool result persisted]',
+    'Tool: FileRead',
+    'Original chars: 120000',
+    `Full content path: ${displayPath}`,
+    '',
+    'Preview:',
+    'preview text',
+    '',
+    `[...full tool result saved to ${displayPath}]`,
+  ].join('\n')
+
+  writeFileSync(filePath, 'complete persisted content', 'utf-8')
+  writeFileSync(join(dir, 'manifest.json'), JSON.stringify({
+    version: 1,
+    records: [{
+      kind: 'tool-result',
+      toolUseId: 'tool-1',
+      toolName: 'FileRead',
+      contentHash: 'hash-1',
+      originalChars: 120000,
+      filePath,
+      displayPath,
+      replacement,
+    }],
+  }, null, 2), 'utf-8')
+
+  const msg = activeManager.addAssistantMessage(session.id, {})
+  activeManager.addToolResultPart(msg.id, session.id, {
+    toolUseId: 'tool-1',
+    output: replacement,
+    isError: false,
+  })
+
+  return { artifactName, dir, displayPath, filePath, replacement }
+}
 
 describe('SessionStore', () => {
   let store
@@ -489,6 +533,114 @@ describe('SessionManager', () => {
     assert.strictEqual(messages[1].parentMessageId, messages[0].id)
   })
 
+  it('copies tool result artifacts and rewrites references when forking sessions', () => {
+    const root = mkdtempSync(join(tmpdir(), 'session-artifact-fork-'))
+    const artifactManager = new SessionManager({
+      dataDir: join(root, 'data'),
+      cwd: join(root, 'workspace'),
+    }).init()
+
+    try {
+      const source = artifactManager.createSession({ title: 'Artifact Source' })
+      const fixture = createArtifactBackedToolResult(artifactManager, source)
+      const forked = artifactManager.forkSession(source.id)
+      const targetDir = toolResultSessionDir(artifactManager.cwd, forked.id)
+      const targetFile = join(targetDir, fixture.artifactName)
+      const targetDisplay = relative(artifactManager.cwd, targetFile).replace(/\\/g, '/')
+
+      assert.ok(existsSync(targetFile))
+      assert.strictEqual(readFileSync(targetFile, 'utf-8'), 'complete persisted content')
+
+      const messages = artifactManager.getMessages(forked.id)
+      assert.ok(messages[0].parts[0].data.output.includes(targetDisplay))
+      assert.ok(!messages[0].parts[0].data.output.includes(fixture.displayPath))
+
+      const manifest = JSON.parse(readFileSync(join(targetDir, 'manifest.json'), 'utf-8'))
+      assert.strictEqual(manifest.records[0].displayPath, targetDisplay)
+      assert.ok(manifest.records[0].replacement.includes(targetDisplay))
+    } finally {
+      artifactManager.close()
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('removes tool result artifacts when deleting sessions', () => {
+    const root = mkdtempSync(join(tmpdir(), 'session-artifact-delete-'))
+    const artifactManager = new SessionManager({
+      dataDir: join(root, 'data'),
+      cwd: join(root, 'workspace'),
+    }).init()
+
+    try {
+      const session = artifactManager.createSession({ title: 'Artifact Delete' })
+      const fixture = createArtifactBackedToolResult(artifactManager, session)
+      assert.ok(existsSync(fixture.filePath))
+
+      artifactManager.deleteSession(session.id)
+
+      assert.strictEqual(artifactManager.store.getSession(session.id), null)
+      assert.strictEqual(existsSync(fixture.dir), false)
+    } finally {
+      artifactManager.close()
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('cleans stale orphan tool result artifacts while preserving active sessions', () => {
+    const root = mkdtempSync(join(tmpdir(), 'session-artifact-cleanup-'))
+    const artifactManager = new SessionManager({
+      dataDir: join(root, 'data'),
+      cwd: join(root, 'workspace'),
+    }).init()
+
+    try {
+      const active = artifactManager.createSession({ title: 'Artifact Active' })
+      const fixture = createArtifactBackedToolResult(artifactManager, active)
+      const orphanDir = toolResultSessionDir(artifactManager.cwd, 'orphan-session')
+      mkdirSync(orphanDir, { recursive: true })
+      writeFileSync(join(orphanDir, 'old.txt'), 'orphaned content', 'utf-8')
+
+      const summary = artifactManager.cleanupToolResultArtifacts({
+        orphanGraceDays: 0,
+        now: Date.now() + 1_000,
+      })
+
+      assert.strictEqual(summary.removed, 1)
+      assert.strictEqual(summary.skippedActive, 1)
+      assert.strictEqual(existsSync(orphanDir), false)
+      assert.strictEqual(existsSync(fixture.filePath), true)
+    } finally {
+      artifactManager.close()
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('keeps fresh orphan tool result artifacts inside the retention grace period', () => {
+    const root = mkdtempSync(join(tmpdir(), 'session-artifact-cleanup-fresh-'))
+    const artifactManager = new SessionManager({
+      dataDir: join(root, 'data'),
+      cwd: join(root, 'workspace'),
+    }).init()
+
+    try {
+      const orphanDir = toolResultSessionDir(artifactManager.cwd, 'fresh-orphan-session')
+      mkdirSync(orphanDir, { recursive: true })
+      writeFileSync(join(orphanDir, 'fresh.txt'), 'fresh orphaned content', 'utf-8')
+
+      const summary = artifactManager.cleanupToolResultArtifacts({
+        orphanGraceDays: 7,
+        now: Date.now(),
+      })
+
+      assert.strictEqual(summary.removed, 0)
+      assert.strictEqual(summary.skippedFresh, 1)
+      assert.strictEqual(existsSync(orphanDir), true)
+    } finally {
+      artifactManager.close()
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('添加用户消息', () => {
     const session = manager.createSession()
     const msg = manager.addUserMessage(session.id, { text: 'Test message' })
@@ -543,6 +695,41 @@ describe('SessionManager', () => {
 
     const messages = manager.getMessages(imported.id)
     assert.strictEqual(messages.length, 1)
+  })
+
+  it('exports and imports tool result artifacts with rewritten references', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'session-artifact-import-'))
+    const artifactManager = new SessionManager({
+      dataDir: join(root, 'data'),
+      cwd: join(root, 'workspace'),
+    }).init()
+
+    try {
+      const source = artifactManager.createSession({ title: 'Artifact Export' })
+      const fixture = createArtifactBackedToolResult(artifactManager, source)
+      const exported = await artifactManager.exportSession(source.id)
+      assert.ok(exported.toolResults)
+      assert.ok(exported.toolResults.files.some(file => file.path === fixture.artifactName))
+
+      const imported = await artifactManager.importSession(exported)
+      const targetDir = toolResultSessionDir(artifactManager.cwd, imported.id)
+      const targetFile = join(targetDir, fixture.artifactName)
+      const targetDisplay = relative(artifactManager.cwd, targetFile).replace(/\\/g, '/')
+
+      assert.ok(existsSync(targetFile))
+      assert.strictEqual(readFileSync(targetFile, 'utf-8'), 'complete persisted content')
+
+      const messages = artifactManager.getMessages(imported.id)
+      assert.ok(messages[0].parts[0].data.output.includes(targetDisplay))
+      assert.ok(!messages[0].parts[0].data.output.includes(fixture.displayPath))
+
+      const manifest = JSON.parse(readFileSync(join(targetDir, 'manifest.json'), 'utf-8'))
+      assert.strictEqual(manifest.records[0].displayPath, targetDisplay)
+      assert.ok(manifest.records[0].replacement.includes(targetDisplay))
+    } finally {
+      artifactManager.close()
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 
   it('exports and imports full recoverable session state', async () => {

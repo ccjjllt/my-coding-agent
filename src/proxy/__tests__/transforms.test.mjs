@@ -67,6 +67,38 @@ describe('P2.1 transforms: Anthropic → OpenAI messages', () => {
     assert.equal(msgs.length, 1)
     assert.equal(msgs[0].role, 'user')
   })
+
+  test('managed tool_result markers remain intact in OpenAI tool messages', () => {
+    const persisted = [
+      '[Large tool result persisted]',
+      'Tool: FileRead',
+      'Original chars: 120000',
+      'Full content path: .chovy/memory/sessions/s1/tool-results/FileRead-a.txt',
+      '',
+      'Preview:',
+      'bounded preview',
+      '',
+      '[...full tool result saved to .chovy/memory/sessions/s1/tool-results/FileRead-a.txt]',
+    ].join('\n')
+    const truncated = 'partial\n\n[Tool result truncated by batch budget: original 90000 chars, limit 200000 chars.]'
+
+    const msgs = anthropicToOpenAIMessages(null, [{
+      role: 'user',
+      content: [
+        { type: 'tool_result', tool_use_id: 'tu_persisted', content: persisted },
+        { type: 'tool_result', tool_use_id: 'tu_truncated', content: truncated },
+      ],
+    }])
+
+    assert.deepEqual(msgs.map(m => [m.role, m.tool_call_id]), [
+      ['tool', 'tu_persisted'],
+      ['tool', 'tu_truncated'],
+    ])
+    assert.equal(msgs[0].content, persisted)
+    assert.equal(msgs[1].content, truncated)
+    assert.match(msgs[0].content, /Full content path: \.chovy\/memory\/sessions\/s1\/tool-results\/FileRead-a\.txt/)
+    assert.match(msgs[1].content, /Tool result truncated by batch budget/)
+  })
 })
 
 describe('P2.1 transforms: Anthropic → OpenAI tools', () => {

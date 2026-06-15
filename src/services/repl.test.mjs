@@ -78,6 +78,68 @@ describe('REPL runtime status rendering', () => {
     assert.match(stripAnsi(vimOutput), /Vim key mode is not enabled/)
   })
 
+  it('sets, shows, and clears reactive goals in the REPL', async () => {
+    const engine = {
+      goal: null,
+      setGoal(condition) { this.goal = { condition, react: 0 } },
+      getGoal() { return this.goal },
+      clearGoal() { this.goal = null },
+    }
+    let persisted = 0
+    const repl = makeReplCommandInstance({
+      engine,
+      persistSession: async () => { persisted++ },
+    })
+
+    const setOutput = await captureConsole(() => repl.cmdGoal('ship reliably'))
+    const showOutput = await captureConsole(() => repl.cmdGoal(''))
+    const clearOutput = await captureConsole(() => repl.cmdGoal('off'))
+
+    assert.equal(engine.goal, null)
+    assert.equal(persisted, 2)
+    assert.match(stripAnsi(setOutput), /Goal set: ship reliably/)
+    assert.match(stripAnsi(showOutput), /Active goal: ship reliably/)
+    assert.match(stripAnsi(clearOutput), /Goal cleared/)
+  })
+
+  it('routes coordinator commands through the REPL runtime tool path', async () => {
+    const calls = []
+    const engine = {
+      messages: [],
+      model: 'test-model',
+      providerKey: 'test',
+      provider: { name: 'Test Provider' },
+      runtimeConfig: { provider: 'test' },
+      permissionCtx: {
+        check: async (tool, input, context) => {
+          calls.push(['permission', tool.name, input.tasks[0].prompt, context?.autoApprove === true])
+          return { allowed: true }
+        },
+      },
+      tools: [{
+        name: 'Coordinator',
+        call: async (input, context) => {
+          calls.push(['call', input.tasks[0].agentType, input.tasks[0].readOnly, input.arbitrate, input.autoRoute, input.sessionId, context.sessionId, context.permissionCtx ? 'permissionCtx' : 'missing'])
+          return { output: 'Coordinator ok' }
+        },
+      }],
+    }
+    const repl = makeReplCommandInstance({
+      engine,
+      sessionId: 'session-repl',
+      cwd: 'D:\\workspace',
+    })
+
+    const output = await captureConsole(() => repl.cmdCoordinator('audit src --agent Explore --no-arbitrate --no-auto-route'))
+
+    assert.deepEqual(calls, [
+      ['permission', 'Coordinator', 'audit src', true],
+      ['call', 'Explore', true, false, false, 'session-repl', 'session-repl', 'permissionCtx'],
+    ])
+    assert.match(stripAnsi(output), /Coordinator dispatch:/)
+    assert.match(stripAnsi(output), /Coordinator ok/)
+  })
+
   it('transcribes voice files in the REPL and can submit the transcript', async () => {
     const root = await mkdtemp(join(tmpdir(), 'chovy-repl-voice-'))
     const cwd = join(root, 'workspace')

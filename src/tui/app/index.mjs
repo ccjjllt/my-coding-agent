@@ -3,8 +3,7 @@
 // ============================================================
 
 import { EventEmitter } from 'events'
-import { Container } from '../core/index.mjs'
-import { applyTheme, listThemes, Logo, Spinner, StatusBar, Dialog, Message } from '../core/styled.mjs'
+import { applyTheme, listThemes, Spinner, StatusBar, Dialog, Message } from '../core/styled.mjs'
 import { ScreenManager } from '../ScreenManager.mjs'
 import { InputBox } from '../InputBox.mjs'
 import { SlashCommands } from '../SlashCommands.mjs'
@@ -39,13 +38,14 @@ export class TUIApp extends EventEmitter {
       onChange: (text) => { void this.updateSuggestions(text) },
       maxHeight: 5,
     })
-    this.logo = new Logo()
+    // P0-3 清理：移除死成员 this.logo / this.root / this.messageArea。
+    //   - logo：从未被任何渲染路径读取（header 自绘品牌）。
+    //   - root：Container 实例从未被遍历/渲染。
+    //   - messageArea：addChild 存了 children，但 renderBody 直接遍历 this.messages，
+    //     messageArea.children 是纯冗余副本，白占内存。
     this.spinner = new Spinner({ onFrame: () => this._render() })
     this.statusBar = new StatusBar()
     this.dialog = new Dialog({ visible: false })
-    this.root = new Container({ layout: 'vertical' })
-    this.messageArea = new Container({ layout: 'vertical' })
-    this.messageArea.id = 'message-area'
     this.slash = new SlashCommands()
     this.keybinds = new KeybindManager(options.keybinds || {})
     this.mascot = new MascotManager(options.mascot || {})
@@ -84,6 +84,8 @@ export class TUIApp extends EventEmitter {
     this.leftStatus = []
     this.rightStatus = []
     this.started = false
+    this._lastFrame = null
+    this._lastFrameSize = null
 
     this.screen.on('key', (key) => this._handleKey(key))
     this.screen.on('resize', () => this._render())
@@ -98,6 +100,7 @@ export class TUIApp extends EventEmitter {
 
   stop() {
     this.spinner.stop()
+    this.mascot.destroy?.()
     this.screen.stop()
   }
 
@@ -120,9 +123,7 @@ export class TUIApp extends EventEmitter {
       kind: options.kind,
     })
     this.messages.push(msg)
-    this.messageArea.addChild(msg)
     while (this.messages.length > this.maxMessages) this.messages.shift()
-    while (this.messageArea.children.length > this.maxMessages) this.messageArea.children.shift()
     if (!options.keepScroll) this.scrollOffset = 0
     if (!options.silent) this._render()
   }
@@ -364,7 +365,6 @@ export class TUIApp extends EventEmitter {
 
   clearMessages() {
     this.messages = []
-    this.messageArea.children = []
     this.liveAssistant = ''
     this.scrollOffset = 0
     this._render()
@@ -554,9 +554,36 @@ export class TUIApp extends EventEmitter {
     const stdout = process.stdout
     const width = Math.max(60, stdout.columns || 100)
     const height = Math.max(20, stdout.rows || 30)
-    stdout.write('\x1b[2J\x1b[H')
-    stdout.write(this.layout.render({ width, height }))
+    const frame = this.layout.render({ width, height })
+    const patch = buildFramePatch(this._lastFrame, frame, {
+      previousSize: this._lastFrameSize,
+      nextSize: { width, height },
+    })
+    if (patch.output) stdout.write(patch.output)
+    this._lastFrame = frame
+    this._lastFrameSize = { width, height }
   }
+}
+
+export function buildFramePatch(previousFrame, nextFrame, { previousSize = null, nextSize = null } = {}) {
+  const next = String(nextFrame || '')
+  const sizeChanged = previousSize?.width !== nextSize?.width || previousSize?.height !== nextSize?.height
+  if (previousFrame == null || sizeChanged) {
+    return { output: '\x1b[2J\x1b[H' + next, full: true, changedLines: null }
+  }
+
+  const previousLines = String(previousFrame || '').split('\n')
+  const nextLines = next.split('\n')
+  const maxLines = Math.max(previousLines.length, nextLines.length)
+  const chunks = []
+
+  for (let i = 0; i < maxLines; i++) {
+    const line = nextLines[i] || ''
+    if ((previousLines[i] || '') === line) continue
+    chunks.push(`\x1b[${i + 1};1H\x1b[2K${line}`)
+  }
+
+  return { output: chunks.join(''), full: false, changedLines: chunks.length }
 }
 
 function inferToolName(message) {
