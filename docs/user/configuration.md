@@ -1,5 +1,7 @@
 ﻿# Configuration
 
+Languages: **English** | [简体中文](configuration.zh-CN.md)
+
 Two surfaces:
 
 - `.env` — secrets and behavior flags. Git-ignored.

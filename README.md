@@ -5,6 +5,11 @@
 <h1 align="center">Chovy Code</h1>
 
 <p align="center">
+  <strong>English</strong> ·
+  <a href="README.zh-CN.md">简体中文</a>
+</p>
+
+<p align="center">
   A pure-JavaScript, terminal-first coding agent: multi-provider LLMs, tool
   orchestration, fine-grained permissions, persistent memory, sub-agents, and
   a React/Ink TUI.

@@ -13,6 +13,9 @@ Semantic Versioning.
 - GitHub Actions CI matrix (Linux/macOS/Windows x Node 20/22).
 - Open-source governance files: `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`,
   `SECURITY.md`, issue & PR templates.
+- Bilingual user documentation: `README.zh-CN.md` plus
+  `docs/user/*.zh-CN.md`. Each English page links to its Chinese
+  counterpart and vice versa.
 
 ### Changed
 

@@ -1,5 +1,7 @@
 ﻿# Providers
 
+Languages: **English** | [简体中文](providers.zh-CN.md)
+
 | Provider | Protocol | Env var | Sample model id |
 |---|---|---|---|
 | `anthropic` | Anthropic | `ANTHROPIC_API_KEY` | `anthropic/claude-sonnet-4-20250514` |

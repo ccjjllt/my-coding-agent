@@ -1,5 +1,7 @@
 ﻿# FAQ
 
+Languages: **English** | [简体中文](faq.zh-CN.md)
+
 - **`No API key configured`** — set at least one `*_API_KEY` in `.env`, or
   pass `--model <provider/model>` matching a configured provider.
 - **`Chovy TUI requires an interactive TTY.`** — use `--print-providers` /

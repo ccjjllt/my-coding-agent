@@ -1,5 +1,7 @@
 ﻿# CLI Reference
 
+Languages: **English** | [简体中文](cli.zh-CN.md)
+
 ```text
 chovy [path]                      Open project at <path> (default: cwd)
   -m, --model <id>                provider/model selector

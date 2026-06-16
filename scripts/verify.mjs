@@ -37,6 +37,7 @@ const FORBIDDEN_PACKAGE_PATHS = [
 ]
 const REQUIRED_PACKAGE_PATHS = [
   'README.md',
+  'README.zh-CN.md',
   'AGENTS.md',
   'LICENSE',
   'package.json',

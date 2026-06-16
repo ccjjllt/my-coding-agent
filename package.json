@@ -27,6 +27,7 @@
     "!src/**/__tests__/**",
     "!scripts/legacy/**",
     "README.md",
+    "README.zh-CN.md",
     "AGENTS.md",
     "LICENSE"
   ],
