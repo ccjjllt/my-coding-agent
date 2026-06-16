@@ -6,8 +6,22 @@
 
 import { Box, Text } from 'ink'
 import type { Metrics, RuntimeInfo } from '../types'
-import { getTheme } from '../theme'
-import { buildStatusLineView } from '../statusLine'
+import { getTheme, type Theme } from '../theme'
+import { buildStatusLineView, type StatusCell, type StatusCellTone } from '../statusLine'
+
+function toneColor(t: Theme, tone: StatusCellTone): string {
+  switch (tone) {
+    case 'brand': return t.brand.hex()
+    case 'text': return t.text.hex()
+    case 'dim': return t.dim.hex()
+    case 'muted': return t.muted.hex()
+    case 'info': return t.info.hex()
+    case 'success': return t.success.hex()
+    case 'warning': return t.warning.hex()
+    case 'danger': return t.danger.hex()
+    default: return t.text.hex()
+  }
+}
 
 export function StatusLine({ metrics, runtime, width = 100 }: {
   metrics: Metrics
@@ -16,18 +30,16 @@ export function StatusLine({ metrics, runtime, width = 100 }: {
 }) {
   const t = getTheme()
   const view = buildStatusLineView({ metrics, runtime, width })
-  const ctx = view.contextPercent
-  const ctxColor = ctx >= 90 ? t.danger.hex() : ctx >= 70 ? t.warning.hex() : t.success.hex()
+  const cells: StatusCell[] = view.cells || []
 
   return (
     <Box width={width}>
-      <Text color={t.brand.hex()} bold>{view.model}</Text>
-      {view.provider ? <Text color={t.dim.hex()}> | {view.provider}</Text> : null}
-      {view.mode ? <Text color={t.dim.hex()}> | {view.mode}</Text> : null}
-      {view.spacer ? <Text>{view.spacer}</Text> : null}
-      {view.contextPrefix ? <Text color={t.dim.hex()}>{view.contextPrefix}</Text> : null}
-      {view.contextBar ? <Text color={ctxColor}>{view.contextBar}</Text> : null}
-      {view.tail ? <Text color={t.dim.hex()}>{view.tail}</Text> : null}
+      {cells.map((cell, i) => (
+        <Text key={cell.id}>
+          {i > 0 ? <Text color={t.muted.hex()}> | </Text> : null}
+          <Text color={toneColor(t, cell.tone)} bold={cell.bold}>{cell.text}</Text>
+        </Text>
+      ))}
     </Box>
   )
 }

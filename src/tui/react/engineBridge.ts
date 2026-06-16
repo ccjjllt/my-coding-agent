@@ -41,6 +41,8 @@ export interface BridgeState {
 
 const initialMetrics: Metrics = {
   tokens: 0,
+  inputTokens: 0,
+  outputTokens: 0,
   contextPercent: 0,
   costUSD: 0,
   toolsRunning: 0,
@@ -154,6 +156,7 @@ export class ReactAppShim extends EventEmitter {
       runtime: {
         model: this.model,
         providerName: this.provider?.name || 'provider',
+        providerKey: this.provider?.id || '',
         mode: this.mode,
         permissionMode: this.permissionMode,
         sessionId: this.sessionId || 'new',

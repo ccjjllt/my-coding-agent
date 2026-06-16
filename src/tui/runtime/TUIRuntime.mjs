@@ -32,6 +32,9 @@ export function parseTUIArgs(argv) {
     permission: null,
     model: null,
     port: null,
+    noBuild: false,
+    printProviders: false,
+    printConfig: false,
   }
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
@@ -44,6 +47,9 @@ export function parseTUIArgs(argv) {
     else if (arg === '--permission' || arg === '-p') options.permission = argv[++i]
     else if (arg === '--port') options.port = Number(argv[++i])
     else if (arg === '--cwd') options.cwd = resolve(argv[++i])
+    else if (arg === '--no-build') options.noBuild = true
+    else if (arg === '--print-providers') options.printProviders = true
+    else if (arg === '--print-config') options.printConfig = true
     else if (!arg.startsWith('-')) options.cwd = resolve(arg)
   }
   return options
@@ -67,13 +73,24 @@ export function renderTUIEntrypointHelp(defaultCwd = process.cwd()) {
     '  -c, --continue          Continue latest session for the working directory',
     '  -s, --session <id>      Resume a specific session',
     '  --fork                  Fork the resumed session before continuing',
+    '  --no-build              Do not auto-build dist/tui (fail if missing)',
+    '  --print-config          Print effective config as JSON and exit',
+    '  --print-providers       Print configured providers and exit',
     '  -h, --help              Display help for command',
   ].join('\n')
 }
 
+/**
+ * Load `<cwd>/.env` into process.env. Existing process.env values win.
+ * Returns the absolute path that was loaded, or false if no `.env` found.
+ * The first call within a process logs a single banner line so users can
+ * see that local secrets just landed in their session (S1 secret guard).
+ */
+const __envBannerSeen = new Set()
 export function loadTUIEnv(cwd = process.cwd()) {
   const envPath = resolve(cwd, '.env')
   if (!existsSync(envPath)) return false
+  let loaded = 0
   for (const line of readFileSync(envPath, 'utf-8').split('\n')) {
     const t = line.trim()
     if (!t || t.startsWith('#')) continue
@@ -81,10 +98,19 @@ export function loadTUIEnv(cwd = process.cwd()) {
     if (i > 0) {
       const key = t.slice(0, i).trim()
       const value = t.slice(i + 1).trim().replace(/^["']|["']$/g, '')
-      if (value && !process.env[key]) process.env[key] = value
+      if (value && !process.env[key]) {
+        process.env[key] = value
+        loaded++
+      }
     }
   }
-  return true
+  if (loaded > 0 && !__envBannerSeen.has(envPath)) {
+    __envBannerSeen.add(envPath)
+    // Single-line, non-secret-leaking banner. Stays on stderr so it never
+    // pollutes structured stdout consumers (--print-config / --print-providers).
+    try { process.stderr.write(`[chovy] local secrets loaded from ${envPath} (${loaded} key(s))\n`) } catch {}
+  }
+  return envPath
 }
 
 export function resolveWorkMode(modeName = 'build', registry = getModeRegistry()) {
@@ -323,11 +349,13 @@ function stripRipgrepPrefix(line) {
 }
 
 export function runtimeSummary(engine) {
-  if (!engine) return { tokens: 0, contextPercent: 0, costUSD: 0, compactCount: 0 }
+  if (!engine) return { tokens: 0, inputTokens: 0, outputTokens: 0, contextPercent: 0, costUSD: 0, compactCount: 0 }
   const stats = engine.getStats()
   const context = engine.getContextStatus()
   return {
     tokens: stats.totalInputTokens + stats.totalOutputTokens,
+    inputTokens: stats.totalInputTokens || 0,
+    outputTokens: stats.totalOutputTokens || 0,
     contextPercent: context.percent || 0,
     costUSD: stats.totalCostUSD || 0,
     compactCount: context.compactCount || 0,
@@ -750,6 +778,8 @@ export class TUIRuntime {
       case 'usage':
         this.app.updateMetrics({
           tokens: (event.data.inputTokens || 0) + (event.data.outputTokens || 0),
+          inputTokens: event.data.inputTokens || 0,
+          outputTokens: event.data.outputTokens || 0,
           costUSD: event.data.totalCostUSD || this.app.metrics.costUSD,
         })
         break

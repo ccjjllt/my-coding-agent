@@ -89,6 +89,8 @@ export interface ToolEvent {
 /** 上下文指标（对标 chovy metrics）。 */
 export interface Metrics {
   tokens: number
+  inputTokens: number
+  outputTokens: number
   contextPercent: number
   costUSD: number
   toolsRunning: number

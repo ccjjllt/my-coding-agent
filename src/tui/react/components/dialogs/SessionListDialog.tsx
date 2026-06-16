@@ -3,8 +3,9 @@
 // Controlled recent-session picker view for the React/Ink TUI.
 // ============================================================
 
-import { Box, Text } from 'ink'
+import { Text } from 'ink'
 import { getTheme } from '../../theme'
+import { Card, PickerListItem } from '../Surface'
 
 export interface SessionOption {
   id: string
@@ -16,9 +17,11 @@ export interface SessionOption {
 export function SessionListDialog({
   sessions,
   selectedIndex = 0,
+  query = '',
 }: {
   sessions: SessionOption[]
   selectedIndex?: number
+  query?: string
 }) {
   const t = getTheme()
   const maxVisible = 18
@@ -27,32 +30,31 @@ export function SessionListDialog({
     Math.max(0, sessions.length - maxVisible),
   )
   const list = sessions.slice(start, start + maxVisible)
+  const showing = sessions.length > maxVisible
+    ? `Showing ${start + 1}-${start + list.length} of ${sessions.length}`
+    : ''
+  const footer = ['↑/↓ navigate', 'Enter resume', 'Esc cancel', showing].filter(Boolean).join(' · ')
+  const subtitle = query ? `q: ${query}` : ''
 
   return (
-    <Box flexDirection="column" borderStyle="round" borderColor={t.brand.hex()} paddingX={2} paddingY={1}>
-      <Text color={t.brand.hex()} bold>Recent Sessions</Text>
+    <Card title="Recent Sessions" subtitle={subtitle} tone="brand" footer={footer}>
       {list.length === 0 ? (
         <Text color={t.dim.hex()}>No saved sessions.</Text>
       ) : (
         list.map((session, i) => {
           const absoluteIndex = start + i
           const isSel = absoluteIndex === selectedIndex
-          const current = session.current ? '*' : ' '
           return (
-            <Text key={session.id}>
-              <Text color={isSel ? t.brand.hex() : t.dim.hex()} bold={isSel}>{isSel ? '>' : ' '} </Text>
-              <Text color={session.current ? t.success.hex() : t.muted.hex()}>{current}</Text>
-              <Text color={t.text.hex()}> {session.id.slice(0, 8)}</Text>
-              <Text color={t.dim.hex()}> {session.title.slice(0, 36)}</Text>
-              <Text color={t.muted.hex()}> {session.updatedAt}</Text>
-            </Text>
+            <PickerListItem
+              key={session.id}
+              selected={isSel}
+              current={session.current}
+              label={session.id.slice(0, 8) + '  ' + session.title.slice(0, 36)}
+              meta={[{ text: session.updatedAt, tone: 'muted' }]}
+            />
           )
         })
       )}
-      {sessions.length > maxVisible ? (
-        <Text color={t.dim.hex()}>Showing {start + 1}-{start + list.length} of {sessions.length}</Text>
-      ) : null}
-      <Text color={t.muted.hex()} dim marginTop={1}>Up/Down navigate | Enter resume | Esc cancel</Text>
-    </Box>
+    </Card>
   )
 }

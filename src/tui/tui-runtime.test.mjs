@@ -97,7 +97,7 @@ describe('TUI runtime helpers', () => {
       getStats: () => ({ totalInputTokens: 10, totalOutputTokens: 5, totalCostUSD: 0.01 }),
       getContextStatus: () => ({ percent: 7, compactCount: 2 }),
     })
-    assert.deepEqual(summary, { tokens: 15, contextPercent: 7, costUSD: 0.01, compactCount: 2 })
+    assert.deepEqual(summary, { tokens: 15, inputTokens: 10, outputTokens: 5, contextPercent: 7, costUSD: 0.01, compactCount: 2 })
   })
 
   it('renders provider setup and command help text', () => {

@@ -126,7 +126,7 @@ function DiffContent({ text, maxLines }: { text: string; maxLines: number }) {
 /** 思考/推理块（D5）：dim 斜体风，与正文区分。 */
 function ThinkingContent({ text, maxLines }: { text: string; maxLines: number }) {
   const t = getTheme()
-  const sliced = sliceDisplayLines(splitDisplayLines(text), maxLines)
+  const sliced = sliceDisplayLines(splitDisplayLines(text), maxLines, { mode: 'tail' })
   return (
     <Box flexDirection="column" marginY={0}>
       <Text color={t.info.hex()} dim>{'  '}✻ Thinking</Text>

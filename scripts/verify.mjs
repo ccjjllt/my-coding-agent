@@ -48,6 +48,7 @@ const FORBIDDEN_BIN_NAMES = ['agent', 'chovy-agent', 'chovy-tui', 'chovy-ppt']
 const checks = [
   ['utf8', null, null],
   ['env-example', null, null],
+  ['local-env-secrets', null, null],
   ['package-metadata', null, null],
   ['esm', null, null],
   ['build:tui', process.execPath, ['scripts/build-tui.mjs']],
@@ -165,6 +166,44 @@ function validateEnvExample() {
   }
 }
 
+/**
+ * Local-only `.env` should never reach the published tarball. We rely on the
+ * package-pack check to enforce that, but also do a fast structural scan
+ * here so reviewers immediately see whether real secrets sit in the working
+ * tree. We do not print the values; we print only key names that look like
+ * provider tokens (high-entropy or known prefix). Set `CHOVY_VERIFY_ALLOW_LOCAL_ENV=1`
+ * to silence this check in trusted environments.
+ */
+function validateLocalEnvSecrets() {
+  if (process.env.CHOVY_VERIFY_ALLOW_LOCAL_ENV === '1') return
+  if (!existsSync('.env')) return
+  const content = readFileSync('.env', 'utf-8')
+  const tokens = []
+  const PREFIX_DENY = [/^sk-/, /^sk-ant-/, /^sk-or-/, /^AKIA/, /^ghp_/, /^glpat-/]
+  for (const line of content.split(/\r?\n/)) {
+    const trimmed = line.trim()
+    if (!trimmed || trimmed.startsWith('#')) continue
+    const match = trimmed.match(/^([A-Z0-9_]+)=(.*)$/)
+    if (!match) continue
+    const [, key, rawValue] = match
+    if (!EXAMPLE_SECRET_KEYS.includes(key) && !/_API_KEY$/.test(key) && !/_TOKEN$/.test(key)) continue
+    const value = String(rawValue || '').trim().replace(/^["']|["']$/g, '')
+    if (!value) continue
+    const looksReal = value.length >= 24 || PREFIX_DENY.some((p) => p.test(value))
+    if (looksReal) tokens.push(`${key} (${value.length} chars)`)
+  }
+  if (tokens.length === 0) return
+  // We do not fail the build here: the npm-pack content check is the actual
+  // gate against shipping secrets. We do warn loudly so the developer notices.
+  process.stderr.write(
+    `[verify] local-env-secrets: working-tree .env contains likely real values:\n` +
+    tokens.map((t) => `  - ${t}`).join('\n') + '\n' +
+    '  These keys are gitignored and excluded from npm pack, but please double\n' +
+    '  check before sharing the working tree. Set CHOVY_VERIFY_ALLOW_LOCAL_ENV=1\n' +
+    '  to silence this warning.\n',
+  )
+}
+
 function runCheck([name, command, args]) {
   return new Promise((resolve) => {
     const child = spawn(command, args, {
@@ -241,6 +280,15 @@ for (const check of checks) {
       validateEnvExample()
     } catch (err) {
       console.error(`\n[verify] env-example failed: ${err.message}`)
+      process.exit(1)
+    }
+    continue
+  }
+  if (check[0] === 'local-env-secrets') {
+    try {
+      validateLocalEnvSecrets()
+    } catch (err) {
+      console.error(`\n[verify] local-env-secrets failed: ${err.message}`)
       process.exit(1)
     }
     continue

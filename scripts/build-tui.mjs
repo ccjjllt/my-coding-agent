@@ -20,6 +20,7 @@ const root = resolve(__dirname, '..')
 const entry = resolve(root, 'src', 'tui', 'react', 'index.tsx')
 const outdir = resolve(root, 'dist', 'tui')
 const watch = process.argv.includes('--watch')
+const quiet = process.argv.includes('--quiet')
 
 const commonOptions = {
   bundle: true,
@@ -30,7 +31,7 @@ const commonOptions = {
   packages: 'external',
   sourcemap: false,
   jsx: 'automatic',
-  logLevel: 'info',
+  logLevel: quiet ? 'silent' : 'info',
   // .mjs/.mjs 入口需要明确 loader：tsx/ts 走默认 ts loader，.mjs 走 js。
   entryPoints: [entry],
   outdir,
@@ -50,13 +51,13 @@ async function main() {
   if (watch) {
     const ctx = await context(commonOptions)
     await ctx.watch()
-    console.log('[build-tui] watching src/tui/react/ for changes...')
+    if (!quiet) console.log('[build-tui] watching src/tui/react/ for changes...')
   } else {
     const t0 = Date.now()
     const result = await build(commonOptions)
     const ms = Date.now() - t0
     const outputs = result.outputFiles?.length ?? result.metafile?.outputs ? Object.keys(result.metafile.outputs).length : 1
-    console.log(`[build-tui] built in ${ms}ms (${outputs} output(s)) → ${outdir}`)
+    if (!quiet) console.log(`[build-tui] built in ${ms}ms (${outputs} output(s)) → ${outdir}`)
   }
 }
 

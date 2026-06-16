@@ -2,15 +2,40 @@ import type { UIMessage } from './types'
 
 export type TimelineItem =
   | { type: 'message'; key: string; message: UIMessage }
+  | { type: 'tool-group'; key: string; messages: UIMessage[] }
   | { type: 'thinking'; key: string; text: string }
   | { type: 'assistant-live'; key: string; text: string }
 
-export function buildTimelineItems(messages: UIMessage[] = [], liveThinking = '', liveAssistant = ''): TimelineItem[] {
-  const items: TimelineItem[] = messages.map((message) => ({
-    type: 'message',
-    key: `message:${message.id}`,
-    message,
-  }))
+export function buildTimelineItems(
+  messages: UIMessage[] = [],
+  liveThinking = '',
+  liveAssistant = '',
+  options: { groupTools?: boolean; groupToolThreshold?: number } = {},
+): TimelineItem[] {
+  const groupTools = options.groupTools !== false
+  const threshold = Math.max(2, options.groupToolThreshold ?? 3)
+  const items: TimelineItem[] = []
+  let i = 0
+  while (i < messages.length) {
+    const message = messages[i]
+    if (groupTools && message.kind === 'tool') {
+      let j = i
+      const run: UIMessage[] = []
+      while (j < messages.length && messages[j].kind === 'tool') {
+        run.push(messages[j])
+        j++
+      }
+      if (run.length >= threshold) {
+        items.push({ type: 'tool-group', key: `tools:${run[0].id}-${run[run.length - 1].id}`, messages: run })
+      } else {
+        for (const m of run) items.push({ type: 'message', key: `message:${m.id}`, message: m })
+      }
+      i = j
+      continue
+    }
+    items.push({ type: 'message', key: `message:${message.id}`, message })
+    i++
+  }
   if (liveThinking) items.push({ type: 'thinking', key: 'live:thinking', text: liveThinking })
   if (liveAssistant) items.push({ type: 'assistant-live', key: 'live:assistant', text: liveAssistant })
   return items

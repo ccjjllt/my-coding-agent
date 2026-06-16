@@ -1,5 +1,6 @@
-import { Box, Text } from 'ink'
+import { Text } from 'ink'
 import { getTheme } from '../../theme'
+import { Card } from '../Surface'
 // @ts-ignore .mjs modules are bundled by the TUI build.
 import { BUILTIN_COMMANDS, listCommandsByCategory } from '../../../CommandCatalog.mjs'
 
@@ -84,11 +85,21 @@ export function HelpDialog({
   const panelWidth = Math.max(58, Math.min(width - 2, 112))
   const commandWidth = panelWidth >= 96 ? 34 : 28
   const keybindWidth = panelWidth >= 96 ? 13 : 0
+  const footerParts = [
+    page.total ? `${page.start + 1}-${page.end} / ${page.total}` : 'No commands',
+  ]
+  if (page.hasPrevious) footerParts.push('↑/PgUp')
+  if (page.hasNext) footerParts.push('↓/PgDn')
+  footerParts.push('Esc/q close')
 
   return (
-    <Box flexDirection="column" width={panelWidth} borderStyle="round" borderColor={t.brand.hex()} paddingX={2} paddingY={1}>
-      <Text color={t.brand.hex()} bold>Chovy Code Commands</Text>
-      <Text color={t.muted.hex()}>Full runtime catalog | ! shell | @file</Text>
+    <Card
+      title="Chovy Code Commands"
+      subtitle="Full runtime catalog · ! shell · @file"
+      tone="brand"
+      width={panelWidth}
+      footer={footerParts.join(' · ')}
+    >
       {page.rows.map((row) => (
         row.type === 'category' ? (
           <Text key={row.key} color={t.info.hex()} bold>{row.label}</Text>
@@ -102,12 +113,6 @@ export function HelpDialog({
           </Text>
         )
       ))}
-      <Text color={t.muted.hex()}>
-        {page.total ? `${page.start + 1}-${page.end} / ${page.total}` : 'No commands'}
-        {page.hasPrevious ? '  Up/PgUp' : ''}
-        {page.hasNext ? '  Down/PgDn' : ''}
-        {'  Esc/q close'}
-      </Text>
-    </Box>
+    </Card>
   )
 }

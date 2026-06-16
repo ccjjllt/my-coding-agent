@@ -6,7 +6,7 @@
 // ============================================================
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Box, useApp, useInput, useStdout } from 'ink'
+import { Box, useApp, useStdout } from 'ink'
 import { useChovyEngine } from '../useChovyEngine'
 import { getTheme, listThemeNames } from '../theme'
 import { MessageList } from './MessageList'
@@ -24,7 +24,9 @@ import { ThemeDialog } from './dialogs/ThemeDialog'
 import { ModelDialog } from './dialogs/ModelDialog'
 import { SessionListDialog } from './dialogs/SessionListDialog'
 import { useInputState } from '../hooks/useInputState'
+import { useTUIKeyboard } from '../hooks/useTUIKeyboard'
 import { acceptSuggestion, emptySuggestion, moveSuggestionSelection, resolveInputSuggestion } from '../autocomplete'
+import { filterPickerIndices, pickerSelectedOriginalIndex } from '../pickerFilter'
 import { buildBuiltinSidebarSections, mergeSidebarSections } from '../sidebar'
 import { clampMessageScroll } from '../messageWindow'
 import { codePointOffsetToStringIndex } from '../promptEditor'
@@ -42,20 +44,6 @@ function pickerOptionCount(picker: { kind: string; options?: any[] } | null) {
   return picker.options?.length || 0
 }
 
-function inputKeyName(input: string, key: Record<string, any>) {
-  if (key.return) return 'return'
-  if (key.escape) return 'escape'
-  if (key.backspace) return 'backspace'
-  if (key.delete) return 'delete'
-  if (key.tab) return 'tab'
-  if (key.leftArrow) return 'left'
-  if (key.rightArrow) return 'right'
-  if (key.upArrow) return 'up'
-  if (key.downArrow) return 'down'
-  if (key.pageUp) return 'pageup'
-  if (key.pageDown) return 'pagedown'
-  return String(key.name || input || '').toLowerCase()
-}
 
 export function ChovyApp(props: {
   cwd: string
@@ -93,6 +81,8 @@ export function ChovyApp(props: {
   const suggestionSeqRef = useRef(0)
   // Phase 4b：交互式选择器内部选择索引
   const [pickerIndex, setPickerIndex] = useState(0)
+  // Type-ahead query for Model/Session/Theme picker (O5)
+  const [pickerQuery, setPickerQuery] = useState('')
   const [helpScroll, setHelpScroll] = useState(0)
   const [autocompleteReady, setAutocompleteReady] = useState(false)
   const [suggestion, setSuggestion] = useState(emptySuggestion)
@@ -141,150 +131,67 @@ export function ChovyApp(props: {
   useEffect(() => {
     if (!picker) {
       setPickerIndex(0)
+      setPickerQuery('')
       setHelpScroll(0)
       return
     }
     if (picker.kind === 'theme') {
       setPickerIndex(Math.max(0, listThemeNames().indexOf(state.theme || 'terminal')))
+      setPickerQuery('')
       return
     }
     const current = picker.options?.findIndex((item: any) => item.current) ?? -1
     setPickerIndex(current >= 0 ? current : 0)
+    setPickerQuery('')
   }, [picker, state.theme])
 
-  // 全局键盘
-  useInput((input, key) => {
-    const keyName = inputKeyName(input, key as any)
-    // 0. 交互式选择器（model/theme/session）优先（最高优先级模态）
-    if (picker) {
-      if (picker.kind === 'help') {
-        const scrollHelp = (delta: number) => {
-          setHelpScroll((current) => clampHelpScroll(current + delta, helpRowCount, helpViewportRows))
-        }
-        if (key.return || keyName === 'escape' || input === 'q') engine.resolvePicker(null)
-        else if (key.upArrow || keyName === 'up') scrollHelp(-1)
-        else if (key.downArrow || keyName === 'down') scrollHelp(1)
-        else if ((key as any).pageUp || keyName === 'pageup') scrollHelp(-helpViewportRows)
-        else if ((key as any).pageDown || keyName === 'pagedown' || input === ' ') scrollHelp(helpViewportRows)
-        else if (keyName === 'home') setHelpScroll(0)
-        else if (keyName === 'end') setHelpScroll(clampHelpScroll(helpRowCount, helpRowCount, helpViewportRows))
-        return
+  // Global keyboard — see src/tui/react/keyboard.ts for the priority chain.
+  useTUIKeyboard({
+    snapshot: () => ({
+      picker: picker ? { kind: picker.kind as any } : null,
+      pickerQuery,
+      pendingDialog: !!state.pendingDialog,
+      suggestion: { visible: suggestion.visible, type: suggestion.type },
+      isAtStart: inputState.isAtStart(),
+      isAtEnd: inputState.isAtEnd(),
+      text: inputState.text,
+    }),
+    helpRowCount,
+    helpViewportRows,
+    setHelpScroll: (next) => setHelpScroll((current) => next(current)),
+    picker: picker as any,
+    pickerIndex,
+    pickerQuery,
+    setPickerIndex: (next) => {
+      if (typeof next === 'function') setPickerIndex((current) => (next as any)(current))
+      else setPickerIndex(next as number)
+    },
+    setPickerQuery: (next) => {
+      if (typeof next === 'function') setPickerQuery((current) => (next as any)(current))
+      else setPickerQuery(next as string)
+    },
+    resolvePicker: engine.resolvePicker,
+    pickerOptionValue,
+    dialogHandleKey: (event) => {
+      if (!dialogNavRef.current && state.pendingDialog) {
+        dialogNavRef.current = createDialogNavigator(state.pendingDialog as any, engine.resolveDialog)
       }
-      if (keyName === 'escape') { setPickerIndex(0); engine.resolvePicker(null); return }
-      const maxIdx = Math.max(0, pickerOptionCount(picker) - 1)
-      if (key.upArrow) { setPickerIndex((i) => Math.max(0, i - 1)); return }
-      if (key.downArrow) { setPickerIndex((i) => Math.min(maxIdx, i + 1)); return }
-      if (key.return) {
-        const value = pickerOptionValue(picker, pickerIndex)
-        setPickerIndex(0)
-        engine.resolvePicker(value)
-        return
-      }
-      return
-    }
-
-    // 1. 对话框激活时优先处理
-    if (state.pendingDialog) {
-      if (!dialogNavRef.current) {
-        dialogNavRef.current = createDialogNavigator(state.pendingDialog, engine.resolveDialog)
-      }
-      dialogNavRef.current.handleKey({ name: key.return ? 'return' : keyName, char: input })
-      return
-    }
-    if (state.pendingDialog === null) dialogNavRef.current = null
-
-    // 2. Suggestions：slash commands and @file references.
-    if (suggestion.visible) {
-      if (keyName === 'escape') {
-        setSuggestion(emptySuggestion)
-        return
-      }
-      if (key.upArrow || keyName === 'up') {
-        setSuggestion((current) => moveSuggestionSelection(current, -1))
-        return
-      }
-      if (key.downArrow || keyName === 'down') {
-        setSuggestion((current) => moveSuggestionSelection(current, 1))
-        return
-      }
-      if (key.tab || keyName === 'tab' || (key.return && suggestion.type === 'command')) {
-        const next = acceptSuggestion(inputState.text, suggestion)
-        inputTextRef.current = next
-        inputState.setText(next)
-        setSuggestion(emptySuggestion)
-        return
-      }
-    }
-
-    if (key.upArrow || keyName === 'up') {
-      if (inputState.isAtStart() && inputState.recallPrevious()) {
-        setSuggestion(emptySuggestion)
-        return
-      }
-      inputState.handleInput({ name: 'up' })
-      return
-    }
-    if (key.downArrow || keyName === 'down') {
-      if (inputState.isAtEnd() && inputState.recallNext()) {
-        setSuggestion(emptySuggestion)
-        return
-      }
-      inputState.handleInput({ name: 'down' })
-      return
-    }
-    if ((key as any).pageUp || keyName === 'pageup') {
-      engine.setScrollOffset(clampMessageScroll(state.scrollOffset + messageViewportItems, timelineItemCount, messageViewportItems))
-      return
-    }
-    if ((key as any).pageDown || keyName === 'pagedown') {
-      engine.setScrollOffset(clampMessageScroll(state.scrollOffset - messageViewportItems, timelineItemCount, messageViewportItems))
-      return
-    }
-
-    // 2. Ctrl+C / Ctrl+D 退出
-    if (key.ctrl && (input === 'c' || input === 'd')) {
-      engine.exit()
-      setTimeout(() => app.exit(), 50)
-      return
-    }
-    // 3. Ctrl+L 清屏（清消息）
-    if (key.ctrl && input === 'l') {
-      // 清屏：让 Ink 重绘
-      stdout.write('\x1b[2J\x1b[H')
-      return
-    }
-    // 4. PgUp/PgDn 滚动（终端原生回卷，这里不处理）
-
-    // 5. 输入框
-    if (key.return && !key.shift) {
-      const text = inputState.text
-      if (text.trim()) {
-        if (text.trimStart().startsWith('/')) {
-          const v = text.trim()
-          const space = v.indexOf(' ')
-          const command = space > 0 ? v.slice(1, space) : v.slice(1)
-          const args = space > 0 ? v.slice(space + 1).trim() : ''
-          engine.command({ command, args })
-        } else {
-          engine.submit(text)
-        }
-        inputState.commitHistory(text)
-        inputTextRef.current = ''
-        inputState.clear()
-        setSuggestion(emptySuggestion)
-      }
-      return
-    }
-
-    // 6. 普通输入
-    inputState.handleInput({
-      name: keyName,
-      char: input,
-      ctrl: key.ctrl,
-      shift: key.shift,
-      alt: key.alt,
-      meta: key.meta,
-    })
+      dialogNavRef.current?.handleKey(event)
+    },
+    resetDialogNavigator: () => { dialogNavRef.current = null },
+    suggestion,
+    setSuggestion,
+    inputState,
+    inputTextRef,
+    scrollOffset: state.scrollOffset,
+    setScrollOffset: engine.setScrollOffset,
+    messageViewportItems,
+    timelineItemCount,
+    submit: engine.submit,
+    command: engine.command,
+    exit: engine.exit,
+    appExit: () => app.exit(),
+    clearScreen: () => stdout.write('\x1b[2J\x1b[H'),
   })
 
   const isBusy = state.metrics.toolsRunning > 0 || !!state.liveAssistant
@@ -292,7 +199,7 @@ export function ChovyApp(props: {
     ? (state.metrics.lastEvent || 'Working...')
     : state.liveAssistant ? 'Generating response'
     : state.metrics.lastEvent
-  const sidebarWidth = width >= 116 ? Math.min(34, Math.max(28, Math.floor(width * 0.28))) : 0
+  const sidebarWidth = width >= 90 ? Math.min(34, Math.max(26, Math.floor(width * 0.28))) : 0
   const mainWidth = sidebarWidth ? Math.max(60, width - sidebarWidth - 2) : width
   const sidebarSections = sidebarWidth
     ? mergeSidebarSections(buildBuiltinSidebarSections({
@@ -335,18 +242,35 @@ export function ChovyApp(props: {
               groups={helpGroups}
             />
           ) : null}
-          {picker.kind === 'theme' ? (
-            <ThemeDialog
-              currentTheme={state.theme || 'terminal'}
-              selectedIndex={pickerIndex}
-            />
-          ) : null}
-          {picker.kind === 'model' ? (
-            <ModelDialog options={(picker.options || []) as any} selectedIndex={pickerIndex} />
-          ) : null}
-          {picker.kind === 'session' ? (
-            <SessionListDialog sessions={(picker.options || []) as any} selectedIndex={pickerIndex} />
-          ) : null}
+          {picker.kind === 'theme' ? (() => {
+            const themeNames = listThemeNames()
+            const filtered = filterPickerIndices(themeNames, pickerQuery)
+            const visible = filtered.length > 0 || !pickerQuery ? (pickerQuery ? filtered.map((i) => themeNames[i]) : themeNames) : []
+            return (
+              <ThemeDialog
+                currentTheme={state.theme || 'terminal'}
+                selectedIndex={pickerIndex}
+                names={visible}
+                query={pickerQuery}
+              />
+            )
+          })() : null}
+          {picker.kind === 'model' ? (() => {
+            const opts = (picker.options || []) as any[]
+            const filtered = filterPickerIndices(opts, pickerQuery)
+            const visible = pickerQuery ? filtered.map((i) => opts[i]) : opts
+            return (
+              <ModelDialog options={visible} selectedIndex={pickerIndex} query={pickerQuery} />
+            )
+          })() : null}
+          {picker.kind === 'session' ? (() => {
+            const opts = (picker.options || []) as any[]
+            const filtered = filterPickerIndices(opts, pickerQuery)
+            const visible = pickerQuery ? filtered.map((i) => opts[i]) : opts
+            return (
+              <SessionListDialog sessions={visible} selectedIndex={pickerIndex} query={pickerQuery} />
+            )
+          })() : null}
         </Box>
       ) : null}
 

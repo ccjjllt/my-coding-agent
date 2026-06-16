@@ -1,5 +1,21 @@
 import type { Metrics, RuntimeInfo } from './types'
 
+export type StatusCellTone = 'brand' | 'text' | 'dim' | 'muted' | 'info' | 'success' | 'warning' | 'danger'
+
+export interface StatusCell {
+  /** Stable id for tests / sidebar reuse. */
+  id: string
+  /** Plain text content of this cell. */
+  text: string
+  /** Suggested rendering tone, mapped to theme colors by the renderer. */
+  tone: StatusCellTone
+  /** Higher = more important; cells with lower priority are dropped first
+   *  when the line does not fit. */
+  priority: number
+  /** Bold rendering hint. */
+  bold?: boolean
+}
+
 export interface StatusLineView {
   model: string
   provider: string
@@ -10,6 +26,11 @@ export interface StatusLineView {
   tail: string
   contextPercent: number
   text: string
+  /**
+   * Ordered list of cells used by the React renderer for rich rendering.
+   * Older callers can still rely on the legacy fields above.
+   */
+  cells: StatusCell[]
 }
 
 export function truncateStatusValue(value: unknown, max = 20): string {
@@ -51,6 +72,56 @@ function buildContextBar(percent: number, width: number): string {
   return `[${'#'.repeat(filled)}${'-'.repeat(barLen - filled)}]`
 }
 
+function buildStatusCells(metrics: Metrics, runtime: RuntimeInfo): StatusCell[] {
+  const percent = normalizeStatusPercent(metrics?.contextPercent)
+  const session = runtime?.sessionId ? String(runtime.sessionId).slice(0, 8) : 'new'
+  const inputTokens = formatStatusTokens(metrics?.inputTokens)
+  const outputTokens = formatStatusTokens(metrics?.outputTokens)
+  const cost = formatStatusCost(metrics?.costUSD)
+  const ctxTone: StatusCellTone = percent >= 90 ? 'danger' : percent >= 70 ? 'warning' : 'success'
+  const compact = metrics?.compactCount || 0
+
+  const cells: StatusCell[] = [
+    { id: 'model', text: String(runtime?.model || 'model'), tone: 'brand', priority: 100, bold: true },
+  ]
+  if (runtime?.providerName) {
+    const key = runtime?.providerKey ? `[${runtime.providerKey}]` : ''
+    cells.push({ id: 'provider', text: `${runtime.providerName}${key ? ' ' + key : ''}`, tone: 'dim', priority: 80 })
+  }
+  cells.push({ id: 'mode', text: `${runtime?.mode || 'default'}/${runtime?.permissionMode || 'default'}`, tone: 'dim', priority: 70 })
+  cells.push({ id: 'ctx', text: `ctx ${percent}%`, tone: ctxTone, priority: 90 })
+  if (metrics?.inputTokens || metrics?.outputTokens) {
+    cells.push({ id: 'tokens', text: `${inputTokens}/${outputTokens} tok`, tone: 'dim', priority: 60 })
+  } else if (metrics?.tokens) {
+    cells.push({ id: 'tokens', text: `${formatStatusTokens(metrics.tokens)} tok`, tone: 'dim', priority: 55 })
+  }
+  cells.push({ id: 'cost', text: cost, tone: 'dim', priority: 50 })
+  if (compact > 0) cells.push({ id: 'compact', text: `cmp ${compact}`, tone: 'info', priority: 40 })
+  cells.push({ id: 'session', text: `s:${session}`, tone: 'muted', priority: 30 })
+  return cells
+}
+
+/**
+ * Greedily drop low-priority cells until the joined line fits the requested
+ * width. Joiner is " | ". Always keep at least the highest-priority cell.
+ */
+export function fitStatusCells(cells: StatusCell[], width: number, joiner = ' | '): StatusCell[] {
+  const sorted = [...cells].sort((a, b) => a.priority - b.priority)
+  const visible = new Set(cells.map((_c, i) => i))
+  const lineWidth = () => {
+    const order = cells.filter((_, i) => visible.has(i))
+    return order.map((c) => c.text).join(joiner).length
+  }
+  while (lineWidth() > width && sorted.length > 1) {
+    const drop = sorted.shift()
+    if (!drop) break
+    const idx = cells.indexOf(drop)
+    if (idx >= 0) visible.delete(idx)
+    if (visible.size <= 1) break
+  }
+  return cells.filter((_, i) => visible.has(i))
+}
+
 function buildTailVariants(metrics: Metrics, session: string, percent: number, width: number): Array<{
   contextPrefix: string
   contextBar: string
@@ -86,6 +157,8 @@ export function buildStatusLineView({
   const separators = ' | '.length * 2
   const variants = buildTailVariants(metrics, session, percent, targetWidth)
 
+  const cells = fitStatusCells(buildStatusCells(metrics, runtime), targetWidth)
+
   for (const variant of variants) {
     const spacer = targetWidth >= 72 ? '    ' : '  '
     const fixed = separators + spacer.length + variant.contextPrefix.length + variant.contextBar.length + variant.tail.length
@@ -100,7 +173,7 @@ export function buildStatusLineView({
     const mode = truncateStatusValue(modeRaw, modeMax)
     const text = `${model} | ${provider} | ${mode}${spacer}${variant.contextPrefix}${variant.contextBar}${variant.tail}`
     if (text.length <= targetWidth) {
-      return { ...variant, model, provider, mode, spacer, contextPercent: percent, text }
+      return { ...variant, model, provider, mode, spacer, contextPercent: percent, text, cells }
     }
   }
 
@@ -115,5 +188,6 @@ export function buildStatusLineView({
     tail: '',
     contextPercent: percent,
     text: fallback,
+    cells,
   }
 }

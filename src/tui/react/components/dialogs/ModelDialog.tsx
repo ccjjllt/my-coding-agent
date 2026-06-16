@@ -3,8 +3,9 @@
 // Controlled model/provider picker view for the React/Ink TUI.
 // ============================================================
 
-import { Box, Text } from 'ink'
+import { Text } from 'ink'
 import { getTheme } from '../../theme'
+import { Card, PickerListItem } from '../Surface'
 
 export interface ModelOption {
   label: string
@@ -20,9 +21,11 @@ export interface ModelOption {
 export function ModelDialog({
   options,
   selectedIndex = 0,
+  query = '',
 }: {
   options: ModelOption[]
   selectedIndex?: number
+  query?: string
 }) {
   const t = getTheme()
   const maxVisible = 18
@@ -31,33 +34,35 @@ export function ModelDialog({
     Math.max(0, options.length - maxVisible),
   )
   const list = options.slice(start, start + maxVisible)
+  const showing = options.length > maxVisible
+    ? `Showing ${start + 1}-${start + list.length} of ${options.length}`
+    : ''
+  const footer = ['↑/↓ navigate', 'Enter select', 'Esc cancel', showing].filter(Boolean).join(' · ')
+  const subtitle = query ? `q: ${query}` : ''
 
   return (
-    <Box flexDirection="column" borderStyle="round" borderColor={t.brand.hex()} paddingX={2} paddingY={1}>
-      <Text color={t.brand.hex()} bold>Select Model</Text>
+    <Card title="Select Model" subtitle={subtitle} tone="brand" footer={footer}>
       {list.length === 0 ? (
         <Text color={t.dim.hex()}>No models are available from the current provider registry.</Text>
       ) : (
         list.map((opt, i) => {
           const absoluteIndex = start + i
           const isSel = absoluteIndex === selectedIndex
-          const current = opt.current ? '*' : ' '
-          const ready = opt.ready ? 'ready' : 'no key'
+          const meta = []
+          meta.push({ text: opt.ready ? '[ready]' : '[no key]', tone: (opt.ready ? 'success' : 'warning') as 'success' | 'warning' })
+          if (opt.protocol) meta.push({ text: opt.protocol, tone: 'muted' as const })
           return (
-            <Text key={opt.value}>
-              <Text color={isSel ? t.brand.hex() : t.dim.hex()} bold={isSel}>{isSel ? '>' : ' '} </Text>
-              <Text color={opt.current ? t.success.hex() : t.muted.hex()}>{current}</Text>
-              <Text color={opt.ready ? t.text.hex() : t.muted.hex()}> {opt.label}</Text>
-              <Text color={opt.ready ? t.success.hex() : t.warning.hex()}> [{ready}]</Text>
-              {opt.protocol ? <Text color={t.dim.hex()}> {opt.protocol}</Text> : null}
-            </Text>
+            <PickerListItem
+              key={opt.value}
+              selected={isSel}
+              current={opt.current}
+              ready={opt.ready}
+              label={opt.label}
+              meta={meta}
+            />
           )
         })
       )}
-      {options.length > maxVisible ? (
-        <Text color={t.dim.hex()}>Showing {start + 1}-{start + list.length} of {options.length}</Text>
-      ) : null}
-      <Text color={t.muted.hex()} dim marginTop={1}>Up/Down navigate | Enter select | Esc cancel</Text>
-    </Box>
+    </Card>
   )
 }

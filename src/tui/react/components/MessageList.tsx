@@ -6,6 +6,7 @@ import { Box, Text } from 'ink'
 import type { UIMessage } from '../types'
 import { getTheme } from '../theme'
 import { MessageRow } from './MessageRow'
+import { GroupedToolMessage } from './GroupedToolMessage'
 import { buildTimelineItems, getVisibleTimelineItems } from '../messageWindow'
 import { formatOmittedLines, sliceDisplayLines, splitDisplayLines } from '../messageContent'
 
@@ -17,6 +18,7 @@ export function MessageList({
   maxItems = 18,
   maxContentLines = 40,
   scrollOffset = 0,
+  groupToolThreshold = 3,
 }: {
   messages: UIMessage[]
   liveAssistant: string
@@ -25,10 +27,11 @@ export function MessageList({
   maxItems?: number
   maxContentLines?: number
   scrollOffset?: number
+  groupToolThreshold?: number
 }) {
   const t = getTheme()
   const page = getVisibleTimelineItems(
-    buildTimelineItems(messages, liveThinking, liveAssistant),
+    buildTimelineItems(messages, liveThinking, liveAssistant, { groupTools: true, groupToolThreshold }),
     scrollOffset,
     maxItems,
   )
@@ -41,6 +44,8 @@ export function MessageList({
       {page.items.map((item) => (
         item.type === 'message' ? (
           <MessageRow key={item.key} message={item.message} width={width} maxContentLines={maxContentLines} />
+        ) : item.type === 'tool-group' ? (
+          <GroupedToolMessage key={item.key} messages={item.messages} />
         ) : item.type === 'thinking' ? (
           <ThinkingLive key={item.key} text={item.text} maxLines={maxContentLines} />
         ) : (

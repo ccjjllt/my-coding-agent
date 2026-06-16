@@ -1,11 +1,12 @@
 // ============================================================
-// ConfirmDialog.tsx — 通用确认对话框（是/否）
-// 用于危险操作前确认。
+// ConfirmDialog.tsx — 通用确认对话框（Yes/No）
+// 用于危险操作前的二次确认。
 // ============================================================
 
 import { Box, Text } from 'ink'
 import { useState } from 'react'
 import { getTheme } from '../../theme'
+import { Card } from '../Surface'
 
 export function ConfirmDialog({
   title,
@@ -19,20 +20,22 @@ export function ConfirmDialog({
   onResolve: (result: boolean) => void
 }) {
   const t = getTheme()
-  const [selected, setSelected] = useState(0) // 0 = yes, 1 = no
+  // 0 = yes, 1 = no
+  const [selected, setSelected] = useState(0)
   const [showDetail, setShowDetail] = useState(false)
+  void onResolve
+  const footer = '↑/↓ select · Enter confirm · Esc cancel' + (detail ? ' · D details' : '')
 
   return (
-    <Box flexDirection="column" borderStyle="round" borderColor={t.warning.hex()} paddingX={2} paddingY={1}>
-      {title ? <Text color={t.warning.hex()} bold>{title}</Text> : null}
+    <Card title={title} tone="warning" footer={footer}>
       <Text color={t.text.hex()}>{message}</Text>
       <Box marginTop={1}>
         <Text color={selected === 0 ? t.success.hex() : t.dim.hex()} bold={selected === 0}>
-          {selected === 0 ? '❯ ' : '  '}Yes
+          {selected === 0 ? '> ' : '  '}Yes
         </Text>
         <Text>    </Text>
         <Text color={selected === 1 ? t.danger.hex() : t.dim.hex()} bold={selected === 1}>
-          {selected === 1 ? '❯ ' : '  '}No
+          {selected === 1 ? '> ' : '  '}No
         </Text>
       </Box>
       {detail && showDetail ? (
@@ -42,7 +45,6 @@ export function ConfirmDialog({
           ))}
         </Box>
       ) : null}
-      <Text color={t.muted.hex()} dim marginTop={1}>←→ select · Enter confirm · Esc cancel{detail ? ' · D details' : ''}</Text>
-    </Box>
+    </Card>
   )
 }
