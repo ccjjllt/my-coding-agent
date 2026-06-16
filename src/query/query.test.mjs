@@ -24,6 +24,23 @@ function openAIProviderForChunks(chunks, inspectRequest = () => {}) {
   }
 }
 
+function anthropicProviderForSSE(body) {
+  return {
+    name: 'Mock Anthropic',
+    baseUrl: 'https://example.test',
+    apiKeyEnv: 'MOCK_ANTHROPIC_KEY',
+    protocol: 'anthropic',
+    defaultModel: 'mock-model',
+    options: {
+      apiKey: 'mock-key',
+      fetch: async () => new Response(body, {
+        status: 200,
+        headers: { 'content-type': 'text/event-stream' },
+      }),
+    },
+  }
+}
+
 describe('query()', () => {
   it('extracts final-message text when a provider omits text deltas', () => {
     const text = textFromFinalMessage({
@@ -106,6 +123,74 @@ describe('query()', () => {
     assert.deepEqual(result.assistantMessage.content, [
       { type: 'tool_use', id: 'call_read', name: 'FileRead', input: { file_path: 'README.md' } },
       { type: 'tool_use', id: 'call_glob', name: 'Glob', input: { pattern: 'src/**/*.mjs' } },
+    ])
+  })
+
+  it('keeps all streamed text blocks in the assistant history message', async () => {
+    const body = [
+      'event: message_start',
+      `data: ${JSON.stringify({
+        type: 'message_start',
+        message: {
+          id: 'msg_multi_text',
+          type: 'message',
+          role: 'assistant',
+          model: 'mock-model',
+          content: [],
+          stop_reason: null,
+          stop_sequence: null,
+          usage: { input_tokens: 1, output_tokens: 0 },
+        },
+      })}`,
+      '',
+      'event: content_block_start',
+      `data: ${JSON.stringify({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } })}`,
+      '',
+      'event: content_block_delta',
+      `data: ${JSON.stringify({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'First block. ' } })}`,
+      '',
+      'event: content_block_stop',
+      `data: ${JSON.stringify({ type: 'content_block_stop', index: 0 })}`,
+      '',
+      'event: content_block_start',
+      `data: ${JSON.stringify({ type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } })}`,
+      '',
+      'event: content_block_delta',
+      `data: ${JSON.stringify({ type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: 'Second block.' } })}`,
+      '',
+      'event: content_block_stop',
+      `data: ${JSON.stringify({ type: 'content_block_stop', index: 1 })}`,
+      '',
+      'event: message_delta',
+      `data: ${JSON.stringify({ type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 4 } })}`,
+      '',
+      'event: message_stop',
+      `data: ${JSON.stringify({ type: 'message_stop' })}`,
+      '',
+      '',
+    ].join('\n')
+
+    const events = []
+    const result = await (async () => {
+      const generator = query({
+        providerKey: 'mock',
+        provider: anthropicProviderForSSE(body),
+        model: 'mock-model',
+        messages: [{ role: 'user', content: [{ type: 'text', text: 'Say two parts' }] }],
+        systemPrompt: 'test',
+        tools: [],
+        maxTokens: 16,
+      })
+      while (true) {
+        const next = await generator.next()
+        if (next.done) return next.value
+        events.push(next.value)
+      }
+    })()
+
+    assert.equal(events.filter(e => e.type === 'text_delta').map(e => e.data.text).join(''), 'First block. Second block.')
+    assert.deepEqual(result.assistantMessage.content, [
+      { type: 'text', text: 'First block. Second block.' },
     ])
   })
 

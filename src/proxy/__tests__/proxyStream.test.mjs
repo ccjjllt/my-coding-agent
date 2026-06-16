@@ -15,6 +15,7 @@ import { test, describe, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { proxyStream } from '../proxyStream.mjs'
 import { ProviderHealthRegistry } from '../failover.mjs'
+import { PROVIDERS } from '../../services/providers.mjs'
 
 /**
  * 构造一个 OpenAI 协议 mock provider，其 fetch 行为可定制。
@@ -46,6 +47,55 @@ function successSSEFetch(text = 'ok') {
 /** 构造一个抛瞬时错误（503）的 fetch */
 function transientErrorFetch(status = 503) {
   return async () => { const e = new Error(`server error ${status}`); e.status = status; throw e }
+}
+
+function failingAfterFirstChunkFetch(text = 'partial') {
+  const encoder = new TextEncoder()
+  const firstChunk = [
+    `data: ${JSON.stringify({ id: 'x', object: 'chat.completion.chunk', choices: [{ index: 0, delta: { content: text }, finish_reason: null }] })}`,
+    '',
+  ].join('\n') + '\n'
+
+  return async () => {
+    let sent = false
+    return new Response(new ReadableStream({
+      pull(controller) {
+        if (!sent) {
+          sent = true
+          controller.enqueue(encoder.encode(firstChunk))
+          return
+        }
+        const err = new Error('stream broke after first chunk')
+        err.status = 503
+        controller.error(err)
+      },
+    }), { status: 200, headers: { 'content-type': 'text/event-stream' } })
+  }
+}
+
+async function withProviderEnv(nextEnv, fn) {
+  const keys = ['KIMI_API_KEY', 'DEEPSEEK_API_KEY', 'MINIMAX_API_KEY', 'MIMO_API_KEY', 'ANTHROPIC_API_KEY', 'GLM_API_KEY']
+  const saved = Object.fromEntries(keys.map(key => [key, process.env[key]]))
+  for (const key of keys) delete process.env[key]
+  for (const [key, value] of Object.entries(nextEnv)) process.env[key] = value
+  try {
+    return await fn()
+  } finally {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+  }
+}
+
+async function withProviderOptions(providerKey, options, fn) {
+  const previous = PROVIDERS[providerKey].options
+  PROVIDERS[providerKey].options = options
+  try {
+    return await fn()
+  } finally {
+    PROVIDERS[providerKey].options = previous
+  }
 }
 
 describe('P2.1 proxyStream failover 行为', () => {
@@ -140,5 +190,77 @@ describe('P2.1 proxyStream failover 行为', () => {
         else process.env[k] = v
       }
     }
+  })
+
+  test('transient primary failure fails over to a configured backup provider before output starts', async () => {
+    const health = new ProviderHealthRegistry()
+    const primary = mockOpenAIProvider({ fetchImpl: transientErrorFetch(503) })
+    let backupCalls = 0
+
+    await withProviderEnv({ KIMI_API_KEY: 'mock-kimi-key' }, async () => {
+      await withProviderOptions('kimi', {
+        apiKey: 'mock-kimi-key',
+        fetch: async (...args) => {
+          backupCalls += 1
+          return successSSEFetch('fallback ok')(...args)
+        },
+      }, async () => {
+        const events = []
+        for await (const ev of proxyStream({
+          providerKey: 'glm',
+          model: 'glm-4-plus',
+          messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }],
+          systemPrompt: '',
+          tools: [],
+          maxTokens: 100,
+          provider: primary,
+          healthRegistry: health,
+        })) {
+          events.push(ev)
+        }
+
+        assert.equal(backupCalls, 1)
+        assert.equal(events.filter(e => e.type === 'proxy:failover').length, 1)
+        assert.equal(events.find(e => e.type === 'proxy:failover').data.fromProvider, 'glm')
+        assert.equal(events.filter(e => e.type === 'text_delta').map(e => e.data.text).join(''), 'fallback ok')
+        assert.equal(health.isCoolingDown('glm'), true)
+      })
+    })
+  })
+
+  test('an error after first streamed output does not fail over to a backup provider', async () => {
+    const health = new ProviderHealthRegistry()
+    const primary = mockOpenAIProvider({ fetchImpl: failingAfterFirstChunkFetch('partial ') })
+    let backupCalls = 0
+    const events = []
+
+    await withProviderEnv({ KIMI_API_KEY: 'mock-kimi-key' }, async () => {
+      await withProviderOptions('kimi', {
+        apiKey: 'mock-kimi-key',
+        fetch: async (...args) => {
+          backupCalls += 1
+          return successSSEFetch('should not appear')(...args)
+        },
+      }, async () => {
+        await assert.rejects(async () => {
+          for await (const ev of proxyStream({
+            providerKey: 'glm',
+            model: 'glm-4-plus',
+            messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }],
+            systemPrompt: '',
+            tools: [],
+            maxTokens: 100,
+            provider: primary,
+            healthRegistry: health,
+          })) {
+            events.push(ev)
+          }
+        }, /stream broke after first chunk|terminated|aborted|network|Connection error/i)
+      })
+    })
+
+    assert.equal(backupCalls, 0)
+    assert.equal(events.some(e => e.type === 'proxy:failover'), false)
+    assert.equal(events.filter(e => e.type === 'text_delta').map(e => e.data.text).join(''), 'partial ')
   })
 })

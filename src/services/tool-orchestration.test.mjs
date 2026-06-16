@@ -181,6 +181,41 @@ describe('tool orchestration', () => {
     assert.match(result.content, /Permission check error: permission store unavailable/)
   })
 
+  it('times out a hanging tool and aborts its per-tool signal', async () => {
+    let signalAborted = false
+    let abortReason = ''
+    const tool = {
+      name: 'ReadOnly',
+      isReadOnly: () => true,
+      call: async (_input, context) => new Promise(() => {
+        context.signal.addEventListener('abort', () => {
+          signalAborted = true
+          abortReason = context.signal.reason?.message || String(context.signal.reason || '')
+        }, { once: true })
+      }),
+    }
+
+    const events = []
+    for await (const event of runTools(
+      [{ id: 'toolu_timeout', name: 'ReadOnly', input: {} }],
+      [tool],
+      { cwd: process.cwd(), toolTimeoutMs: 10 },
+      allowAll,
+    )) {
+      events.push(event)
+    }
+
+    const result = events.find(e => e.type === 'tool_result').data
+    const block = result.message.content[0]
+    assert.equal(block.tool_use_id, 'toolu_timeout')
+    assert.equal(block.is_error, true)
+    assert.match(block.content, /Tool execution timed out after 10ms: ReadOnly/)
+    assert.equal(result.metadata.timedOut, true)
+    assert.equal(result.metadata.timeoutMs, 10)
+    assert.equal(signalAborted, true)
+    assert.match(abortReason, /timed out after 10ms/)
+  })
+
   it('accepts string tool outputs as successful output for custom tool compatibility', async () => {
     const tool = {
       name: 'ReadOnly',

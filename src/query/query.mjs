@@ -65,7 +65,7 @@ export async function* query({ messages, systemPrompt, tools, providerKey, model
   const inputTokens = estimateMessagesTokens(messages)
 
   // 2. 调用 API（流式）
-  let currentText = ''
+  const textParts = []
   const toolUseById = new Map()
   const toolUseOrder = []
   const toolUseBlocks = []
@@ -89,11 +89,10 @@ export async function* query({ messages, systemPrompt, tools, providerKey, model
     }
     switch (event.type) {
       case 'text_start':
-        currentText = ''
         break
 
       case 'text_delta':
-        currentText += event.data.text
+        textParts.push(event.data.text)
         yield { type: 'text_delta', data: event.data }
         break
 
@@ -168,9 +167,9 @@ export async function* query({ messages, systemPrompt, tools, providerKey, model
 
   // 3. 构建助手消息
   const content = []
-  if (!currentText && Array.isArray(finalMessage?.content)) {
-    currentText = textFromFinalMessage(finalMessage)
-  }
+  const currentText = textParts.length > 0
+    ? textParts.join('')
+    : Array.isArray(finalMessage?.content) ? textFromFinalMessage(finalMessage) : ''
   if (currentText) content.push({ type: 'text', text: currentText })
   for (const tb of toolUseBlocks) {
     content.push({ type: 'tool_use', id: tb.id, name: tb.name, input: tb.input })

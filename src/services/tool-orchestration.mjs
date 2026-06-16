@@ -10,6 +10,8 @@ import { persistLargeToolResult } from './tool-result-storage.mjs'
 const DEFAULT_MAX_CONCURRENT_READ_TOOLS = 8
 const DEFAULT_MAX_TOOL_RESULT_BATCH_CHARS = 200_000
 const MAX_TOOL_RESULT_BATCH_CHARS = 2_000_000
+const DEFAULT_TOOL_TIMEOUT_MS = 10 * 60 * 1000
+const MAX_TOOL_TIMEOUT_MS = 60 * 60 * 1000
 
 function assertSafeToolUseBlock(block, index) {
   const label = `Tool use block ${index}`
@@ -46,6 +48,17 @@ function getToolResultBatchCharLimit(context = {}) {
   const parsed = Number(raw ?? DEFAULT_MAX_TOOL_RESULT_BATCH_CHARS)
   if (!Number.isFinite(parsed) || parsed <= 0) return DEFAULT_MAX_TOOL_RESULT_BATCH_CHARS
   return Math.max(1, Math.min(MAX_TOOL_RESULT_BATCH_CHARS, Math.floor(parsed)))
+}
+
+function getToolTimeoutMs(context = {}) {
+  const raw = context.toolTimeoutMs
+    ?? context.runtimeConfig?.tools?.toolTimeoutMs
+    ?? process.env.CHOVY_TOOL_TIMEOUT_MS
+  if (raw === false || raw === 'false' || raw === 0 || raw === '0') return 0
+  const parsed = Number(raw ?? DEFAULT_TOOL_TIMEOUT_MS)
+  if (!Number.isFinite(parsed) || parsed < 0) return DEFAULT_TOOL_TIMEOUT_MS
+  if (parsed === 0) return 0
+  return Math.max(1, Math.min(MAX_TOOL_TIMEOUT_MS, Math.floor(parsed)))
 }
 
 function createToolResultBudget(context = {}) {
@@ -124,6 +137,44 @@ function normalizeToolOutput(result) {
   }
 }
 
+function timeoutToolResult(toolName, timeoutMs, startTime) {
+  return {
+    message: createToolResultMessage(
+      '__pending__',
+      `Tool execution timed out after ${timeoutMs}ms: ${toolName}`,
+      true,
+    ),
+    duration: Date.now() - startTime,
+    metadata: {
+      timedOut: true,
+      timeoutMs,
+      toolName,
+    },
+  }
+}
+
+function childToolContext(context, timeoutMs, toolName) {
+  if (!timeoutMs) return { context, abort: null }
+
+  const timeoutController = new AbortController()
+  const signals = [timeoutController.signal]
+  if (context.signal) signals.unshift(context.signal)
+  const signal = signals.length === 1 ? signals[0] : AbortSignal.any(signals)
+
+  return {
+    context: {
+      ...context,
+      signal,
+      toolTimeoutMs: timeoutMs,
+    },
+    abort: () => {
+      const err = new Error(`Tool ${toolName} timed out after ${timeoutMs}ms`)
+      err.name = 'TimeoutError'
+      timeoutController.abort(err)
+    },
+  }
+}
+
 async function mapWithConcurrency(items, limit, fn) {
   const results = new Array(items.length)
   let next = 0
@@ -177,8 +228,31 @@ async function executeSingleTool(tool, input, context, permissionCtx) {
     }
   }
 
+  const timeoutMs = getToolTimeoutMs(context)
+  const child = childToolContext(context, timeoutMs, tool.name)
+  let timedOut = false
+  let timeoutId = null
+
   try {
-    const result = normalizeToolOutput(await tool.call(input, context))
+    const callPromise = Promise.resolve().then(() => tool.call(input, child.context))
+    const rawResult = timeoutMs > 0
+      ? await Promise.race([
+          callPromise,
+          new Promise(resolve => {
+            timeoutId = setTimeout(() => {
+              timedOut = true
+              child.abort?.()
+              resolve({ __toolTimedOut: true })
+            }, timeoutMs)
+          }),
+        ])
+      : await callPromise
+
+    if (rawResult?.__toolTimedOut) {
+      return timeoutToolResult(tool.name, timeoutMs, startTime)
+    }
+
+    const result = normalizeToolOutput(rawResult)
     return {
       message: createToolResultMessage(
         '__pending__',
@@ -189,6 +263,9 @@ async function executeSingleTool(tool, input, context, permissionCtx) {
       metadata: result.metadata,
     }
   } catch (err) {
+    if (timedOut || err?.name === 'TimeoutError') {
+      return timeoutToolResult(tool.name, timeoutMs, startTime)
+    }
     return {
       message: createToolResultMessage(
         '__pending__',
@@ -197,6 +274,8 @@ async function executeSingleTool(tool, input, context, permissionCtx) {
       ),
       duration: Date.now() - startTime,
     }
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId)
   }
 }
 

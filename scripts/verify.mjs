@@ -54,9 +54,11 @@ const checks = [
   ['build:tui', process.execPath, ['scripts/build-tui.mjs']],
   ['syntax:tui', process.execPath, ['--check', 'bin/tui.mjs']],
   ['syntax:install-smoke', process.execPath, ['--check', 'scripts/install-smoke.mjs']],
+  ['syntax:runtime-smoke', process.execPath, ['--check', 'scripts/runtime-smoke.mjs']],
   ['syntax:provider-smoke', process.execPath, ['--check', 'scripts/provider-smoke.mjs']],
   ['test', npmTestExecutable, npmTestArgs],
   ['audit', npmAuditExecutable, npmAuditArgs],
+  ['runtime-smoke', process.execPath, ['scripts/runtime-smoke.mjs']],
   ['provider-smoke', process.execPath, ['scripts/provider-smoke.mjs']],
   ['install-smoke', process.execPath, ['scripts/install-smoke.mjs']],
 ]

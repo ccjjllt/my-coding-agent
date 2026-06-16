@@ -17,6 +17,8 @@ This command must pass locally. It covers:
 - Pure ESM validation that rejects CommonJS `require` calls inside `.mjs` files under `bin/`, `src/`, and `scripts/`.
 - Full `node --test` regression suite.
 - `npm audit --audit-level=moderate`.
+- Offline core runtime smoke covering high fan-out read-only tools, tool timeout/abort, pre-output provider failover, partial-output no-failover behavior, and conservative in-process backend permission defaults.
+- Long-session QueryEngine soak covering tool use, micro/snip compaction, checkpointing, and final-answer retention.
 - Offline provider stream smoke.
 - Install-from-tarball smoke for `chovy`, `chovycode`, and `cc` bins.
 - `npm pack --dry-run --json` package-content validation.

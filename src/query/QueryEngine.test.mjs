@@ -40,6 +40,30 @@ function openAIProviderForText(text) {
   }
 }
 
+function openAIProviderForResponses(responses) {
+  let index = 0
+  return {
+    name: 'Mock OpenAI',
+    baseUrl: 'https://example.test/v1',
+    apiKeyEnv: 'MOCK_OPENAI_KEY',
+    protocol: 'openai',
+    defaultModel: 'mock-model',
+    contextWindow: 400000,
+    options: {
+      apiKey: 'mock-key',
+      fetch: async () => {
+        const chunks = responses[Math.min(index, responses.length - 1)]
+        index += 1
+        const body = chunks.map(c => `data: ${JSON.stringify(c)}\n\n`).join('') + 'data: [DONE]\n\n'
+        return new Response(body, {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        })
+      },
+    },
+  }
+}
+
 describe('QueryEngine maintenance hooks', () => {
   let dir
   let bus
@@ -52,7 +76,7 @@ describe('QueryEngine maintenance hooks', () => {
   })
 
   afterEach(() => {
-    rmSync(dir, { recursive: true, force: true })
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 25 })
     bus.clearLog()
     resetAutoEvolutionStateForTests()
   })
@@ -68,6 +92,20 @@ describe('QueryEngine maintenance hooks', () => {
       ...options,
     })
   }
+
+  it('binds the default permission context to the engine cwd', () => {
+    const engine = makeEngine()
+
+    assert.equal(engine.permissionCtx.mode, 'default')
+    assert.equal(engine.permissionCtx.cwd, dir)
+  })
+
+  it('honors an explicit default permission mode when creating its own permission context', () => {
+    const engine = makeEngine({ permissionMode: 'dontAsk' })
+
+    assert.equal(engine.permissionCtx.mode, 'dontAsk')
+    assert.equal(engine.permissionCtx.cwd, dir)
+  })
 
   it('saves a session-scoped checkpoint after a turn', async () => {
     // A6：AutoCheckpoint 默认每 5 轮或压力≥0.8 才保存。本测试用 CHOVY_CHECKPOINT_EVERY=1
@@ -467,5 +505,99 @@ describe('QueryEngine maintenance hooks', () => {
     assert.equal(await engine._autoCompact(engine.getNormalizedMessages(), { keepTurns: 1 }), false)
     assert.equal(engine.compactSummary, null)
     assert.deepEqual(engine.messages.map(m => m.content[0].text), before)
+  })
+
+  it('soaks a long tool-using session through micro/snip compaction and checkpointing', async () => {
+    const prevCheckpointEvery = process.env.CHOVY_CHECKPOINT_EVERY
+    process.env.CHOVY_CHECKPOINT_EVERY = '1'
+    let engine
+    try {
+      const provider = openAIProviderForResponses([
+        [
+          {
+            id: 'chatcmpl-soak-tool',
+            object: 'chat.completion.chunk',
+            choices: [{
+              index: 0,
+              delta: {
+                tool_calls: [{
+                  index: 0,
+                  id: 'call_soak_read',
+                  type: 'function',
+                  function: { name: 'FileRead', arguments: '{"label":"current"}' },
+                }],
+              },
+              finish_reason: null,
+            }],
+          },
+          {
+            id: 'chatcmpl-soak-tool',
+            object: 'chat.completion.chunk',
+            choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }],
+          },
+        ],
+        [
+          {
+            id: 'chatcmpl-soak-final',
+            object: 'chat.completion.chunk',
+            choices: [{ index: 0, delta: { content: 'soak complete' }, finish_reason: null }],
+          },
+          {
+            id: 'chatcmpl-soak-final',
+            object: 'chat.completion.chunk',
+            choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+          },
+        ],
+      ])
+      const tool = {
+        name: 'FileRead',
+        description: 'return bounded soak output',
+        inputSchema: { type: 'object', properties: { label: { type: 'string' } } },
+        isReadOnly: () => true,
+        call: async (input) => ({ output: `current ${input.label}\n` + 'current-result '.repeat(400) }),
+      }
+      engine = makeEngine({
+        sessionId: 'ses-long-soak',
+        provider,
+        model: 'mimo-v2.5-pro',
+        tools: [tool],
+        maxTurns: 4,
+        autoDream: { enabled: false },
+        autoDistill: { enabled: false },
+      })
+
+      const oldResult = 'old-result first line\n' + 'old-result token '.repeat(900)
+      for (let i = 0; i < 90; i++) {
+        const id = `toolu_soak_${i}`
+        engine.messages.push(
+          createUserMessage(`historical prompt ${i}`),
+          createAssistantMessage([{ type: 'tool_use', id, name: 'FileRead', input: { index: i } }]),
+          createToolResultMessage(id, oldResult),
+          createAssistantMessage([{ type: 'text', text: `historical answer ${i}` }]),
+        )
+      }
+
+      const events = []
+      for await (const event of engine.submitMessage('continue the long soak')) {
+        events.push(event)
+      }
+
+      assert.equal(events.at(-1).type, 'turn_complete')
+      assert.ok(['stop', 'end_turn'].includes(events.at(-1).data.reason))
+      assert.ok(engine.messages.length < 90, `expected snip to reduce messages, got ${engine.messages.length}`)
+      assert.ok(engine.messages.some(message => message.content?.[0]?.text?.includes('[snipped ')))
+      assert.ok(engine.messages.some(message => message.content?.[0]?.text === 'soak complete'))
+      assert.equal(bus.getEventLog('compact:micro').length >= 1, true)
+      assert.equal(bus.getEventLog('compact:snip').length >= 1, true)
+
+      const checkpoint = await readFile(join(dir, '.chovy', 'memory', 'sessions', 'ses-long-soak', 'checkpoint.md'), 'utf-8')
+      assert.ok(checkpoint.includes('continue the long soak'))
+      assert.ok(checkpoint.includes('soak complete'))
+      assert.equal(bus.getEventLog('checkpoint:saved').length >= 1, true)
+    } finally {
+      await engine?.close()
+      if (prevCheckpointEvery === undefined) delete process.env.CHOVY_CHECKPOINT_EVERY
+      else process.env.CHOVY_CHECKPOINT_EVERY = prevCheckpointEvery
+    }
   })
 })

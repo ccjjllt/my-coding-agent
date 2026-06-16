@@ -152,7 +152,14 @@ export class QueryEngine {
     this.workMode = config.workMode || config.mode || 'build'
     this.maxTokens = config.maxTokens || 8192
     this.maxTurns = config.maxTurns || 100
-    this.permissionCtx = config.permissionCtx || new PermissionContext('default')
+    this.permissionCtx = config.permissionCtx || new PermissionContext(
+      config.permissionMode || this.runtimeConfig.permissionMode || 'default',
+      {
+        cwd: this.cwd,
+        permission: config.permission || config.permissionConfig || this.runtimeConfig.permission,
+        allowedDirectories: config.allowedDirectories || this.runtimeConfig.allowedDirectories || [],
+      },
+    )
     this.sessionId = config.sessionId || 'current'
     // 自进化默认开启（CHOVY_AUTO_DREAM/DISTILL=0 可显式关闭）。
     // 频率较低（dream 每 8 轮、distill 每 16 轮），失败不阻断主流程，

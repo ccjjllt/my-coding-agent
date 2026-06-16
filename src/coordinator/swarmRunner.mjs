@@ -80,23 +80,26 @@ export class InProcessBackend {
    * @param {object} config
    * @returns {{agentId: string, status: string}}
    */
-  async spawn(config) {
+  async spawn(config = {}) {
     const { QueryEngine } = await import('../query/QueryEngine.mjs')
     const { assembleToolPool, getAllTools } = await import('../tools/index.mjs')
-    const { PermissionContext } = await import('../services/permission.mjs')
 
     const agentId = config.agentId || `agent-${Date.now().toString(36)}`
+    const cwd = config.cwd || process.cwd()
+    const runtimeConfig = config.runtimeConfig || config.config || {}
+    const permissionCtx = await createBackendPermissionContext(config, cwd, runtimeConfig)
 
     const workMode = config.workMode || 'general'
     const baseTools = getAllTools()
     const engine = new QueryEngine({
       tools: assembleToolPool({ baseTools, mode: workMode }),
-      cwd: config.cwd || process.cwd(),
+      cwd,
       model: config.model || 'claude-sonnet-4-20250514',
       providerKey: config.providerKey || 'anthropic',
       provider: config.provider,
+      runtimeConfig,
       workMode,
-      permissionCtx: new PermissionContext(config.permissionMode || 'bypassPermissions'),
+      permissionCtx,
       maxTurns: config.maxTurns || 30,
     })
 
@@ -170,4 +173,19 @@ export class InProcessBackend {
  */
 export async function selectBackend() {
   return new InProcessBackend()
+}
+
+export async function createBackendPermissionContext(config = {}, cwd = process.cwd(), runtimeConfig = {}) {
+  if (config.permissionCtx) return config.permissionCtx
+
+  const { PermissionContext } = await import('../services/permission.mjs')
+  return new PermissionContext(
+    config.permissionMode || runtimeConfig.permissionMode || 'default',
+    {
+      cwd,
+      permission: config.permission || config.permissionConfig || runtimeConfig.permission,
+      allowedDirectories: config.allowedDirectories || runtimeConfig.allowedDirectories || [],
+      confirmPermission: config.confirmPermission,
+    },
+  )
 }

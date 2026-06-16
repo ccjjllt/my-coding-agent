@@ -45,6 +45,7 @@
     "prestart": "node scripts/build-tui.mjs",
     "predev": "node scripts/build-tui.mjs",
     "test": "node --test src/**/*.test.mjs",
+    "smoke:runtime": "node scripts/runtime-smoke.mjs",
     "smoke:providers": "node scripts/provider-smoke.mjs",
     "smoke:providers:matrix": "node scripts/provider-smoke.mjs --matrix",
     "prepublishOnly": "node scripts/verify.mjs",
