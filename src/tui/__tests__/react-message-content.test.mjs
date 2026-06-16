@@ -33,6 +33,15 @@ describe('React TUI message content helpers', { skip: !distOk }, () => {
     assert.equal(sliced.lines.length + 1, sliced.limit)
   })
 
+  it('can keep the newest lines for live streaming content', () => {
+    const sliced = tui.sliceDisplayLines(['a', 'b', 'c', 'd', 'e'], 3, { mode: 'tail' })
+
+    assert.deepEqual(sliced.lines, ['d', 'e'])
+    assert.equal(sliced.omitted, 3)
+    assert.equal(tui.formatOmittedLines(sliced.omitted, 'before'), '... 3 earlier line(s) omitted in TUI view')
+    assert.equal(sliced.lines.length + 1, sliced.limit)
+  })
+
   it('handles tiny limits without rendering extra content rows', () => {
     const sliced = tui.sliceDisplayLines(['a', 'b', 'c'], 0)
 

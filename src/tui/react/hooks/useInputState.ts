@@ -1,62 +1,96 @@
-// ============================================================
-// useInputState.ts — 输入框状态 hook（多行文本编辑）
-//
-// D1 修复：与旧 ScreenManager 不同，这里不解析原始字节，
-// Ink 的 useInput 已正确处理 UTF-8 多字节字符（中文输入不损坏）。
-// ============================================================
+// React prompt input state for the Ink TUI.
+// App owns submission; this hook owns cursor-aware editing and prompt history.
 
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useRef } from 'react'
+import {
+  applyPromptKey,
+  createPromptEditorState,
+  insertPromptText,
+  promptTextLength,
+  type PromptEditorState,
+  type PromptInputKey,
+} from '../promptEditor'
+import {
+  createPromptHistoryState,
+  navigatePromptHistory,
+  recordPromptHistory,
+  resetPromptHistoryNavigation,
+  type PromptHistoryState,
+} from '../promptHistory'
 
 export function useInputState(initial = '') {
-  const [text, setText] = useState(initial)
+  const initialText = String(initial || '')
+  const initialEditor = createPromptEditorState(initialText)
+  const [editor, setEditorState] = useState<PromptEditorState>(initialEditor)
+  const [history, setHistory] = useState<string[]>([])
+  const editorRef = useRef<PromptEditorState>(initialEditor)
+  const historyStateRef = useRef<PromptHistoryState>(createPromptHistoryState())
+
+  const applyEditor = useCallback((next: PromptEditorState, options: { resetHistory?: boolean } = {}) => {
+    const value = createPromptEditorState(next.text, next.cursor)
+    editorRef.current = value
+    setEditorState(value)
+    if (options.resetHistory !== false && historyStateRef.current.index !== null) {
+      historyStateRef.current = resetPromptHistoryNavigation(historyStateRef.current)
+    }
+  }, [])
+
+  const setText = useCallback((next: string, cursor = promptTextLength(next)) => {
+    applyEditor(createPromptEditorState(next, cursor))
+  }, [applyEditor])
 
   const append = useCallback((delta: string) => {
-    setText((prev) => prev + delta)
-  }, [])
+    applyEditor(insertPromptText(editorRef.current, String(delta || '')))
+  }, [applyEditor])
 
   const backspace = useCallback(() => {
-    setText((prev) => prev.slice(0, -1))
+    const result = applyPromptKey(editorRef.current, { name: 'backspace' })
+    applyEditor(result.state)
+  }, [applyEditor])
+
+  const clear = useCallback(() => {
+    setText('', 0)
+  }, [setText])
+
+  const commitHistory = useCallback((entry = editorRef.current.text) => {
+    const next = recordPromptHistory(historyStateRef.current, entry)
+    historyStateRef.current = next
+    setHistory(next.entries)
   }, [])
 
-  const clear = useCallback(() => setText(''), [])
+  const recallHistory = useCallback((direction: -1 | 1) => {
+    const next = navigatePromptHistory(historyStateRef.current, editorRef.current.text, direction)
+    historyStateRef.current = next.state
+    setHistory(next.state.entries)
+    if (!next.changed) return false
+    const cursor = direction < 0 ? 0 : promptTextLength(next.text)
+    applyEditor(createPromptEditorState(next.text, cursor), { resetHistory: false })
+    return true
+  }, [applyEditor])
 
-  /** 由 App.useInput 调用：处理一个按键事件。
-   * 返回 true 表示已消费该键（不再向上冒泡）。 */
-  const handleInput = useCallback((key: {
-    name?: string
-    char?: string
-    ctrl?: boolean
-    shift?: boolean
-    meta?: boolean
-    alt?: boolean
-    paste?: string
-  }): boolean => {
-    // 粘贴（多字符）
-    if (key.paste) {
-      setText((prev) => prev + key.paste)
-      return true
-    }
-    // 普通字符
-    if (key.char && !key.ctrl && !key.alt && !key.meta) {
-      setText((prev) => prev + key.char)
-      return true
-    }
-    if (key.name === 'backspace' && !key.ctrl) {
-      setText((prev) => prev.slice(0, -1))
-      return true
-    }
-    // Ctrl+J / Shift+Enter 换行
-    if ((key.name === 'j' && key.ctrl) || (key.name === 'return' && key.shift)) {
-      setText((prev) => prev + '\n')
-      return true
-    }
-    // Ctrl+U 清行
-    if (key.name === 'u' && key.ctrl) {
-      setText('')
-      return true
-    }
-    return false
-  }, [])
+  const handleInput = useCallback((key: PromptInputKey): boolean => {
+    const result = applyPromptKey(editorRef.current, key)
+    if (!result.handled) return false
+    applyEditor(result.state)
+    return true
+  }, [applyEditor])
 
-  return { text, setText, append, backspace, clear, handleInput }
+  const isAtStart = useCallback(() => editorRef.current.cursor <= 0, [])
+  const isAtEnd = useCallback(() => editorRef.current.cursor >= promptTextLength(editorRef.current.text), [])
+
+  return {
+    text: editor.text,
+    cursor: editor.cursor,
+    setText,
+    append,
+    backspace,
+    clear,
+    handleInput,
+    commitHistory,
+    recallPrevious: () => recallHistory(-1),
+    recallNext: () => recallHistory(1),
+    isAtStart,
+    isAtEnd,
+    history,
+  }
 }

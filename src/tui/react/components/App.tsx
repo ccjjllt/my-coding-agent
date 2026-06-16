@@ -27,6 +27,7 @@ import { useInputState } from '../hooks/useInputState'
 import { acceptSuggestion, emptySuggestion, moveSuggestionSelection, resolveInputSuggestion } from '../autocomplete'
 import { buildBuiltinSidebarSections, mergeSidebarSections } from '../sidebar'
 import { clampMessageScroll } from '../messageWindow'
+import { codePointOffsetToStringIndex } from '../promptEditor'
 
 function pickerOptionValue(picker: { kind: string; options?: any[] } | null, index: number) {
   if (!picker) return null
@@ -39,6 +40,21 @@ function pickerOptionCount(picker: { kind: string; options?: any[] } | null) {
   if (!picker) return 0
   if (picker.kind === 'theme') return listThemeNames().length
   return picker.options?.length || 0
+}
+
+function inputKeyName(input: string, key: Record<string, any>) {
+  if (key.return) return 'return'
+  if (key.escape) return 'escape'
+  if (key.backspace) return 'backspace'
+  if (key.delete) return 'delete'
+  if (key.tab) return 'tab'
+  if (key.leftArrow) return 'left'
+  if (key.rightArrow) return 'right'
+  if (key.upArrow) return 'up'
+  if (key.downArrow) return 'down'
+  if (key.pageUp) return 'pageup'
+  if (key.pageDown) return 'pagedown'
+  return String(key.name || input || '').toLowerCase()
 }
 
 export function ChovyApp(props: {
@@ -116,10 +132,11 @@ export function ChovyApp(props: {
     }
     const { slash, fileRef } = autocompleteRef.current
     ;(async () => {
-      const next = await resolveInputSuggestion(inputState.text, { slash, fileRef })
+      const cursorPos = codePointOffsetToStringIndex(inputState.text, inputState.cursor)
+      const next = await resolveInputSuggestion(inputState.text, { slash, fileRef, cursorPos })
       if (seq === suggestionSeqRef.current) setSuggestion(next)
     })()
-  }, [autocompleteReady, inputState.text, picker, state.pendingDialog])
+  }, [autocompleteReady, inputState.text, inputState.cursor, picker, state.pendingDialog])
 
   useEffect(() => {
     if (!picker) {
@@ -137,14 +154,14 @@ export function ChovyApp(props: {
 
   // 全局键盘
   useInput((input, key) => {
+    const keyName = inputKeyName(input, key as any)
     // 0. 交互式选择器（model/theme/session）优先（最高优先级模态）
     if (picker) {
       if (picker.kind === 'help') {
         const scrollHelp = (delta: number) => {
           setHelpScroll((current) => clampHelpScroll(current + delta, helpRowCount, helpViewportRows))
         }
-        const keyName = String(key.name || '').toLowerCase()
-        if (key.return || key.name === 'escape' || input === 'q') engine.resolvePicker(null)
+        if (key.return || keyName === 'escape' || input === 'q') engine.resolvePicker(null)
         else if (key.upArrow || keyName === 'up') scrollHelp(-1)
         else if (key.downArrow || keyName === 'down') scrollHelp(1)
         else if ((key as any).pageUp || keyName === 'pageup') scrollHelp(-helpViewportRows)
@@ -153,7 +170,7 @@ export function ChovyApp(props: {
         else if (keyName === 'end') setHelpScroll(clampHelpScroll(helpRowCount, helpRowCount, helpViewportRows))
         return
       }
-      if (key.name === 'escape') { setPickerIndex(0); engine.resolvePicker(null); return }
+      if (keyName === 'escape') { setPickerIndex(0); engine.resolvePicker(null); return }
       const maxIdx = Math.max(0, pickerOptionCount(picker) - 1)
       if (key.upArrow) { setPickerIndex((i) => Math.max(0, i - 1)); return }
       if (key.downArrow) { setPickerIndex((i) => Math.min(maxIdx, i + 1)); return }
@@ -171,26 +188,26 @@ export function ChovyApp(props: {
       if (!dialogNavRef.current) {
         dialogNavRef.current = createDialogNavigator(state.pendingDialog, engine.resolveDialog)
       }
-      dialogNavRef.current.handleKey({ name: key.return ? 'return' : key.name, char: input })
+      dialogNavRef.current.handleKey({ name: key.return ? 'return' : keyName, char: input })
       return
     }
     if (state.pendingDialog === null) dialogNavRef.current = null
 
     // 2. Suggestions：slash commands and @file references.
     if (suggestion.visible) {
-      if (key.name === 'escape') {
+      if (keyName === 'escape') {
         setSuggestion(emptySuggestion)
         return
       }
-      if (key.upArrow || key.name === 'up') {
+      if (key.upArrow || keyName === 'up') {
         setSuggestion((current) => moveSuggestionSelection(current, -1))
         return
       }
-      if (key.downArrow || key.name === 'down') {
+      if (key.downArrow || keyName === 'down') {
         setSuggestion((current) => moveSuggestionSelection(current, 1))
         return
       }
-      if (key.tab || key.name === 'tab' || (key.return && suggestion.type === 'command')) {
+      if (key.tab || keyName === 'tab' || (key.return && suggestion.type === 'command')) {
         const next = acceptSuggestion(inputState.text, suggestion)
         inputTextRef.current = next
         inputState.setText(next)
@@ -199,7 +216,22 @@ export function ChovyApp(props: {
       }
     }
 
-    const keyName = String(key.name || '').toLowerCase()
+    if (key.upArrow || keyName === 'up') {
+      if (inputState.isAtStart() && inputState.recallPrevious()) {
+        setSuggestion(emptySuggestion)
+        return
+      }
+      inputState.handleInput({ name: 'up' })
+      return
+    }
+    if (key.downArrow || keyName === 'down') {
+      if (inputState.isAtEnd() && inputState.recallNext()) {
+        setSuggestion(emptySuggestion)
+        return
+      }
+      inputState.handleInput({ name: 'down' })
+      return
+    }
     if ((key as any).pageUp || keyName === 'pageup') {
       engine.setScrollOffset(clampMessageScroll(state.scrollOffset + messageViewportItems, timelineItemCount, messageViewportItems))
       return
@@ -236,6 +268,7 @@ export function ChovyApp(props: {
         } else {
           engine.submit(text)
         }
+        inputState.commitHistory(text)
         inputTextRef.current = ''
         inputState.clear()
         setSuggestion(emptySuggestion)
@@ -245,7 +278,7 @@ export function ChovyApp(props: {
 
     // 6. 普通输入
     inputState.handleInput({
-      name: key.name,
+      name: keyName,
       char: input,
       ctrl: key.ctrl,
       shift: key.shift,
@@ -339,13 +372,14 @@ export function ChovyApp(props: {
       {/* 输入框 */}
       <PromptInput
         text={inputState.text}
+        cursor={inputState.cursor}
         width={mainWidth}
         mode={state.runtime.mode}
         permissionMode={state.runtime.permissionMode}
       />
 
       {/* 状态栏 */}
-      <StatusLine metrics={state.metrics} runtime={state.runtime} />
+      <StatusLine metrics={state.metrics} runtime={state.runtime} width={mainWidth} />
         </Box>
         {sidebarWidth ? <SidebarPanel sections={sidebarSections} width={sidebarWidth} /> : null}
       </Box>

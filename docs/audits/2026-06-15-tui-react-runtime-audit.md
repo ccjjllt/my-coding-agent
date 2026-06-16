@@ -11,6 +11,8 @@ This audit focused on the production TUI path used by `bin/tui.mjs`, the React/I
 Reference projects reviewed:
 
 - `D:/Desktop/MiMo-Code-main/packages/opencode/src/cli/cmd/tui/component/prompt/index.tsx`
+- `D:/Desktop/MiMo-Code-main/packages/opencode/src/cli/cmd/tui/component/prompt/history.tsx`
+- `D:/Desktop/MiMo-Code-main/packages/opencode/src/cli/cmd/tui/component/dialog-command.tsx`
 - `D:/Desktop/MiMo-Code-main/packages/opencode/src/cli/cmd/tui/plugin/runtime.ts`
 - `D:/Desktop/MiMo-Code-main/packages/opencode/src/cli/cmd/tui/feature-plugins/sidebar/context.tsx`
 - `D:/Desktop/MiMo-Code-main/packages/opencode/src/cli/cmd/tui/context/event.ts`
@@ -112,6 +114,36 @@ Changed files:
 - `src/tui/react/components/SuggestionList.tsx`
 - `src/tui/react/index.tsx`
 - `src/tui/__tests__/react-autocomplete.test.mjs`
+
+### P1: React prompt history was absent from the primary input path
+
+MiMo Code's TUI wraps the app in `PromptHistoryProvider`, persists bounded prompt history, and routes `history_previous`/`history_next` from the prompt keydown path when autocomplete is not active. Chovy's React path had no equivalent: submitted prompts were not remembered, Up/Down did nothing outside suggestion dialogs, and users could not recall or edit previous prompts without using transcript history commands. The React input state now owns an in-memory bounded prompt history, records successful command/user submits, restores the active draft when navigating back to the newest position, and advertises the shortcut in the bounded prompt hint.
+
+Status: fixed.
+
+Changed files:
+
+- `src/tui/react/promptHistory.ts`
+- `src/tui/react/hooks/useInputState.ts`
+- `src/tui/react/components/App.tsx`
+- `src/tui/react/frameChrome.ts`
+- `src/tui/react/index.tsx`
+- `src/tui/__tests__/react-prompt-history.test.mjs`
+
+### P1: React prompt editing was append-only and cursorless
+
+MiMo Code maps `input_*` keybinds into its textarea, including left/right, Ctrl+A/E, Alt/Ctrl word movement, Ctrl+K/U, Ctrl+W, Delete, and multiline Up/Down behavior. Chovy's React prompt had no cursor model: all typing appended to the end, Backspace only deleted the final UTF-16 code unit, and Ctrl+A/E/K/W/Alt+B/F/D/Left/Right could not edit an existing prompt. This made prompt history recall and mid-line command/file completion much weaker than the reference TUI. The React input now uses a code-point cursor state machine, supports line/word movement and deletion, avoids splitting emoji/surrogate pairs, uses cursor position for autocomplete detection, and renders an inverse cursor in the prompt.
+
+Status: fixed.
+
+Changed files:
+
+- `src/tui/react/promptEditor.ts`
+- `src/tui/react/hooks/useInputState.ts`
+- `src/tui/react/components/App.tsx`
+- `src/tui/react/components/PromptInput.tsx`
+- `src/tui/react/index.tsx`
+- `src/tui/__tests__/react-prompt-editor.test.mjs`
 
 ### P1: Sidebar/context extension slots were missing
 
@@ -254,7 +286,7 @@ Changed files:
 
 ### P1: Single long messages could still overflow the bounded viewport
 
-After the message timeline became item-windowed, one very long assistant answer, thinking block, diff, or tool result could still render hundreds of lines inside a single visible item. That meant the terminal frame could still push the prompt and status line off-screen during long tool output or verbose model streaming. Message content now has a second line-level display budget, including live streaming blocks, and renders a compact omitted-lines marker when content exceeds the current terminal-sized budget.
+After the message timeline became item-windowed, one very long assistant answer, thinking block, diff, or tool result could still render hundreds of lines inside a single visible item. That meant the terminal frame could still push the prompt and status line off-screen during long tool output or verbose model streaming. Message content now has a second line-level display budget, including live streaming blocks, and renders a compact omitted-lines marker when content exceeds the current terminal-sized budget. Live streaming blocks preserve the newest visible lines so the user can still see current generation progress after older streamed lines are folded.
 
 Status: fixed.
 
@@ -266,6 +298,34 @@ Changed files:
 - `src/tui/react/components/App.tsx`
 - `src/tui/react/index.tsx`
 - `src/tui/__tests__/react-message-content.test.mjs`
+
+### P1: Status line could wrap on long model/provider labels
+
+The React footer rendered raw model, provider, mode, token, cost, and session fields without a width budget. Long model/provider names could wrap the status line in narrow terminals, which breaks the fixed-frame TUI contract and can push the prompt or sidebar boundary around. The status line now uses a bounded view model that truncates low-priority labels first, compacts token counts when needed, and preserves high-value context, cost, and session information within the current main-column width.
+
+Status: fixed.
+
+Changed files:
+
+- `src/tui/react/statusLine.ts`
+- `src/tui/react/components/StatusLine.tsx`
+- `src/tui/react/components/App.tsx`
+- `src/tui/react/index.tsx`
+- `src/tui/__tests__/react-status-line.test.mjs`
+
+### P1: Header and prompt hint chrome could wrap in narrow terminals
+
+After the footer was bounded, the top header and prompt hint still rendered raw provider/mode labels and a long fixed shortcut string. At the minimum 60-column layout, the prompt hint plus mode/permission badges could wrap, and long provider names could wrap the header. The fixed frame chrome now uses width-bounded view helpers for both regions, keeping the header rule, provider label, hint text, and mode/permission badges within the current column width.
+
+Status: fixed.
+
+Changed files:
+
+- `src/tui/react/frameChrome.ts`
+- `src/tui/react/components/Header.tsx`
+- `src/tui/react/components/PromptInput.tsx`
+- `src/tui/react/index.tsx`
+- `src/tui/__tests__/react-frame-chrome.test.mjs`
 
 ## Execution Plan
 
@@ -295,6 +355,11 @@ Completed in this pass:
 22. Bound and paginate the React `/help` overlay so the full command catalog remains usable on small terminals.
 23. Add a bounded React message-history viewport with PageUp/PageDown scrolling instead of relying on terminal scrollback.
 24. Add per-message and live-stream line budgets so a single long content block cannot overflow the bounded TUI frame.
+25. Preserve the newest visible lines for over-budget live assistant/thinking streams instead of freezing the view on the earliest streamed lines.
+26. Bound the React footer status line by terminal width so long provider/model labels cannot wrap the fixed TUI frame.
+27. Bound the React header and prompt hint chrome so provider labels, shortcuts, and mode badges remain single-line in narrow terminals.
+28. Add bounded React prompt history with Up/Down recall and draft restoration in the primary input path.
+29. Add cursor-aware React prompt editing with line/word movement, deletion, multiline navigation, and cursor-position autocomplete.
 
 Next recommended phases:
 
@@ -332,10 +397,25 @@ The optimized code is in the working tree. Main implementation points:
 - `src/tui/react/engineBridge.ts` now batches assistant/thinking deltas and metrics updates into one bridge change per microtask.
 - `src/tui/react/components/dialogs/HelpDialog.tsx` now renders command groups from `CommandCatalog.mjs` instead of a static reduced list and slices them into a scrollable viewport.
 - `src/tui/react/messageWindow.ts` and `src/tui/react/components/MessageList.tsx` now bound the visible conversation timeline and expose older/newer markers for PgUp/PgDn history navigation.
-- `src/tui/react/messageContent.ts` centralizes newline normalization, display-line budgeting, and omitted-line marker formatting.
+- `src/tui/react/messageContent.ts` centralizes newline normalization, head/tail display-line budgeting, and omitted-line marker formatting.
 - `src/tui/react/components/MessageRow.tsx` and `src/tui/react/components/MessageList.tsx` now cap plain text, markdown, diff, thinking, tool, and live-stream blocks with the same line-budget contract.
+- Live assistant/thinking blocks use tail-mode line budgeting and render earlier-line omission above the newest streamed lines.
+- `src/tui/react/statusLine.ts` now builds a width-bounded status view that truncates long model/provider/mode labels before dropping critical context/cost/session indicators.
+- `src/tui/react/components/StatusLine.tsx` renders the bounded view within `mainWidth` instead of allowing the footer to wrap.
+- `src/tui/react/frameChrome.ts` now builds width-bounded header and prompt-hint views for the fixed top/bottom TUI chrome.
+- `src/tui/react/components/Header.tsx` and `src/tui/react/components/PromptInput.tsx` render those bounded views so long provider names and shortcut text do not wrap the frame.
+- `src/tui/react/promptHistory.ts` centralizes bounded prompt history recording, navigation, and draft restoration.
+- `src/tui/react/hooks/useInputState.ts` now owns prompt-history state in addition to editable text.
+- `src/tui/react/components/App.tsx` records submitted prompts and routes Up/Down to history recall when no picker, dialog, or suggestion list is active.
+- `src/tui/react/frameChrome.ts` now includes the Up history shortcut in the first prompt hint variant while preserving width-bounded fallbacks.
+- `src/tui/react/promptEditor.ts` centralizes code-point-safe cursor editing, line/word movement, deletion, newline insertion, and cursor rendering segments.
+- `src/tui/react/hooks/useInputState.ts` now stores `{text,cursor}` and delegates editing keys to the shared prompt editor helper.
+- `src/tui/react/components/App.tsx` normalizes Ink key events, sends cursor position into autocomplete detection, and lets Up/Down navigate prompt history only at input boundaries.
+- `src/tui/react/components/PromptInput.tsx` renders the current cursor with inverse video instead of displaying append-only text.
 - `bin/tui.mjs` now returns help before checking or importing the React bundle.
-- `src/tui/__tests__/react-autocomplete.test.mjs`, `src/tui/__tests__/react-bridge.test.mjs`, `src/tui/__tests__/react-help.test.mjs`, `src/tui/__tests__/react-message-content.test.mjs`, `src/tui/__tests__/react-message-window.test.mjs`, and `src/tui/tui-runtime.test.mjs` cover the new React input, bridge, help catalog, message content/window budgets, runtime, and command contracts.
+- `src/tui/__tests__/react-autocomplete.test.mjs`, `src/tui/__tests__/react-bridge.test.mjs`, `src/tui/__tests__/react-frame-chrome.test.mjs`, `src/tui/__tests__/react-help.test.mjs`, `src/tui/__tests__/react-message-content.test.mjs`, `src/tui/__tests__/react-message-window.test.mjs`, `src/tui/__tests__/react-status-line.test.mjs`, and `src/tui/tui-runtime.test.mjs` cover the new React input, bridge, fixed frame chrome, help catalog, message content/window budgets, bounded status line, runtime, and command contracts.
+- `src/tui/__tests__/react-prompt-history.test.mjs` covers prompt history recording, draft restoration, and the bounded shortcut hint.
+- `src/tui/__tests__/react-prompt-editor.test.mjs` covers cursor insertion, Unicode-safe deletion, multiline movement, word editing, and cursor-index conversion for autocomplete.
 
 ## Verification
 
@@ -347,10 +427,14 @@ Passed targeted verification:
 - `node --check src/tui/commands/TUICommandHandler.mjs`
 - `node --test src/tui/__tests__/react-autocomplete.test.mjs`
 - `node --test src/tui/__tests__/react-bridge.test.mjs`
+- `node --test src/tui/__tests__/react-frame-chrome.test.mjs`
 - `node --test src/tui/__tests__/react-help.test.mjs`
 - `node --test src/tui/__tests__/react-message-content.test.mjs`
 - `node --test src/tui/__tests__/react-message-window.test.mjs`
+- `node --test src/tui/__tests__/react-prompt-editor.test.mjs`
+- `node --test src/tui/__tests__/react-prompt-history.test.mjs`
 - `node --test src/tui/__tests__/react-sidebar.test.mjs`
+- `node --test src/tui/__tests__/react-status-line.test.mjs`
 - `node --test src/tui/runtime/TUIEarlyInput.test.mjs src/tui/runtime/TUIShutdown.test.mjs`
 - `node --test src/tui/runtime/TUIPluginRuntime.test.mjs`
 - `node --test src/tui/tui-runtime.test.mjs`
@@ -358,6 +442,6 @@ Passed targeted verification:
 
 Passed full-suite verification:
 
-- `node --test src/**/*.test.mjs`: 1698 tests, 1690 passed, 8 live tests skipped, 0 failed
-- `D:\Apps\node\npm.cmd run verify`: all checks passed, including UTF-8, `.env.example`, package metadata, ESM constraints, TUI build, syntax checks, full tests, `npm audit`, provider smoke, install smoke, and pack contents; package dry-run contains 365 files and no forbidden paths
+- `node --test src/**/*.test.mjs`: 1713 tests, 1705 passed, 8 live tests skipped, 0 failed
+- `D:\Apps\node\npm.cmd run verify`: all checks passed, including UTF-8, `.env.example`, package metadata, ESM constraints, TUI build, syntax checks, full tests, `npm audit`, provider smoke, install smoke, and pack contents; package dry-run contains 369 files and no forbidden paths
 - `git diff --check`: passed; Git reported only Windows LF-to-CRLF working-copy warnings

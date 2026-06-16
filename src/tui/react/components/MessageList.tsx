@@ -54,37 +54,41 @@ export function MessageList({
   )
 }
 
-function LiveOmittedLine({ count, indent = '' }: { count: number; indent?: string }) {
+function LiveOmittedLine({ count, indent = '', placement = 'after' }: {
+  count: number
+  indent?: string
+  placement?: 'before' | 'after'
+}) {
   const t = getTheme()
-  const text = formatOmittedLines(count)
+  const text = formatOmittedLines(count, placement)
   if (!text) return null
   return <Text color={t.dim.hex()} dim>{indent}{text}</Text>
 }
 
 function ThinkingLive({ text, maxLines }: { text: string; maxLines: number }) {
   const t = getTheme()
-  const sliced = sliceDisplayLines(splitDisplayLines(text), maxLines)
+  const sliced = sliceDisplayLines(splitDisplayLines(text), maxLines, { mode: 'tail' })
   return (
     <Box flexDirection="column" marginTop={1}>
       <Text color={t.info.hex()} dim>{'✻ Thinking'}</Text>
+      <LiveOmittedLine count={sliced.omitted} placement="before" />
       {sliced.lines.map((line, i) => (
         <Text key={i} color={t.dim.hex()} italic dim>{line}</Text>
       ))}
-      <LiveOmittedLine count={sliced.omitted} />
     </Box>
   )
 }
 
 function AssistantLive({ text, model, maxLines }: { text: string; model: string | null; maxLines: number }) {
   const t = getTheme()
-  const sliced = sliceDisplayLines(splitDisplayLines(text), maxLines)
+  const sliced = sliceDisplayLines(splitDisplayLines(text), maxLines, { mode: 'tail' })
   return (
     <Box flexDirection="column" marginTop={1}>
       <Text>{t.assistant('◂ Chovy')}</Text>
+      <LiveOmittedLine count={sliced.omitted} indent="  " placement="before" />
       {sliced.lines.map((line, i) => (
         <Text key={i} color={t.text.hex()}>{'  '}{line}</Text>
       ))}
-      <LiveOmittedLine count={sliced.omitted} indent="  " />
     </Box>
   )
 }

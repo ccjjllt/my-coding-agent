@@ -5,6 +5,10 @@ export interface DisplayLineSlice {
   limit: number
 }
 
+export interface DisplayLineSliceOptions {
+  mode?: 'head' | 'tail'
+}
+
 const DEFAULT_DISPLAY_LINE_LIMIT = 40
 
 export function splitDisplayLines(text = ''): string[] {
@@ -19,6 +23,7 @@ export function normalizeDisplayLineLimit(maxLines = DEFAULT_DISPLAY_LINE_LIMIT)
 export function sliceDisplayLines(
   lines: string[] = [],
   maxLines = DEFAULT_DISPLAY_LINE_LIMIT,
+  options: DisplayLineSliceOptions = {},
 ): DisplayLineSlice {
   const safeLines = Array.isArray(lines) ? lines.map((line) => String(line ?? '')) : []
   const limit = normalizeDisplayLineLimit(maxLines)
@@ -27,15 +32,20 @@ export function sliceDisplayLines(
   }
 
   const visibleCount = Math.max(0, limit - 1)
+  const visibleLines = options.mode === 'tail' && visibleCount > 0
+    ? safeLines.slice(-visibleCount)
+    : safeLines.slice(0, visibleCount)
   return {
-    lines: safeLines.slice(0, visibleCount),
+    lines: visibleLines,
     omitted: safeLines.length - visibleCount,
     total: safeLines.length,
     limit,
   }
 }
 
-export function formatOmittedLines(count: number): string {
+export function formatOmittedLines(count: number, placement: 'before' | 'after' = 'after'): string {
   const omitted = Math.max(0, Math.floor(Number.isFinite(count) ? count : 0))
-  return omitted > 0 ? `... ${omitted} more line(s) omitted in TUI view` : ''
+  if (omitted <= 0) return ''
+  const label = placement === 'before' ? 'earlier' : 'more'
+  return `... ${omitted} ${label} line(s) omitted in TUI view`
 }
