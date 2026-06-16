@@ -99,10 +99,10 @@ Canonical modes: `default`, `bypassPermissions`, `dontAsk`, `auto`, `acceptEdits
 
 ## Gotchas
 
-- The `works/` directory contains Chinese-language feature spec files (not code).
 - Live provider validation requires real API keys. Offline smoke is covered by `npm run verify`; strict live matrix validation is separate.
 - `docs/external-audits/` is internal/reference-only and must not ship in npm packages.
 - The `src/harness/`, `src/hooks/`, and `src/skills/` directories include some compatibility or work-in-progress surfaces; keep shared behavior routed through production implementations when possible.
+- `src/agents/builtInAgents.mjs` (camelCase) is the runtime registry used by SpawnManager / Coordinator / ComposeTool / runAgent / loadAgentsDir / `agents/index.mjs`. The kebab-case `src/agents/builtin-agents.mjs` is a historical parallel module that only feeds `src/agents/agent-index.mjs` and tests; do not import it from production code, and never let the two filenames collide on case-insensitive disks.
 
 ## Multi-Agent Collaboration
 

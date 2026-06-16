@@ -1,0 +1,25 @@
+﻿name: Bug report
+description: Reproducible defect in Chovy Code
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: textarea
+    attributes:
+      label: Steps to reproduce
+      description: Minimal repro
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Expected vs actual
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: node --version
+  - type: input
+    attributes:
+      label: OS / terminal
+  - type: textarea
+    attributes:
+      label: --print-config output (redact keys)

@@ -21,11 +21,19 @@ const [npmPackExecutable, npmPackArgs] = npmCommand(['pack', '--dry-run', '--jso
 const FORBIDDEN_PACKAGE_PATHS = [
   /^\.env(?:$|\.)/,
   /^\.git(?:\/|$)/,
+  /^docs\/audits(?:\/|$)/,
+  /^docs\/tui-audit(?:\/|$)/,
+  /^docs\/compose(?:\/|$)/,
+  /^docs\/design-history(?:\/|$)/,
   /^docs\/external-audits(?:\/|$)/,
   /^node_modules\//,
   /^package-lock\.json$/,
+  /^scripts\/legacy\//,
   /^src\/.*\.test\.mjs$/,
   /^src\/.*\/__tests__\//,
+  /^src\/tui-legacy\//,
+  /^tui-test-out\.txt$/,
+  /^tui_npm_err\.log$/,
 ]
 const REQUIRED_PACKAGE_PATHS = [
   'README.md',
@@ -94,17 +102,13 @@ function validateUtf8TextFiles() {
 }
 
 function validateEsmModules() {
-  // 一次性历史迁移脚本放在 scripts/legacy/，不是产品代码，不参与 ESM 约束。
-  // src/tui-legacy/ 是迁移前的 ANSI TUI 备份，同样不参与约束。
-  // dist/ 是 esbuild 编译产物，也不扫描。
+  // dist/ 是 esbuild 编译产物，不参与 ESM 扫描。
   const roots = ['bin', 'src', 'scripts'].filter(existsSync)
   const offenders = []
   for (const root of roots) {
     for (const file of walkFiles(root)) {
       if (!/\.mjs$/i.test(file)) continue
       const normalized = file.replace(/\\/g, '/')
-      if (normalized.startsWith('scripts/legacy/')) continue
-      if (normalized.startsWith('src/tui-legacy/')) continue
       if (normalized.startsWith('dist/')) continue
       const content = readFileSync(file, 'utf-8')
       if (/\brequire\s*\(/.test(content)) offenders.push(normalized)

@@ -1,7 +1,26 @@
+# Dependencies and build artifacts
 node_modules/
-.env
-*.log
-.claude/memory/
-.chovy/
-_patch_*.mjs
 dist/
+
+# Local secrets (only .env.example is checked in)
+.env
+.env.*.local
+
+# Logs and run residue
+*.log
+tui-test-out.txt
+tui_npm_err.log
+
+# Local agent state
+.claude/
+.chovy/
+
+# One-shot codemod scripts (must never be tracked)
+_patch_*.mjs
+scripts/legacy/
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

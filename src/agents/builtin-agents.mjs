@@ -1,6 +1,13 @@
 // ============================================================
 // 内置代理定义
 // Build, Plan, General, Explore, Compaction, Title, Summary
+//
+// 历史并存模块：仅被 src/agents/agent-index.mjs 与对应自测使用，
+// 未被任何产品运行时（SpawnManager / Coordinator / ComposeTool / 
+// runAgent / agents/index.mjs）引用。当前运行时使用的是
+// src/agents/builtInAgents.mjs（大写 I）。
+//
+// 不要在新代码中 import 本文件；新增内置 Agent 请改 builtInAgents.mjs。
 // ============================================================
 
 import { AgentMode } from './AgentRegistry.mjs'

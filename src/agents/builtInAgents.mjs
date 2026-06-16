@@ -1,5 +1,15 @@
 // ============================================================
 // 内置 Agent 注册表 — getBuiltInAgents()
+//
+// 这是 Chovy 当前运行时使用的内置 Agent 注册表。
+// 被 SpawnManager / Coordinator / ComposeTool / runAgent / loadAgentsDir
+// / agents/index.mjs 直接消费。
+//
+// 注意：仓库中还存在另一份历史并存文件 src/agents/builtin-agents.mjs
+// （小写 i），那份只服务 agent-index.mjs 的兼容导出面，未被任何
+// 产品代码 import，仅有自测覆盖。两份名称在大小写敏感文件系统上
+// 是两个不同模块，但在 Windows 等不敏感系统上极易混淆——禁止互相
+// 引用，新增内置 Agent 一律改本文件。
 // ============================================================
 
 import { exploreAgent } from './built-in/exploreAgent.mjs'
