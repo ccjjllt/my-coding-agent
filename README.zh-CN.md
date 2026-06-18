@@ -1,4 +1,4 @@
-﻿<p align="center">
+<p align="center">
   <img src="assets/mascots/chovy-idle.gif" width="160" alt="Chovy Code"/>
 </p>
 
@@ -15,6 +15,7 @@
 </p>
 
 <p align="center">
+  <a href="#界面预览">界面预览</a> ·
   <a href="#运行要求">运行要求</a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="#配置">配置</a> ·
@@ -23,6 +24,18 @@
   <a href="#命令行参考">命令行</a> ·
   <a href="#常见问题">常见问题</a> ·
   <a href="#参与贡献">参与贡献</a>
+</p>
+
+---
+
+## 界面预览
+
+<p align="center">
+  <img src="photo/tui_1.png" width="800" alt="Chovy Code TUI - 对话界面"/>
+</p>
+
+<p align="center">
+  <img src="photo/tui_2.png" width="800" alt="Chovy Code TUI - 工具执行"/>
 </p>
 
 ---
@@ -384,6 +397,7 @@ node scripts/provider-smoke.mjs --matrix --strict     # 发布级矩阵
 │   └── tui/                 React/Ink TUI（生产路径）
 ├── docs/user/               面向用户的公开文档
 ├── assets/mascots/          UI 吉祥物
+├── photo/                   TUI 界面截图
 ├── README.md / README.zh-CN.md / AGENTS.md / LICENSE
 └── package.json / chovy.json / tsconfig.json
 ```

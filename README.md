@@ -1,4 +1,4 @@
-﻿<p align="center">
+<p align="center">
   <img src="assets/mascots/chovy-idle.gif" width="160" alt="Chovy Code"/>
 </p>
 
@@ -16,6 +16,7 @@
 </p>
 
 <p align="center">
+  <a href="#screenshots">Screenshots</a> -
   <a href="#requirements">Requirements</a> -
   <a href="#quick-start">Quick Start</a> -
   <a href="#configuration">Configuration</a> -
@@ -24,6 +25,18 @@
   <a href="#cli-reference">CLI</a> -
   <a href="#troubleshooting">FAQ</a> -
   <a href="#contributing">Contributing</a>
+</p>
+
+---
+
+## Screenshots
+
+<p align="center">
+  <img src="photo/tui_1.png" width="800" alt="Chovy Code TUI - Chat View"/>
+</p>
+
+<p align="center">
+  <img src="photo/tui_2.png" width="800" alt="Chovy Code TUI - Tool Execution"/>
 </p>
 
 ---
@@ -388,6 +401,7 @@ are opt-in because they consume real provider credits.
 │   └── tui/                 React/Ink terminal UI (production path)
 ├── docs/user/               Public-facing docs
 ├── assets/mascots/          UI mascots
+├── photo/                   TUI screenshots
 ├── README.md / AGENTS.md / LICENSE
 └── package.json / chovy.json / tsconfig.json
 ```
